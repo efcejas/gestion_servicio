@@ -1,0 +1,25 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<h1>Retirar {{ impacto.origen }} · {{ impacto.archivo }}</h1>
+<p>La fuente deja de usarse en estadísticas y nuevas validaciones. Sus filas e historial se conservan como respaldo.</p>
+<ul>
+<li>{{ impacto.filas }} filas de origen.</li>
+<li>{{ impacto.producciones|length }} consolidaciones dejarán de estar vigentes.</li>
+<li>{{ impacto.respaldos|length }} aprobaciones de respaldo deberán revisarse.</li>
+<li>{{ impacto.conciliaciones|length }} revisiones de conciliación, {{ impacto.controles|length }} controles y {{ impacto.revisiones_liquidacion|length }} revisiones EGES de Liquidación quedarán como historial.</li>
+<li>{{ impacto.reversiones_consolidadas|length }} ajustes consolidados y {{ impacto.reversiones_eges|length }} grupos de ajustes EGES se revertirán en sesiones modificables.</li>
+</ul>
+<p>Las revisiones parciales asociadas a la selección anterior no se trasladan al archivo reemplazante: habrá que analizarlo nuevamente.</p>
+{% if impacto.sesiones_correccion %}<p><strong>Las sesiones cerradas o pagadas {{ impacto.sesiones_correccion|join:", " }} conservarán sus montos. Quedan señaladas para corrección contable; esta acción no genera una nota de crédito ni modifica lo pagado.</strong></p>{% endif %}
+{% for error in impacto.errores %}<p class="errornote">{{ error }}</p>{% endfor %}
+{% if not impacto.errores %}
+<form method="post">{% csrf_token %}
+<input type="hidden" name="action" value="retirar_seleccion">
+<input type="hidden" name="_selected_action" value="{{ fuente.pk }}">
+<input type="hidden" name="firma" value="{{ impacto.firma }}">
+<p><label for="motivo">Motivo del retiro y reemplazo</label><br><textarea id="motivo" name="motivo" maxlength="2000" required></textarea></p>
+<button type="submit" name="confirmar_retiro" value="1">Confirmar retiro y reversiones indicadas</button>
+</form>
+{% endif %}
+<p><a href="../">Cancelar</a></p>
+{% endblock %}

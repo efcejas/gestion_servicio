@@ -1,5 +1,5 @@
 from django.shortcuts import render, redirect, get_object_or_404
-from django.urls import reverse_lazy
+from django.urls import reverse, reverse_lazy
 from django.views import View
 from django.views.generic import ListView, CreateView, TemplateView, UpdateView, DeleteView, DetailView
 from django.views.generic.edit import FormView
@@ -13,11 +13,18 @@ from django.core import signing
 from django.db.models import Sum, Count, Q, Prefetch, Case, When, IntegerField, prefetch_related_objects
 from django.utils.dateparse import parse_date
 from django.db import transaction
-from django.http import FileResponse, HttpResponse, HttpResponseRedirect
+from django.http import FileResponse, HttpResponse, HttpResponseRedirect, QueryDict
 from django.contrib.auth import get_user_model
+from calendar import monthrange
 from decimal import Decimal, InvalidOperation
 import io, json
 import pandas as pd
+from eges_import.forms import PreviewConciliacionForm
+from .services_respaldo_fuentes import (
+    construir_preview_respaldo_fuentes,
+    registrar_validacion_respaldo_fuente,
+    registrar_validaciones_respaldo_fuentes,
+)
 from datetime import datetime, date, timedelta
 from collections import defaultdict
 from reportlab.lib.pagesizes import letter
@@ -127,7 +134,7 @@ from .services_eges import (
     serializar_resultado_control_eges,
 )
 from .services_jornadas import INICIO_JORNADAS
-from eges_import.models import EgesRow, ImportBatch
+from eges_import.models import EgesRow, ImportBatch, ProduccionValidada
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
@@ -1931,6 +1938,162 @@ class AuditoriaDopplerMMIIRevertirView(LoginRequiredMixin, UserPassesTestMixin, 
             f"{resultado['eventos_revertidos']} lineas restauradas desde snapshots.",
         )
         return redirect(_url_auditoria_doppler_con_filtros(payload.get('filtros', {})))
+
+
+class RespaldoFuentesPreviewView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
+    template_name = 'liquidacion/respaldo_fuentes_preview.html'
+
+    def test_func(self):
+        return _puede_acceder_panel_administrativo(self.request.user)
+
+    def handle_no_permission(self):
+        return redirect('home')
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        sesion = get_object_or_404(SesionContable, pk=self.kwargs['pk'])
+        datos = self.request.GET.copy() if self.request.GET else None
+        produccion_validada = None
+        error_produccion = ''
+        if datos and datos.get('produccion_validada'):
+            try:
+                produccion_validada = ProduccionValidada.objects.get(pk=datos['produccion_validada'])
+            except (ProduccionValidada.DoesNotExist, TypeError, ValueError):
+                error_produccion = 'La producción consolidada seleccionada no existe.'
+            else:
+                datos.setlist('lotes_eges', [str(pk) for pk in produccion_validada.lotes_eges_ids])
+                datos.setlist('lotes_netterm', [str(pk) for pk in produccion_validada.lotes_netterm_ids])
+        form = PreviewConciliacionForm(datos)
+        if error_produccion:
+            form.add_error(None, error_produccion)
+        preview, pagina = None, None
+        lotes_eges_seleccionados, lotes_netterm_seleccionados = [], []
+        if form.is_bound and form.is_valid():
+            lotes_eges_seleccionados = [l.pk for l in form.cleaned_data['lotes_eges']]
+            lotes_netterm_seleccionados = [l.pk for l in form.cleaned_data['lotes_netterm']]
+            try:
+                preview = construir_preview_respaldo_fuentes(
+                    sesion=sesion,
+                    batch_eges_ids=lotes_eges_seleccionados,
+                    lote_netterm_ids=lotes_netterm_seleccionados,
+                    filtros=self.request.GET,
+                    produccion_validada_id=produccion_validada.pk if produccion_validada else None,
+                )
+            except ValidationError as error:
+                form.add_error(None, error)
+            else:
+                pagina = Paginator(preview.pop('resultados'), 50).get_page(self.request.GET.get('page'))
+        filtros = self.request.GET.copy()
+        filtros.pop('page', None)
+        context.update(sesion=sesion, form=form, preview=preview, pagina=pagina,
+                       filtros_query=filtros.urlencode(), estado_respaldo=self.request.GET.get('estado_respaldo', ''),
+                       lotes_eges_seleccionados=lotes_eges_seleccionados,
+                       lotes_netterm_seleccionados=lotes_netterm_seleccionados,
+                       produccion_validada=produccion_validada,
+                       producciones_validadas=ProduccionValidada.objects.filter(
+                           fecha_desde__lte=date(sesion.año, sesion.mes, monthrange(sesion.año, sesion.mes)[1]),
+                           fecha_hasta__gte=date(sesion.año, sesion.mes, 1),
+                       ).order_by('-fecha_confirmacion', '-pk'))
+        from eges_import.models import RetiroFuente
+        context['retiros_con_correccion'] = [
+            retiro for retiro in RetiroFuente.objects.order_by('-fecha')
+            if sesion.pk in retiro.impacto_json.get('sesiones_correccion', [])
+        ]
+        return context
+
+
+class ValidarRespaldoFuentesView(LoginRequiredMixin, UserPassesTestMixin, View):
+    def test_func(self):
+        return _puede_acceder_panel_administrativo(self.request.user)
+
+    def handle_no_permission(self):
+        return redirect('home')
+
+    def post(self, request, *args, **kwargs):
+        sesion = get_object_or_404(SesionContable, pk=kwargs['pk'])
+        form = PreviewConciliacionForm(request.POST)
+        destino = reverse('liquidacion:respaldo_fuentes_preview', kwargs={'pk': sesion.pk})
+        query = QueryDict('', mutable=True)
+        query.setlist('lotes_eges', request.POST.getlist('lotes_eges'))
+        query.setlist('lotes_netterm', request.POST.getlist('lotes_netterm'))
+        if request.POST.get('produccion_validada_id'):
+            query['produccion_validada'] = request.POST['produccion_validada_id']
+        estado = request.POST.get('estado_respaldo', '')
+        if estado in {'', 'OK_RESPALDO', 'PARCIAL', 'REVISAR', 'SIN_RESPALDO'}:
+            query['estado_respaldo'] = estado
+        if query:
+            destino = f'{destino}?{query.urlencode()}'
+        if not form.is_valid():
+            messages.error(request, 'No se pudo validar la selección de lotes; vuelve a cargar la consulta.')
+            return redirect(destino)
+        try:
+            validacion, creada = registrar_validacion_respaldo_fuente(
+                sesion=sesion,
+                linea_id=request.POST.get('relacion_id'),
+                batch_eges_ids=[l.pk for l in form.cleaned_data['lotes_eges']],
+                lote_netterm_ids=[l.pk for l in form.cleaned_data['lotes_netterm']],
+                firma_esperada=request.POST.get('firma_validacion'),
+                usuario=request.user,
+                produccion_validada_id=request.POST.get('produccion_validada_id') or None,
+            )
+        except ValidationError as error:
+            messages.error(request, error.messages[0])
+        else:
+            if creada:
+                messages.success(request, 'OK definitivo de respaldo guardado. No modifica montos ni horarios.')
+            else:
+                messages.info(request, f'El OK definitivo de respaldo #{validacion.pk} ya estaba guardado para esta versión.')
+        return redirect(destino)
+
+
+class ValidarRespaldoFuentesMasivoView(LoginRequiredMixin, UserPassesTestMixin, View):
+    def test_func(self):
+        return _puede_acceder_panel_administrativo(self.request.user)
+
+    def handle_no_permission(self):
+        return redirect('home')
+
+    def post(self, request, *args, **kwargs):
+        sesion = get_object_or_404(SesionContable, pk=kwargs['pk'])
+        form = PreviewConciliacionForm(request.POST)
+        query = QueryDict('', mutable=True)
+        query.setlist('lotes_eges', request.POST.getlist('lotes_eges'))
+        query.setlist('lotes_netterm', request.POST.getlist('lotes_netterm'))
+        if request.POST.get('produccion_validada_id'):
+            query['produccion_validada'] = request.POST['produccion_validada_id']
+        estado = request.POST.get('estado_respaldo', '')
+        if estado in {'', 'OK_RESPALDO', 'PARCIAL', 'REVISAR', 'SIN_RESPALDO'}:
+            query['estado_respaldo'] = estado
+        pagina = request.POST.get('page', '1')
+        if pagina.isdigit() and int(pagina) > 1:
+            query['page'] = pagina
+        destino = reverse('liquidacion:respaldo_fuentes_preview', kwargs={'pk': sesion.pk})
+        if query:
+            destino = f'{destino}?{query.urlencode()}'
+        if not form.is_valid():
+            messages.error(request, 'No se pudo validar la selección de lotes; vuelve a cargar la consulta.')
+            return redirect(destino)
+        try:
+            resultado = registrar_validaciones_respaldo_fuentes(
+                sesion=sesion,
+                linea_ids=request.POST.getlist('relacion_ids'),
+                batch_eges_ids=[l.pk for l in form.cleaned_data['lotes_eges']],
+                lote_netterm_ids=[l.pk for l in form.cleaned_data['lotes_netterm']],
+                firma_fuentes_esperada=request.POST.get('firma_fuentes'),
+                pagina=pagina,
+                filtros={'estado_respaldo': estado},
+                usuario=request.user,
+                produccion_validada_id=request.POST.get('produccion_validada_id') or None,
+            )
+        except ValidationError as error:
+            messages.error(request, error.messages[0])
+        else:
+            messages.success(
+                request,
+                f"OK definitivos guardados: {resultado['creadas']}; ya existentes: "
+                f"{resultado['existentes']}. No se modificaron montos ni horarios.",
+            )
+        return redirect(destino)
 
 
 class CruceEgesLiquidacionPreviewView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):

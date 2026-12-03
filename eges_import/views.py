@@ -1,7 +1,11 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib import messages
-from django.http import JsonResponse, HttpResponseForbidden
+from django.http import JsonResponse, HttpResponse, HttpResponseForbidden, QueryDict
+from django.core import signing
+from django.core.exceptions import ValidationError
+from django.core.paginator import Paginator
+from django.urls import reverse
 from django.db.models import Count, Q, Avg, Max, Min
 from django.db.models.functions import ExtractWeekDay
 from django.db.models.functions import Coalesce
@@ -9,9 +13,28 @@ from datetime import date as date_type
 from django.utils import timezone
 from datetime import datetime, time, timedelta
 import openpyxl
+import json
+from django.views.decorators.http import require_GET, require_POST
 
-from .models import ImportBatch, EgesRow, DirectorToken, NombreObraSocial
-from .forms import ImportarEGESForm
+from .models import (
+    ConciliacionRevision, ImportBatch, EgesRow, DirectorToken, NombreObraSocial, NettermFila, NettermLote,
+    ProduccionValidada,
+)
+from .forms import (
+    ImportarEGESForm, PreviewNettermForm, GuardarNettermForm,
+    PreviewConciliacionForm, RevisionConciliacionForm,
+)
+from .services_conciliacion import (
+    ESTADOS_CRUCE, construir_preview_conciliacion, registrar_revision_conciliacion,
+)
+from .services_netterm import guardar_lote_netterm
+from .services_revision_parcial import decisiones_guardadas, guardar_revision_parcial
+from .querysets import filas_eges_produccion
+from .services_produccion import construir_preview_produccion
+from .services_estadisticas import construir_estadisticas_fuentes
+from .services_validacion_produccion import (
+    preparar_validacion_produccion, confirmar_produccion, construir_resultado_validado, MODALIDADES,
+)
 from .services import (
     get_base_estudios_finalizados as _base_estudios_finalizados,
     get_base_rx_sin_informe as _base_rx_sin_informe,
@@ -20,6 +43,7 @@ from .services import (
     agrupar_periodo as _agrupar_periodo,
     verificar_token as _verificar_token,
     procesar_excel_eges as _procesar_excel_eges,
+    preparar_excel_eges,
     calcular_sha256_archivo as _calcular_sha256_archivo,
 )
 
@@ -39,6 +63,309 @@ COLORES_MODALIDAD = {
 def es_superuser(user):
     """Verifica que el usuario sea superusuario."""
     return user.is_superuser
+
+
+@login_required
+@user_passes_test(es_superuser, login_url='/admin/')
+def validar_produccion(request):
+    form = PreviewConciliacionForm(request.POST if request.method == 'POST' else request.GET or None)
+    form.fields['fecha_desde'].required = True
+    form.fields['fecha_hasta'].required = True
+    preparacion = None
+    decisiones = {}
+    if form.is_bound and form.is_valid():
+        seleccion = {
+            'batch_eges_ids': [lote.pk for lote in form.cleaned_data['lotes_eges']],
+            'lote_netterm_ids': [lote.pk for lote in form.cleaned_data['lotes_netterm']],
+            'fecha_desde': form.cleaned_data['fecha_desde'],
+            'fecha_hasta': form.cleaned_data['fecha_hasta'],
+        }
+        try:
+            preparacion = preparar_validacion_produccion(**seleccion)
+            decisiones = decisiones_guardadas(preparacion)
+            preparacion['decisiones_guardadas'] = decisiones
+            preparacion['cantidad_decisiones_guardadas'] = len(decisiones)
+            if request.method == 'POST':
+                decisiones = json.loads(request.POST.get('decisiones_json', '{}'))
+                if request.POST.get('accion') == 'guardar_revision':
+                    cambios = guardar_revision_parcial(
+                        preparacion=preparacion, firma_esperada=request.POST.get('firma', ''),
+                        decisiones=decisiones, usuario=request.user,
+                        motivo=request.POST.get('motivo_revision', ''),
+                    )
+                    return JsonResponse({'guardadas': cambios,
+                        'decisiones_guardadas': decisiones_guardadas(preparacion),
+                        'mensaje': 'Revisión guardada. La producción todavía no está confirmada.'})
+                if request.POST.get('accion') == 'resumen':
+                    if preparacion['firma'] != request.POST.get('firma'):
+                        raise ValidationError('Las fuentes o los criterios cambiaron. Volvé a analizar la selección.')
+                    resultado = construir_resultado_validado(preparacion, decisiones)
+                    return JsonResponse({clave: resultado[clave] for clave in (
+                        'total_produccion', 'base_eges', 'aporte_netterm', 'pacientes_unicos_identificables',
+                    )})
+                validacion = confirmar_produccion(
+                    **seleccion, usuario=request.user, decisiones=decisiones,
+                    firma_esperada=request.POST.get('firma', ''),
+                )
+                messages.success(request, 'Producción confirmada. Los gráficos usan este resultado aprobado.')
+                query = QueryDict('', mutable=True)
+                query['validacion'] = str(validacion.pk)
+                query.setlist('lotes_eges', [str(pk) for pk in validacion.lotes_eges_ids])
+                query.setlist('lotes_netterm', [str(pk) for pk in validacion.lotes_netterm_ids])
+                query['fecha_desde'] = str(validacion.fecha_desde)
+                query['fecha_hasta'] = str(validacion.fecha_hasta)
+                return redirect(f"{reverse('eges_import:estadisticas')}?{query.urlencode()}")
+        except (ValidationError, json.JSONDecodeError) as error:
+            if request.method == 'POST' and request.POST.get('accion') in {'resumen', 'guardar_revision'}:
+                return JsonResponse({'error': error.messages[0] if isinstance(error, ValidationError) else 'Las decisiones no son válidas.'}, status=400)
+            form.add_error(None, error.messages if isinstance(error, ValidationError) else 'Las decisiones no son válidas.')
+        if preparacion:
+            for item in preparacion['excepciones']:
+                decision = decisiones.get(item['id'], {}) if isinstance(decisiones, dict) else {}
+                item['accion_seleccionada'] = decision.get('accion', '') if isinstance(decision, dict) else ''
+                item['modalidad_seleccionada'] = decision.get('modalidad', item['modalidad']) if isinstance(decision, dict) else item['modalidad']
+            preparacion['sugerencias_repeticiones'] = {grupo['id']: grupo['sugerencias'] for grupo in
+                preparacion.get('grupos_repeticiones', []) + preparacion.get('grupos_bilaterales', []) if 'sugerencias' in grupo}
+            for grupo in preparacion.get('grupos_bilaterales', []) + preparacion.get('grupos_procedimientos', []) + preparacion.get('grupos_repeticiones', []):
+                decision = decisiones.get(grupo['id'], {}) if isinstance(decisiones, dict) else {}
+                grupo['accion_seleccionada'] = decision.get('accion', '') if isinstance(decision, dict) else ''
+    return render(request, 'eges_import/validar_produccion.html', {
+        'form': form, 'preparacion': preparacion, 'modalidades': MODALIDADES,
+    })
+
+
+NETTERM_TOKEN_SALT = 'eges_import.netterm.guardar.v1'
+
+
+@login_required
+@user_passes_test(es_superuser, login_url='/admin/')
+def preview_netterm(request):
+    form = PreviewNettermForm(
+        request.POST if request.method == 'POST' else None,
+        request.FILES if request.method == 'POST' else None,
+    )
+    preview = None
+    guardar_form = None
+    lote_guardado = None
+    lote_creado = False
+    if request.method == 'POST' and form.is_valid():
+        resultado = form.resultado_preview
+        preview = {
+            'resumen': resultado['resumen'],
+            'advertencias': resultado['advertencias'],
+            'hojas': resultado['hojas'],
+            'version_parser': resultado['version_parser'],
+            'sha256': resultado['sha256'],
+        }
+        if resultado['filas'] and request.POST.get('accion') == 'cargar':
+            try:
+                guardado = guardar_lote_netterm(
+                    archivo=form.cleaned_data['archivo'], usuario=request.user,
+                    motivo='Carga de origen desde la pantalla Netterm.',
+                    sha256_esperado=resultado['sha256'],
+                    version_parser_esperada=resultado['version_parser'],
+                )
+            except ValidationError as error:
+                form.add_error(None, error)
+            except Exception:
+                form.add_error(None, 'No se pudo completar la carga. Volvé a intentarlo.')
+            else:
+                lote_guardado = guardado['lote']
+                lote_creado = guardado['creado']
+        elif resultado['filas']:
+            guardar_form = GuardarNettermForm(prefix='guardar', initial={
+                'preview_token': signing.dumps({
+                    'usuario_id': request.user.pk,
+                    'sha256': resultado['sha256'],
+                    'version_parser': resultado['version_parser'],
+                }, salt=NETTERM_TOKEN_SALT),
+            })
+        del form.resultado_preview
+    return render(request, 'eges_import/preview_netterm.html', {
+        'form': form, 'preview': preview, 'guardar_form': guardar_form,
+        'lote_guardado': lote_guardado, 'lote_creado': lote_creado,
+        'titulo_pagina': 'Cargar Netterm',
+    })
+
+
+@login_required
+@user_passes_test(es_superuser, login_url='/admin/')
+@require_POST
+def guardar_netterm(request):
+    form = GuardarNettermForm(request.POST, request.FILES, prefix='guardar')
+    if form.is_valid():
+        try:
+            payload = signing.loads(form.cleaned_data['preview_token'], salt=NETTERM_TOKEN_SALT, max_age=900)
+            if payload.get('usuario_id') != request.user.pk:
+                raise ValidationError('El preview pertenece a otro usuario.')
+            resultado = guardar_lote_netterm(
+                archivo=form.cleaned_data['archivo'], usuario=request.user,
+                motivo=form.cleaned_data['motivo'], sha256_esperado=payload['sha256'],
+                version_parser_esperada=payload['version_parser'],
+            )
+        except signing.BadSignature:
+            form.add_error(None, 'El preview vencio o fue alterado; vuelve a previsualizar el libro.')
+        except ValidationError as error:
+            form.add_error(None, error)
+        except (KeyError, TypeError, ValueError):
+            form.add_error(None, 'El archivo o el preview no es valido; vuelve a generar el preview.')
+        except Exception:
+            form.add_error(None, 'No se pudo completar el guardado Netterm. No se guardo un lote parcial.')
+        else:
+            if resultado['creado']:
+                messages.success(request, f'Lote Netterm #{resultado["lote"].pk} guardado como origen. EGES y Liquidacion no se modificaron.')
+            else:
+                messages.info(request, f'El libro ya estaba guardado como lote Netterm #{resultado["lote"].pk}; no se duplicaron filas.')
+            return redirect('eges_import:lista_lotes_netterm')
+    return render(request, 'eges_import/preview_netterm.html', {
+        'form': PreviewNettermForm(), 'preview': None, 'guardar_form': form,
+        'titulo_pagina': 'Netterm - Guardado pendiente',
+    })
+
+
+@login_required
+@user_passes_test(es_superuser, login_url='/admin/')
+def lista_lotes_netterm(request):
+    lotes = NettermLote.objects.select_related('importado_por').all()
+    return render(request, 'eges_import/lotes_netterm.html', {
+        'lotes': Paginator(lotes, 25).get_page(request.GET.get('page')),
+        'titulo_pagina': 'Netterm - Lotes de origen',
+    })
+
+
+@login_required
+@user_passes_test(es_superuser, login_url='/admin/')
+@require_GET
+def preview_conciliacion(request):
+    form = PreviewConciliacionForm(request.GET if request.GET else None)
+    preview = None
+    pagina = None
+    total_filtrado = 0
+    if form.is_bound and form.is_valid():
+        try:
+            preview = construir_preview_conciliacion(
+                batch_eges_ids=[lote.pk for lote in form.cleaned_data['lotes_eges']],
+                lote_netterm_ids=[lote.pk for lote in form.cleaned_data['lotes_netterm']],
+                fecha_desde=form.cleaned_data['fecha_desde'],
+                fecha_hasta=form.cleaned_data['fecha_hasta'],
+            )
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            resultados = preview.pop('resultados')
+            estado = form.cleaned_data['estado']
+            pares = [
+                (item['netterm']['id'], fila['id'])
+                for item in resultados if item['netterm']
+                for fila in item['eges']
+            ]
+            netterm_ids = {par[0] for par in pares}
+            eges_ids = {par[1] for par in pares}
+            revisiones = ConciliacionRevision.objects.filter(
+                batch_eges_id__in=preview['batch_eges_ids'],
+                fila_netterm_id__in=netterm_ids,
+                fila_eges_id__in=eges_ids,
+            ).select_related('revisado_por').order_by('fecha_revision', 'pk')
+            revisiones_vigentes = ConciliacionRevision.objects.filter(
+                firma_snapshot=preview['firma_snapshot'],
+                fila_netterm_id__in=netterm_ids,
+                fila_eges_id__in=eges_ids,
+                revision_siguiente__isnull=True,
+            )
+            historial_por_par = {}
+            revision_actual_por_par = {
+                (revision.fila_netterm_id, revision.fila_eges_id): revision
+                for revision in revisiones_vigentes
+            }
+            for revision in revisiones:
+                clave = (revision.fila_netterm_id, revision.fila_eges_id)
+                historial_por_par.setdefault(clave, []).append(revision)
+            for item in resultados:
+                item['pares_revision'] = []
+                if not item['netterm']:
+                    continue
+                for fila in item['eges']:
+                    clave = (item['netterm']['id'], fila['id'])
+                    item['pares_revision'].append({
+                        'eges': fila,
+                        'revision_actual': revision_actual_por_par.get(clave),
+                        'historial': historial_por_par.get(clave, []),
+                    })
+            if estado == 'EXCEPCIONES':
+                filtrados = [item for item in resultados if item['requiere_revision_produccion']]
+            elif estado == 'ALERTAS_ESTADO':
+                filtrados = [item for item in resultados if item['alerta_estado_no_bloqueante']]
+            else:
+                filtrados = [item for item in resultados if not estado or item['estado'] == estado]
+            total_filtrado = len(filtrados)
+            pagina = Paginator(filtrados, 50).get_page(request.GET.get('page'))
+    filtros = request.GET.copy()
+    filtros.pop('page', None)
+    return render(request, 'eges_import/preview_conciliacion.html', {
+        'form': form, 'preview': preview, 'resultados': pagina,
+        'total_filtrado': total_filtrado, 'filtros_query': filtros.urlencode(),
+        'estado_seleccionado': request.GET.get('estado', ''),
+        'titulo_pagina': 'Conciliacion EGES - Netterm',
+    })
+
+
+@login_required
+@user_passes_test(es_superuser, login_url='/admin/')
+@require_GET
+def produccion_consolidada(request):
+    form = PreviewConciliacionForm(request.GET if request.GET else None)
+    resultado = None
+    if form.is_bound and form.is_valid():
+        try:
+            resultado = construir_preview_produccion(
+                batch_eges_ids=[lote.pk for lote in form.cleaned_data['lotes_eges']],
+                lote_netterm_ids=[lote.pk for lote in form.cleaned_data['lotes_netterm']],
+                fecha_desde=form.cleaned_data['fecha_desde'], fecha_hasta=form.cleaned_data['fecha_hasta'],
+            )
+        except ValidationError as error:
+            form.add_error(None, error)
+    return render(request, 'eges_import/produccion_consolidada.html', {'form': form, 'resultado': resultado})
+
+
+@login_required
+@user_passes_test(es_superuser, login_url='/admin/')
+@require_POST
+def guardar_revision_conciliacion(request):
+    form = RevisionConciliacionForm(request.POST)
+    query = QueryDict('', mutable=True)
+    if form.is_valid():
+        datos = form.cleaned_data
+        query['batch_eges'] = str(datos['batch_eges_id'])
+        query.setlist('lotes_netterm', [str(valor) for valor in datos['lote_netterm_ids']])
+        if datos['estado']:
+            query['estado'] = datos['estado']
+        try:
+            revision = registrar_revision_conciliacion(
+                batch_eges_id=datos['batch_eges_id'],
+                lote_netterm_ids=datos['lote_netterm_ids'],
+                fila_netterm_id=datos['fila_netterm_id'],
+                fila_eges_id=datos['fila_eges_id'],
+                firma_esperada=datos['firma_snapshot'],
+                decision=datos['decision'], motivo=datos['motivo'], usuario=request.user,
+            )
+        except ValidationError as error:
+            messages.error(request, error.messages[0])
+        else:
+            messages.success(request, f'Revision #{revision.pk} guardada como evento inmutable.')
+    else:
+        messages.error(request, 'No se pudo registrar la revision; vuelve a cargar el preview.')
+        batch_id = request.POST.get('batch_eges_id')
+        lote_ids = request.POST.get('lote_netterm_ids', '').split(',')
+        if batch_id and batch_id.isdigit() and all(valor.isdigit() for valor in lote_ids if valor):
+            query['batch_eges'] = batch_id
+            query.setlist('lotes_netterm', [valor for valor in lote_ids if valor])
+            estado = request.POST.get('estado', '')
+            if estado in (*ESTADOS_CRUCE, 'EXCEPCIONES'):
+                query['estado'] = estado
+    destino = reverse('eges_import:preview_conciliacion')
+    if query:
+        destino = f'{destino}?{query.urlencode()}'
+    return redirect(destino)
 
 
 @login_required
@@ -75,12 +402,14 @@ def dashboard_global(request):
     Dashboard global que consolida TODOS los batches importados.
     Vista ejecutiva para el director.
     """
+    validacion = None
+    if request.GET.get('validacion', '').isdigit():
+        validacion = get_object_or_404(ProduccionValidada, pk=request.GET['validacion'])
     # Obtener todos los batches
     batches = ImportBatch.objects.all()
     
     # Métricas globales consolidadas
     total_batches = batches.count()
-    lotes_posible_tope = batches.filter(total_filas__gte=1000).count()
     ultimo_batch = batches.order_by('-fecha_importacion').first()
     total_filas_global = sum(b.total_filas for b in batches)
     total_estudios_finalizados_global = sum(b.total_estudios_finalizados for b in batches)
@@ -96,11 +425,22 @@ def dashboard_global(request):
     todas_filas = EgesRow.objects.filter(fecha_turno__isnull=False)
     fecha_min = todas_filas.order_by('fecha_turno').first()
     fecha_max = todas_filas.order_by('-fecha_turno').first()
+    fecha_aprobada = ProduccionValidada.objects.aggregate(ultima=Max('fecha_hasta'))['ultima']
+    fechas_referencia = [fecha for fecha in (
+        fecha_max.fecha_turno if fecha_max else None, fecha_aprobada,
+    ) if fecha]
     
+    form_fuentes = _form_estadisticas_fuentes(request.GET if request.GET else None)
+    if not request.GET.getlist('lotes_eges') and not request.GET.getlist('lotes_netterm'):
+        form_fuentes.initial['lotes_eges'] = list(ImportBatch.objects.values_list('pk', flat=True))
+
     context = {
         'titulo_pagina': 'Dashboard Global EGES',
+        'form_fuentes': form_fuentes,
+        'validacion_produccion': validacion,
+        'hay_aportes_netterm': ProduccionValidada.objects.exists(),
+        'netterm_activado': request.GET.get('incluir_netterm') == '1' or bool(request.GET.getlist('lotes_netterm')),
         'total_batches': total_batches,
-        'lotes_posible_tope': lotes_posible_tope,
         'ultimo_batch': ultimo_batch,
         'total_filas_global': total_filas_global,
         'total_estudios_finalizados_global': total_estudios_finalizados_global,
@@ -111,6 +451,7 @@ def dashboard_global(request):
         'total_otros_global': total_otros_global,
         'fecha_min': fecha_min.fecha_turno if fecha_min else None,
         'fecha_max': fecha_max.fecha_turno if fecha_max else None,
+        'fecha_referencia_filtros': max(fechas_referencia) if fechas_referencia else None,
         'batches': batches,
     }
     return render(request, 'eges_import/dashboard_global.html', context)
@@ -144,7 +485,24 @@ def importar_eges(request):
             
             print(f"[EGES] Iniciando importación: {archivo.name} ({archivo.size} bytes)")
             
-            # Crear el batch
+            # No crear un lote hasta conocer las prácticas que pueden guardarse.
+            try:
+                preparacion = preparar_excel_eges(archivo)
+            except Exception:
+                messages.error(request, 'No se pudo analizar el Excel. No se guardaron datos.')
+                return redirect('eges_import:importar')
+            if not preparacion['filas']:
+                messages.warning(
+                    request,
+                    'No hay prácticas nuevas para guardar. '
+                    f"Materiales excluidos: {preparacion['insumos']}. "
+                    f"Duplicadas: {preparacion['duplicadas']}. "
+                    f"Filas con errores: {preparacion['errores']}. "
+                    'No se creó ningún lote ni se guardaron datos.',
+                )
+                return redirect('eges_import:lista_batches')
+
+            # Crear el batch sólo después del análisis.
             batch = ImportBatch.objects.create(
                 usuario=request.user,
                 archivo_nombre=archivo.name,
@@ -156,7 +514,7 @@ def importar_eges(request):
             try:
                 # Procesar el Excel
                 print(f"[EGES] Procesando Excel...")
-                resultado = _procesar_excel_eges(archivo, batch)
+                resultado = _procesar_excel_eges(archivo, batch, preparacion=preparacion)
                 
                 print(f"[EGES] Resultado: {resultado['creadas']} nuevas, {resultado['duplicadas']} duplicadas, {resultado['errores']} errores")
 
@@ -184,12 +542,14 @@ def importar_eges(request):
                         request,
                         f'⚠️ Archivo importado. Se procesaron {resultado["creadas"]} filas nuevas. '
                         f'Se detectaron {resultado["duplicadas"]} filas duplicadas (ya existían en la base de datos). '
+                        f"Materiales excluidos: {preparacion['insumos']}. "
                         f'{resultado["errores"]} filas con errores fueron omitidas.'
                     )
                 else:
                     messages.success(
                         request,
                         f'✓ Archivo importado correctamente. Se procesaron {resultado["creadas"]} filas nuevas. '
+                        f"Materiales excluidos: {preparacion['insumos']}. "
                         f'{resultado["errores"]} filas con errores fueron omitidas.'
                     )
                 
@@ -658,7 +1018,7 @@ def dashboard_global_grafico_data(request):
     modalidades_seleccionadas = request.GET.getlist('modalidades[]')
     
     # Base query: todos los estudios finalizados
-    estudios = EgesRow.objects.filter(
+    estudios = filas_eges_produccion().filter(
         es_insumo=False,
         estado_turno__iexact='Informado',
         fecha_turno__isnull=False
@@ -809,10 +1169,273 @@ def dashboard_global_franja_horaria_data(request):
 # Endpoint: KPIs
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _form_estadisticas_fuentes(data):
+    form = PreviewConciliacionForm(data)
+    form.fields['lotes_eges'].required = False
+    form.fields['lotes_netterm'].required = False
+    return form
+
+
+def _datos_estadisticas_fuentes(request, *, detalle_director=False):
+    datos = request.GET.copy()
+    dashboard_completo = datos.get('base_eges') == 'todos'
+    if dashboard_completo:
+        datos.setlist('lotes_eges', [str(pk) for pk in ImportBatch.objects.values_list('pk', flat=True)])
+        datos.setlist('lotes_netterm', [])
+    form = _form_estadisticas_fuentes(datos)
+    if not form.is_valid():
+        raise ValidationError([str(error) for errores in form.errors.values() for error in errores])
+    modalidades = request.GET.getlist('modalidades[]') or None
+    if request.GET.get('sin_modalidades') == '1':
+        modalidades = []
+    lote_eges_ids = [lote.pk for lote in form.cleaned_data['lotes_eges']]
+    lote_netterm_ids = [lote.pk for lote in form.cleaned_data['lotes_netterm']]
+    fecha_desde = form.cleaned_data['fecha_desde']
+    fecha_hasta = form.cleaned_data['fecha_hasta']
+    if dashboard_completo:
+        resultado = construir_estadisticas_fuentes(
+            batch_eges_ids=lote_eges_ids, lote_netterm_ids=[],
+            fecha_desde=fecha_desde, fecha_hasta=fecha_hasta, modalidades=modalidades,
+            agrupacion=request.GET.get('agrupacion', 'mes'),
+            dashboard_global=True, incluir_netterm=request.GET.get('incluir_netterm') == '1',
+            detalle_director=detalle_director,
+        )
+        resultado['metadatos']['periodo_inferido_netterm'] = False
+        return resultado
+    validacion_id = request.GET.get('validacion')
+    if lote_netterm_ids and not validacion_id:
+        raise ValidationError('Confirmá la conciliación EGES + Netterm antes de actualizar los gráficos.')
+    if validacion_id:
+        if not str(validacion_id).isdigit():
+            raise ValidationError('La producción confirmada no es válida.')
+        validacion = ProduccionValidada.objects.filter(pk=validacion_id).first()
+        if (not validacion or not set(validacion.lotes_eges_ids).issubset(lote_eges_ids)
+                or sorted(lote_netterm_ids) != sorted(validacion.lotes_netterm_ids)):
+            raise ValidationError('La selección cambió. Validá esta combinación de lotes para actualizar los gráficos.')
+    periodo_inferido = bool(lote_netterm_ids and not fecha_desde and not fecha_hasta
+                            and set(lote_eges_ids) == set(validacion.lotes_eges_ids))
+    if periodo_inferido:
+        fecha_desde, fecha_hasta = validacion.fecha_desde, validacion.fecha_hasta
+    resultado = construir_estadisticas_fuentes(
+        batch_eges_ids=lote_eges_ids,
+        lote_netterm_ids=lote_netterm_ids,
+        fecha_desde=fecha_desde, fecha_hasta=fecha_hasta,
+        modalidades=modalidades, agrupacion=request.GET.get('agrupacion', 'mes'),
+        **({'validacion_id': validacion_id} if validacion_id else {}),
+    )
+    resultado['metadatos']['periodo_inferido_netterm'] = periodo_inferido
+    return resultado
+
+
+@login_required
+@user_passes_test(es_superuser, login_url='/admin/')
+@require_GET
+def estadisticas_fuentes_data(request):
+    try:
+        return JsonResponse(_datos_estadisticas_fuentes(request))
+    except ValidationError as error:
+        return JsonResponse({'error': '; '.join(error.messages)}, status=400)
+
+
+def _imagen_grafico_estadistico(labels, datasets, *, tipo='bar', horizontal=False):
+    import io
+
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    import numpy as np
+    from reportlab.platypus import Image
+
+    buffer = io.BytesIO()
+    figure, axis = plt.subplots(figsize=(10, 3.2))
+    if tipo == 'donut':
+        valores = datasets[0]['data'] if datasets else []
+        if valores and sum(valores):
+            axis.pie(valores, labels=labels, autopct='%1.1f%%', startangle=90,
+                     wedgeprops={'width': 0.48, 'edgecolor': 'white'})
+        else:
+            axis.text(0.5, 0.5, 'Sin datos', ha='center', va='center', transform=axis.transAxes)
+            axis.axis('off')
+    elif horizontal:
+        posiciones = np.arange(len(labels))
+        acumulados = np.zeros(len(labels))
+        for dataset in datasets:
+            valores = np.array(dataset['data'])
+            axis.barh(posiciones, valores, left=acumulados, label=dataset['label'],
+                      color=dataset.get('backgroundColor', '#64748b'))
+            acumulados = acumulados + valores
+        axis.set_yticks(posiciones, labels=labels, fontsize=7)
+        axis.invert_yaxis()
+    elif tipo == 'line':
+        for dataset in datasets:
+            axis.plot(labels, dataset['data'], marker='o', markersize=2,
+                      label=dataset['label'], color=dataset.get('borderColor'))
+    else:
+        posiciones = np.arange(len(labels))
+        ancho = 0.8 / max(len(datasets), 1)
+        for indice, dataset in enumerate(datasets):
+            desplazamiento = (indice - (len(datasets) - 1) / 2) * ancho
+            axis.bar(posiciones + desplazamiento, dataset['data'], ancho,
+                     label=dataset['label'], color=dataset.get('backgroundColor'))
+        axis.set_xticks(posiciones, labels=labels)
+    if tipo != 'donut':
+        if not horizontal:
+            axis.tick_params(axis='x', labelrotation=35 if len(labels) > 8 else 0, labelsize=7)
+        axis.tick_params(axis='y', labelsize=7)
+        axis.grid(axis='x' if horizontal else 'y', color='#e5e7eb', linewidth=0.5)
+        axis.set_axisbelow(True)
+        axis.spines[['top', 'right']].set_visible(False)
+        handles, _ = axis.get_legend_handles_labels()
+        if handles and len(datasets) > 1:
+            axis.legend(fontsize=7, loc='best')
+    figure.tight_layout()
+    figure.savefig(buffer, format='png', dpi=140, bbox_inches='tight', facecolor='white')
+    plt.close(figure)
+    buffer.seek(0)
+    return Image(buffer, width=24 * 28.35, height=7.5 * 28.35, kind='proportional')
+
+
+@login_required
+@user_passes_test(es_superuser, login_url='/admin/')
+@require_GET
+def exportar_pdf_fuentes(request):
+    return _exportar_pdf_fuentes(request)
+
+
+def _exportar_pdf_fuentes(request):
+    """Exporta los mismos agregados y filtros del tablero EGES + Netterm."""
+    import io
+    from html import escape
+
+    from django.http import HttpResponse
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import cm
+    from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    try:
+        datos = _datos_estadisticas_fuentes(request)
+    except ValidationError as error:
+        return HttpResponse('; '.join(error.messages), status=400, content_type='text/plain; charset=utf-8')
+
+    metadata = datos['metadatos']
+    estado_resultado = 'Resultado incompleto' if metadata['incompleto'] else 'Resultado provisional'
+    buffer = io.BytesIO()
+    document = SimpleDocTemplate(buffer, pagesize=landscape(A4),
+                                 leftMargin=1.5 * cm, rightMargin=1.5 * cm,
+                                 topMargin=1.2 * cm, bottomMargin=1.2 * cm)
+    styles = getSampleStyleSheet()
+    title = ParagraphStyle('FuenteTitle', parent=styles['Title'], textColor=colors.HexColor('#1e40af'))
+    heading = ParagraphStyle('FuenteHeading', parent=styles['Heading2'], textColor=colors.HexColor('#1e40af'))
+    note = ParagraphStyle('FuenteNote', parent=styles['Normal'], fontSize=8, textColor=colors.HexColor('#475569'))
+
+    def tabla(filas, anchos=None):
+        table = Table(filas, colWidths=anchos, repeatRows=1, hAlign='LEFT')
+        table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1e293b')),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+            ('FONTSIZE', (0, 0), (-1, -1), 8),
+            ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#f8fafc')]),
+            ('GRID', (0, 0), (-1, -1), 0.35, colors.HexColor('#cbd5e1')),
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ('TOPPADDING', (0, 0), (-1, -1), 5),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
+        ]))
+        return table
+
+    kpis = datos['kpis']
+    fecha_desde = metadata['fecha_desde']
+    fecha_hasta = metadata['fecha_hasta']
+    modalidades = request.GET.getlist('modalidades[]')
+    modalidad_texto = ('Ninguna' if request.GET.get('sin_modalidades') == '1'
+                       else ', '.join(modalidades) if modalidades else 'Todas')
+    agrupaciones = {'dia': 'Día', 'semana': 'Semana', 'mes': 'Mes'}
+    agrupacion_texto = agrupaciones[request.GET.get('agrupacion', 'mes')]
+    desde_texto = fecha_desde.strftime('%d/%m/%Y') if fecha_desde else 'Sin dato'
+    hasta_texto = fecha_hasta.strftime('%d/%m/%Y') if fecha_hasta else 'Sin dato'
+    pendientes_texto = '; '.join(
+        f"{item['motivo']}: {item['cantidad']}" for item in metadata['pendientes']
+    ) or 'Ninguno'
+    excluidos_texto = '; '.join(
+        f"{item['motivo']}: {item['cantidad']}" for item in metadata['excluidos']
+    ) or 'Ninguna'
+    historia = [
+        Paragraph('Estadísticas de producción respaldada', title),
+        Paragraph(f"Fuentes: {escape(metadata['fuente'])} · Modalidades: {escape(modalidad_texto)} · "
+              f"Período: {desde_texto} – {hasta_texto} · Agrupación: {agrupacion_texto} · "
+              f"{estado_resultado} · Generado: {timezone.localdate():%d/%m/%Y}", note),
+        Spacer(1, 10),
+        Paragraph('Indicadores', heading),
+        tabla([
+            ['Prácticas', 'Pacientes identificables', 'Prácticas / paciente identificado', 'Informes confirmados', 'Sin informe', 'Finalización documentada'],
+            [str(kpis['practicas_realizadas']), str(kpis['pacientes_atendidos']),
+             str(kpis['practicas_por_paciente']) if kpis['practicas_por_paciente'] is not None else 'Sin dato',
+             str(kpis['total_finalizados']), str(kpis['total_pendientes']),
+             f"{kpis['tasa_conversion']}%" if kpis['tasa_conversion'] is not None else 'Sin dato'],
+        ]),
+        Spacer(1, 8),
+        Paragraph('Este conteo es provisional y no certifica cantidades económicas. '
+                  'Las observaciones ambiguas quedan pendientes y no se agregan como prácticas. '
+                  'Se cuentan estudios realizados con informe definitivo, por fecha de realización Netterm '
+                  'o turno EGES cuando es la única fuente. La franja horaria muestra la hora de turno EGES; '
+                  'Netterm no aporta hora de realización comparable. La cobertura de las fuentes no está confirmada.', note),
+        Paragraph(f"Pendientes: {escape(pendientes_texto)}. "
+              f"Exclusiones: {escape(excluidos_texto)}. "
+                  f"Sin identidad: {kpis['sin_identidad']}. Lotes EGES: {escape(', '.join(map(str, metadata['lotes_eges'])) or 'Ninguno')}; "
+                  f"Netterm: {escape(', '.join(map(str, metadata['lotes_netterm'])) or 'Ninguno')}.", note),
+        Spacer(1, 10),
+        Paragraph('Evolución y distribución por modalidad', heading),
+        _imagen_grafico_estadistico(datos['temporal']['labels'], datos['temporal']['datasets'], tipo='line'),
+        tabla([['Modalidad', 'Prácticas'], *[[label, str(value)] for label, value in
+              zip(datos['modalidad']['labels'], datos['modalidad']['datasets'][0]['data'])]]),
+        PageBreak(),
+        Paragraph('Distribución operativa', heading),
+    ]
+    historia.extend([
+        tabla([['Día de semana', 'Prácticas'], *[[label, str(value)] for label, value in
+              zip(datos['dia_semana']['labels'], datos['dia_semana']['datasets'][0]['data'])]]),
+        Spacer(1, 10),
+        tabla([['Franja horaria', 'Prácticas'], *[[label, str(value)] for label, value in
+              zip(datos['franja']['labels'], datos['franja']['datasets'][0]['data'])]]),
+        Spacer(1, 10),
+        Paragraph('Sub-modalidades ECO', heading),
+        tabla([['Sub-modalidad', 'Prácticas'], *[[label, str(value)] for label, value in
+              zip(datos['sub_eco']['labels'], datos['sub_eco']['datasets'][0]['data'])]]),
+        PageBreak(),
+        Paragraph('Productividad y cobertura registrada', heading),
+        _imagen_grafico_estadistico(datos['medicos']['labels'], datos['medicos']['datasets'], horizontal=True),
+        Paragraph(f"Diez profesionales con mayor producción. Resto del ranking con {datos['medicos']['total_resto']} prácticas. "
+                  f"Registros sin informante con {datos['medicos']['sin_dato']} prácticas.", note),
+        tabla([['Profesional', 'Prácticas'], *[[label, str(sum(dataset['data'][index] for dataset in datos['medicos']['datasets']))]
+              for index, label in enumerate(datos['medicos']['labels'])]]),
+        Spacer(1, 10),
+        Paragraph(f"Diez coberturas con mayor producción. Resto del ranking con {datos['obras_sociales']['total_resto']} prácticas. "
+                  f"Registros sin cobertura con {datos['obras_sociales']['sin_dato']} prácticas.", note),
+        tabla([['Cobertura registrada — Top 10', 'Prácticas'], *[[label, str(value)] for label, value in
+              zip(datos['obras_sociales']['labels'], datos['obras_sociales']['datasets'][0]['data'])]]),
+        Spacer(1, 10),
+        Paragraph('Comparativa con período anterior', heading),
+        tabla([['Indicador', 'Actual', 'Anterior', 'Variación'], *[
+            [nombre, str(item['actual']) if item['actual'] is not None else 'Sin dato',
+             str(item['anterior']) if item['anterior'] is not None else 'Sin dato',
+             str(item['absoluta']) if item['absoluta'] is not None else 'Sin dato']
+            for nombre, item in [('Prácticas', datos['comparativa']['comparativa']['practicas']),
+                                 ('Pacientes', datos['comparativa']['comparativa']['pacientes']),
+                                 ('Prácticas / paciente', datos['comparativa']['comparativa']['practicas_por_paciente'])]
+        ]]),
+    ])
+    document.build(historia)
+    response = HttpResponse(buffer.getvalue(), content_type='application/pdf')
+    response['Content-Disposition'] = 'attachment; filename="estadisticas_fuentes.pdf"'
+    return response
+
+
 def _vista_kpis_data(request):
     """Lógica interna de KPIs, reutilizable desde superuser y director."""
     base = _base_estudios_finalizados()
-    candidatos = EgesRow.objects.filter(es_insumo=False, fecha_turno__isnull=False)
+    candidatos = filas_eges_produccion().filter(fecha_turno__isnull=False)
     sin_informe = _base_rx_sin_informe()
     base = _aplicar_filtros_fecha_modalidad(base, request.GET)
     candidatos = _aplicar_filtros_fecha_modalidad(candidatos, request.GET)
@@ -1319,7 +1942,7 @@ def _datos_comparativa(request):
         params['fecha_hasta'] = hasta.strftime('%Y-%m-%d')
         base = _aplicar_filtros_fecha_modalidad(_base_estudios_finalizados(), params)
         candidatos = _aplicar_filtros_fecha_modalidad(
-            EgesRow.objects.filter(es_insumo=False, fecha_turno__isnull=False), params
+            filas_eges_produccion().filter(fecha_turno__isnull=False), params
         )
         sin_informe = _aplicar_filtros_fecha_modalidad(_base_rx_sin_informe(), params)
         return _calcular_kpis(base, candidatos, sin_informe)
@@ -1625,17 +2248,40 @@ def portal_director(request, token):
         )
 
     # Métricas globales rápidas para el contexto inicial
-    total_estudios = _base_estudios_finalizados().count()
     fecha_min_row = EgesRow.objects.filter(fecha_turno__isnull=False).order_by('fecha_turno').first()
     fecha_max_row = EgesRow.objects.filter(fecha_turno__isnull=False).order_by('-fecha_turno').first()
 
     return render(request, 'eges_import/portal_director.html', {
         'token': str(director_token.token),
         'etiqueta': director_token.nombre_etiqueta,
-        'total_estudios': total_estudios,
+        'hay_aportes_netterm': ProduccionValidada.objects.exists(),
+        'fecha_referencia': max(filter(None, [
+            fecha_max_row.fecha_turno if fecha_max_row else None,
+            ProduccionValidada.objects.aggregate(ultima=Max('fecha_hasta'))['ultima'],
+        ]), default=None),
         'fecha_min': fecha_min_row.fecha_turno if fecha_min_row else None,
         'fecha_max': fecha_max_row.fecha_turno if fecha_max_row else None,
     })
+
+
+def _request_produccion_director(request):
+    from copy import copy
+    consulta = copy(request)
+    consulta.GET = request.GET.copy()
+    consulta.GET['base_eges'] = 'todos'
+    consulta.GET.setdefault('incluir_netterm', '1')
+    return consulta
+
+
+@require_GET
+def portal_director_fuentes(request, token):
+    if not _verificar_token(token):
+        return HttpResponseForbidden()
+    try:
+        datos = _datos_estadisticas_fuentes(_request_produccion_director(request), detalle_director=True)
+        return JsonResponse(datos)
+    except ValidationError as error:
+        return JsonResponse({'error': ' '.join(error.messages)}, status=400)
 
 
 def portal_director_kpis(request, token):
@@ -1725,7 +2371,45 @@ def portal_director_hallazgos(request, token):
 def portal_director_exportar_excel(request, token):
     if not _verificar_token(token):
         return HttpResponseForbidden()
-    return _exportar_excel(request)
+    import io
+    import openpyxl
+    try:
+        datos = _datos_estadisticas_fuentes(_request_produccion_director(request), detalle_director=True)
+    except ValidationError as error:
+        return HttpResponse(' '.join(error.messages), status=400, content_type='text/plain; charset=utf-8')
+    libro = openpyxl.Workbook()
+    resumen = libro.active
+    resumen.title = 'Resumen'
+    resumen.append(['Indicador', 'Valor'])
+    for etiqueta, clave in [('Prácticas realizadas', 'practicas_realizadas'),
+                           ('Pacientes identificados', 'pacientes_atendidos'),
+                           ('Prácticas por paciente identificado', 'practicas_por_paciente')]:
+        resumen.append([etiqueta, datos['kpis'][clave]])
+    resumen.append(['Fuente', datos['metadatos']['fuente']])
+    resumen.append(['Desde', str(datos['metadatos']['fecha_desde'] or '')])
+    resumen.append(['Hasta', str(datos['metadatos']['fecha_hasta'] or '')])
+    for titulo, grafico in [('Evolución', datos['temporal']), ('Modalidades', datos['modalidad']),
+                            ('Médicos', datos['medicos']), ('Coberturas', datos['obras_sociales']),
+                            ('Prácticas', datos['director']['practicas'])]:
+        hoja = libro.create_sheet(titulo)
+        hoja.append(['Categoría'] + [serie['label'] for serie in grafico['datasets']])
+        for indice, etiqueta in enumerate(grafico['labels']):
+            # Las etiquetas se escriben como texto incluso si comienzan por '='.
+            hoja.append([etiqueta] + [serie['data'][indice] for serie in grafico['datasets']])
+            hoja.cell(hoja.max_row, 1).data_type = 's'
+        if grafico.get('resto') or grafico.get('sin_dato'):
+            resto = libro.create_sheet(titulo + ' resto')
+            resto.append(['Categoría', 'Prácticas'])
+            for item in grafico.get('resto', []):
+                resto.append([item['nombre'], item['total']])
+                resto.cell(resto.max_row, 1).data_type = 's'
+            if grafico.get('sin_dato'):
+                resto.append(['Sin dato', grafico['sin_dato']])
+    buffer = io.BytesIO()
+    libro.save(buffer)
+    respuesta = HttpResponse(buffer.getvalue(), content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    respuesta['Content-Disposition'] = 'attachment; filename="produccion_servicio.xlsx"'
+    return respuesta
 
 
 def portal_director_franja_horaria(request, token):
@@ -1763,7 +2447,7 @@ def portal_director_franja_horaria(request, token):
 # Exportar PDF
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _exportar_pdf(request):
+def _exportar_pdf(request, datos_fuentes=None):
     """
     Genera un informe PDF ejecutivo.
     Usa matplotlib para gráficos (alta calidad) + ReportLab Platypus para layout.
@@ -1921,7 +2605,7 @@ def _exportar_pdf(request):
 
     # ── Datos ─────────────────────────────────────────────────────────────────
     base = _base_estudios_finalizados()
-    candidatos = EgesRow.objects.filter(es_insumo=False, fecha_turno__isnull=False)
+    candidatos = filas_eges_produccion().filter(fecha_turno__isnull=False)
     base_f = _aplicar_filtros_fecha_modalidad(base, request.GET)
     candidatos_f = _aplicar_filtros_fecha_modalidad(candidatos, request.GET)
     sin_informe_f = _aplicar_filtros_fecha_modalidad(_base_rx_sin_informe(), request.GET)
@@ -1955,7 +2639,7 @@ def _exportar_pdf(request):
         return _calcular_kpis(
             _aplicar_filtros_fecha_modalidad(_base_estudios_finalizados(), p),
             _aplicar_filtros_fecha_modalidad(
-                EgesRow.objects.filter(es_insumo=False, fecha_turno__isnull=False), p),
+                filas_eges_produccion().filter(fecha_turno__isnull=False), p),
             _aplicar_filtros_fecha_modalidad(_base_rx_sin_informe(), p),
         )
 
@@ -2229,4 +2913,4 @@ def exportar_pdf(request):
 def portal_director_exportar_pdf(request, token):
     if not _verificar_token(token):
         return HttpResponseForbidden()
-    return _exportar_pdf(request)
+    return _exportar_pdf_fuentes(_request_produccion_director(request))

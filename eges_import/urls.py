@@ -7,10 +7,19 @@ urlpatterns = [
     # ── Vistas principales (superuser) ──────────────────────────────────────
     path('', views.lista_batches, name='lista_batches'),
     path('importar/', views.importar_eges, name='importar'),
+    path('netterm/preview/', views.preview_netterm, name='preview_netterm'),
+    path('netterm/guardar/', views.guardar_netterm, name='guardar_netterm'),
+    path('netterm/lotes/', views.lista_lotes_netterm, name='lista_lotes_netterm'),
+    path('conciliacion/preview/', views.preview_conciliacion, name='preview_conciliacion'),
+    path('produccion/validar/', views.validar_produccion, name='validar_produccion'),
+    path('conciliacion/revisar/', views.guardar_revision_conciliacion, name='guardar_revision_conciliacion'),
     path('batch/<int:batch_id>/', views.detalle_batch, name='detalle_batch'),
 
     # ── Estadísticas globales (superuser) ───────────────────────────────────
     path('estadisticas/', views.dashboard_global, name='estadisticas'),
+    path('estadisticas/fuentes-data/', views.estadisticas_fuentes_data, name='estadisticas_fuentes_data'),
+    path('estadisticas/fuentes-pdf/', views.exportar_pdf_fuentes, name='exportar_pdf_fuentes'),
+    path('estadisticas/produccion/', views.produccion_consolidada, name='produccion_consolidada'),
     path('estadisticas/grafico-data/', views.dashboard_global_grafico_data, name='dashboard_global_grafico_data'),
     path('estadisticas/grafico-dia-semana/', views.dashboard_global_dia_semana_data, name='dashboard_global_dia_semana_data'),
     path('estadisticas/grafico-franja-horaria/', views.dashboard_global_franja_horaria_data, name='dashboard_global_franja_horaria_data'),
@@ -36,6 +45,7 @@ urlpatterns = [
 
     # ── Portal del Director (acceso por token, sin login) ────────────────────
     path('director/<str:token>/', views.portal_director, name='portal_director'),
+    path('director/<str:token>/fuentes-data/', views.portal_director_fuentes, name='portal_director_fuentes'),
     path('director/<str:token>/kpis/', views.portal_director_kpis, name='portal_director_kpis'),
     path('director/<str:token>/analisis-temporal/', views.portal_director_analisis_temporal, name='portal_director_analisis_temporal'),
     path('director/<str:token>/distribucion/', views.portal_director_distribucion, name='portal_director_distribucion'),

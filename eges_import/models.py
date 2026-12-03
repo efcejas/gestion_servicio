@@ -1,7 +1,81 @@
 import uuid
 from django.db import models
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.utils import timezone
+
+
+class FuentesVigentesManager(models.Manager):
+    def get_queryset(self):
+        return super().get_queryset().filter(retirado=False)
+
+
+class RetiroFuente(models.Model):
+    origen = models.CharField(max_length=8, choices=[('EGES', 'EGES'), ('NETTERM', 'Netterm')])
+    fuente_id = models.PositiveIntegerField()
+    motivo = models.TextField()
+    impacto_json = models.JSONField(default=dict)
+    realizado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    fecha = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['origen', 'fuente_id'], name='retiro_fuente_unico')]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError('Los retiros se conservan como historial; no se sobrescriben.')
+        return super().save(*args, **kwargs)
+
+
+class FilasEgesVigentesManager(models.Manager):
+    def get_queryset(self):
+        return super().get_queryset().filter(retirado=False, batch__retirado=False)
+
+
+class FilasNettermVigentesManager(models.Manager):
+    def get_queryset(self):
+        return super().get_queryset().filter(lote__retirado=False)
+
+
+class RevisionProduccionParcial(models.Model):
+    """Evento de revisión; no confirma producción ni modifica las fuentes."""
+    firma_fuentes = models.CharField(max_length=64, db_index=True)
+    clave = models.CharField(max_length=100)
+    decision = models.JSONField(default=dict)
+    motivo = models.TextField()
+    revisado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    fecha_revision = models.DateTimeField(default=timezone.now)
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError('Las revisiones guardadas no se modifican; registrá otra revisión.')
+        return super().save(*args, **kwargs)
+
+
+class ProduccionValidada(models.Model):
+    """Resultado aprobado y reproducible de una selección de fuentes."""
+
+    firma = models.CharField(max_length=64, unique=True)
+    retirado = models.BooleanField(default=False, editable=False)
+    objects = FuentesVigentesManager()
+    all_objects = models.Manager()
+    firma_fuentes = models.CharField(max_length=64)
+    lotes_eges_ids = models.JSONField(default=list)
+    lotes_netterm_ids = models.JSONField(default=list)
+    fecha_desde = models.DateField()
+    fecha_hasta = models.DateField()
+    decisiones_json = models.JSONField(default=dict)
+    resultado_json = models.JSONField(default=dict)
+    confirmado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    fecha_confirmacion = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ['-fecha_confirmacion', '-pk']
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError('Las producciones confirmadas son inmutables.')
+        return super().save(*args, **kwargs)
 
 
 class ImportBatch(models.Model):
@@ -9,13 +83,15 @@ class ImportBatch(models.Model):
     Representa un lote de importación de datos EGES.
     Cada vez que se sube un Excel, se crea un batch.
     """
+    retirado = models.BooleanField(default=False, editable=False)
+    objects = FuentesVigentesManager()
+    all_objects = models.Manager()
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='batches_eges')
     archivo_nombre = models.CharField(max_length=255)
     archivo_sha256 = models.CharField(
         max_length=64,
         blank=True,
         null=True,
-        unique=True,
         verbose_name='Huella SHA-256 del archivo',
         help_text='Permite rechazar reimportaciones exactas sin alterar lotes históricos.',
     )
@@ -42,6 +118,8 @@ class ImportBatch(models.Model):
 
     class Meta:
         ordering = ['-fecha_importacion']
+        constraints = [models.UniqueConstraint(fields=['archivo_sha256'], condition=models.Q(retirado=False),
+                                               name='eges_archivo_vigente_unico')]
         verbose_name = 'Lote de importación EGES'
         verbose_name_plural = 'Lotes de importación EGES'
 
@@ -62,7 +140,8 @@ class ImportBatch(models.Model):
         self.total_ingresos_unicos = ingresos_unicos
 
         # Estudios candidatos (no insumos)
-        estudios = filas.filter(es_insumo=False)
+        from .querysets import filas_eges_produccion
+        estudios = filas_eges_produccion(filas)
         self.total_estudios_candidatos = estudios.count()
 
         # Estudios finalizados (Estado = Informado)
@@ -89,6 +168,9 @@ class ImportBatch(models.Model):
 
 
 class EgesRow(models.Model):
+    retirado = models.BooleanField(default=False, editable=False)
+    objects = FilasEgesVigentesManager()
+    all_objects = models.Manager()
     """
     Representa una fila cruda del Excel EGES.
 
@@ -115,6 +197,8 @@ class EgesRow(models.Model):
         ('ECO_OBSTETRICA', 'Ecografía Obstétrica'),
         ('ECO_PELVIS', 'Ecografía Pelviana'),
         ('ECO_ABDOMINAL', 'Ecografía Abdominal'),
+        ('ECO_RENAL', 'Ecografía Renal'),
+        ('ECO_VEJIGA_PROSTATA', 'Ecografía de Vejiga / Próstata'),
         ('ECO_NEONATAL', 'Ecografía Neonatal'),
         ('ECO_PARTES_BLANDAS', 'Ecografía Partes Blandas'),
     ]
@@ -195,10 +279,11 @@ class EgesRow(models.Model):
             models.Index(fields=['obra_social', 'fecha_turno']),
             models.Index(fields=['codigo_practica']),
         ]
-        unique_together = [
+        constraints = [
             # Usamos practica (específica) en lugar de servicio (genérico) para deduplicar
             # correctamente cuando un paciente tiene múltiples prácticas en el mismo turno
-            ('historia_clinica', 'fecha_turno', 'hora_turno', 'centro_atencion', 'practica')
+            models.UniqueConstraint(fields=['historia_clinica', 'fecha_turno', 'hora_turno', 'centro_atencion', 'practica'],
+                                    condition=models.Q(retirado=False), name='eges_fila_vigente_unica')
         ]
 
     def __str__(self):
@@ -222,7 +307,7 @@ class EgesRow(models.Model):
         if any(kw in texto for kw in ['DENSITOMETR', 'DENSITO', 'OSTEODENSITO', 'DXA ']):
             return 'DX'
         if any(kw in texto for kw in ['ECO', 'ECOGRAF', 'ULTRASON', 'DOPPLER', 'DÚPLEX', 'DUPLEX',
-                                       'ECODOPPLER']):
+                                       'ECODOPPLER', 'ELASTOGRAF']):
             return 'ECO'
         # Seriografía: debe ir ANTES de RX para evitar que caiga en OTROS
         # Cubre: seriógrafos digitales/CR, histerosalpingografías, salpingografías, series digestivas
@@ -270,6 +355,12 @@ class EgesRow(models.Model):
         # 6. DOPPLER genérico (todos los ECODOPPLER vasculares restantes)
         if any(kw in texto for kw in ['DOPPLER', 'DÚPLEX', 'DUPLEX', 'ECODOPPLER']):
             return 'DOPPLER'
+        # Mantener separados los estudios urológicos; suprarrenal sigue en abdomen.
+        import re
+        if any(kw in texto for kw in ['VEJIGA', 'VESICAL', 'PROSTAT', 'PRÓSTAT', 'VESICOPROST']):
+            return 'ECO_VEJIGA_PROSTATA'
+        if re.search(r'\bRENAL(?:ES)?\b|\bRIÑ[OÓ]N(?:ES)?\b', texto):
+            return 'ECO_RENAL'
         # 7. Abdominal / renal / urológica
         if any(kw in texto for kw in ['ABDOMINAL', 'ABDOMEN', 'HÍGADO', 'HIGADO',
                                        'HEPATICA', 'HEPÁTICA', 'RENAL', 'VESICULAR',
@@ -294,7 +385,18 @@ class EgesRow(models.Model):
         if re.match(r'^3\d{6}', codigo):
             return True
 
+        descripcion_principal = (self.practica or self.servicio or '').strip().upper()
+        if re.match(r'^SOL\.?\s*FISIOLOGICA\b', descripcion_principal):
+            return True
+        if re.match(r'^(?:MEGLUMINA|DIATRIZOATO|IOPAMIRON|ISOSORBIDA|DILTIAZEM|PROPRANOLOL)\b', descripcion_principal):
+            return True
+
         texto = f"{self.practica or ''} {self.servicio or ''}".upper()
+
+        if self.clasificar_modalidad() != 'OTROS':
+            texto = re.sub(r'\b(?:CON|SIN)\s+CONTRASTE\b|\b[CS]/\s*CONTRASTE\b', '', texto)
+            if re.match(r'^(?:TAC|TC|TOMOGRAF[IÍ]A|ANGIOTAC|ANGIOTOMOGRAF[IÍ]A|RM|RMN|RESONANCIA|ANGIORESONANCIA)\b', descripcion_principal):
+                texto = re.sub(r'\bCONTRASTE\b', '', texto)
 
         keywords_insumo = [
             # Contrastes
@@ -386,3 +488,159 @@ class NombreObraSocial(models.Model):
 
     def __str__(self):
         return f"{self.codigo} – {self.nombre}"
+
+
+class NettermLote(models.Model):
+    retirado = models.BooleanField(default=False, editable=False)
+    objects = FuentesVigentesManager()
+    all_objects = models.Manager()
+    archivo_nombre = models.CharField(max_length=255)
+    archivo_sha256 = models.CharField(max_length=64)
+    version_parser = models.CharField(max_length=40)
+    importado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='lotes_netterm',
+    )
+    fecha_importacion = models.DateTimeField(auto_now_add=True)
+    motivo = models.TextField()
+    resumen_json = models.JSONField(default=dict)
+    advertencias_json = models.JSONField(default=list)
+
+    class Meta:
+        ordering = ['-fecha_importacion', '-pk']
+        verbose_name = 'Lote Netterm de origen'
+        verbose_name_plural = 'Lotes Netterm de origen'
+        constraints = [models.UniqueConstraint(fields=['archivo_sha256'], condition=models.Q(retirado=False),
+                                               name='netterm_archivo_vigente_unico')]
+
+    def __str__(self):
+        return f'Lote Netterm #{self.pk}'
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError('Los lotes Netterm de origen no se sobrescriben.')
+        return super().save(*args, **kwargs)
+
+
+class NettermFila(models.Model):
+    objects = FilasNettermVigentesManager()
+    all_objects = models.Manager()
+    CLASE_NUEVA = 'NUEVA'
+    CLASE_REITERADA = 'REITERADA'
+    CLASE_ACTUALIZADA = 'ACTUALIZADA'
+    CLASE_AMBIGUA = 'AMBIGUA'
+    CLASE_CHOICES = [
+        (CLASE_NUEVA, 'Nueva observacion'),
+        (CLASE_REITERADA, 'Contenido reiterado'),
+        (CLASE_ACTUALIZADA, 'Nueva version de contenido'),
+        (CLASE_AMBIGUA, 'Referencia ambigua'),
+    ]
+
+    lote = models.ForeignKey(NettermLote, on_delete=models.PROTECT, related_name='filas')
+    hoja = models.CharField(max_length=255)
+    numero_fila = models.PositiveIntegerField()
+    clave_candidata_sha256 = models.CharField(max_length=64, db_index=True)
+    contenido_sha256 = models.CharField(max_length=64)
+    clase_observacion = models.CharField(max_length=16, choices=CLASE_CHOICES)
+    referencia_previa = models.ForeignKey(
+        'self', null=True, blank=True, on_delete=models.PROTECT, related_name='observaciones_posteriores',
+    )
+    originales_json = models.JSONField(default=list)
+    normalizados_json = models.JSONField(default=dict)
+    fecha_pedido = models.DateField(null=True, blank=True)
+    fecha_realizacion = models.DateField(null=True, blank=True)
+    fecha_informe = models.DateField(null=True, blank=True)
+    modalidad = models.CharField(max_length=24)
+    estado_informe = models.CharField(max_length=24)
+    anulado = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ['lote_id', 'numero_fila', 'pk']
+        verbose_name = 'Fila Netterm de origen'
+        verbose_name_plural = 'Filas Netterm de origen'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['lote', 'hoja', 'numero_fila'], name='netterm_fila_origen_unica',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['lote', 'clase_observacion']),
+            models.Index(fields=['clave_candidata_sha256', '-lote']),
+        ]
+
+    def __str__(self):
+        return f'Fila Netterm #{self.pk}, lote #{self.lote_id}, fila {self.numero_fila}'
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError('Las observaciones Netterm no se sobrescriben; importa una nueva version.')
+        return super().save(*args, **kwargs)
+
+
+class ConciliacionRevisionQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError('Las revisiones de conciliacion son inmutables.')
+
+    def delete(self):
+        raise ValidationError('Las revisiones de conciliacion no se eliminan.')
+
+
+class ConciliacionRevision(models.Model):
+    DECISION_VINCULAR = 'VINCULAR'
+    DECISION_NO_VINCULAR = 'NO_VINCULAR'
+    DECISION_CHOICES = [
+        (DECISION_VINCULAR, 'Vincular tras revision humana'),
+        (DECISION_NO_VINCULAR, 'No vincular'),
+    ]
+    ESTADO_PREVIEW_CHOICES = [
+        ('COINCIDENTE', 'Coincidencia candidata'),
+        ('SOLO_EGES', 'Solo EGES'),
+        ('SOLO_NETTERM', 'Solo Netterm'),
+        ('AMBIGUO', 'Ambiguo'),
+        ('CONFLICTO', 'Conflicto'),
+    ]
+
+    firma_snapshot = models.CharField(max_length=64, db_index=True)
+    batch_eges = models.ForeignKey(
+        ImportBatch, on_delete=models.PROTECT, related_name='revisiones_conciliacion',
+    )
+    fila_netterm = models.ForeignKey(
+        NettermFila, on_delete=models.PROTECT, related_name='revisiones_conciliacion',
+    )
+    fila_eges = models.ForeignKey(
+        EgesRow, on_delete=models.PROTECT, related_name='revisiones_conciliacion',
+    )
+    lotes_netterm_ids = models.JSONField(default=list)
+    observaciones_netterm_ids = models.JSONField(default=list)
+    candidatas_eges_ids = models.JSONField(default=list)
+    version_motor = models.CharField(max_length=60)
+    estado_preview = models.CharField(max_length=16, choices=ESTADO_PREVIEW_CHOICES)
+    decision = models.CharField(max_length=16, choices=DECISION_CHOICES)
+    motivos_cruce_json = models.JSONField(default=list)
+    motivo = models.TextField()
+    revisado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='revisiones_eges_netterm',
+    )
+    fecha_revision = models.DateTimeField(default=timezone.now)
+    reemplaza_revision = models.OneToOneField(
+        'self', null=True, blank=True, on_delete=models.PROTECT, related_name='revision_siguiente',
+    )
+    objects = ConciliacionRevisionQuerySet.as_manager()
+
+    class Meta:
+        ordering = ['-fecha_revision', '-pk']
+        verbose_name = 'Revision de conciliacion EGES-Netterm'
+        verbose_name_plural = 'Revisiones de conciliacion EGES-Netterm'
+        indexes = [
+            models.Index(fields=['batch_eges', 'fila_netterm'], name='eges_rev_batch_netterm_idx'),
+        ]
+
+    def __str__(self):
+        return f'Revision de conciliacion #{self.pk}'
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError('Las revisiones de conciliacion son inmutables.')
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError('Las revisiones de conciliacion no se eliminan.')

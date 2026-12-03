@@ -39,7 +39,7 @@ ROLES_AUDITORIA_RESIDENCIA_ECO = {
     'jefe_residentes',
     'instructor_residentes',
 }
-TIPOS_AUDITORIA_RESIDENCIA_ECO = {'ECO', 'DOP', 'ECOCAR'}
+TIPOS_AUDITORIA_RESIDENCIA_ECO = {'ECO'}
 
 AUDIT_EXTRA_MENSUAL_AMARILLA = 35
 AUDIT_EXTRA_MENSUAL_ROJA = 50
@@ -1431,7 +1431,11 @@ def auditar_residentes_eco_por_sesion(sesion):
         if not relaciones:
             continue
 
-        if not any(rel.estudio.tipo in TIPOS_AUDITORIA_RESIDENCIA_ECO for rel in relaciones):
+        tiene_eco = any(
+            rel.estudio.tipo in TIPOS_AUDITORIA_RESIDENCIA_ECO
+            for rel in relaciones
+        )
+        if not tiene_eco and registro.pk not in revisiones_eges_requieren_correccion:
             continue
 
         medico = registro.medico
@@ -1505,7 +1509,10 @@ def auditar_residentes_eco_por_sesion(sesion):
             'estudios': ', '.join(
                 rel.estudio.nombre
                 for rel in relaciones
-                if rel.estudio.tipo in TIPOS_AUDITORIA_RESIDENCIA_ECO
+                if (
+                    rel.estudio.tipo in TIPOS_AUDITORIA_RESIDENCIA_ECO
+                    or registro.pk in revisiones_eges_requieren_correccion
+                )
             ),
             'paciente': f'{registro.apellido_paciente}, {registro.nombre_paciente}',
             'dni_paciente': registro.dni_paciente,

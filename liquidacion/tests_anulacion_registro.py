@@ -152,7 +152,7 @@ class AnulacionRegistroEstudioTest(TestCase):
         practicas = workbook['Practicas']
         pacientes = [practicas.cell(row=row, column=3).value for row in range(2, practicas.max_row + 1)]
         self.assertNotIn('Paciente Anulado, Elena', pacientes)
-        self.assertEqual(workbook['Resumen']['B3'].value, 0)
+        self.assertEqual(workbook['Resumen']['B5'].value, 0)
 
     def test_excel_administrativo_excluye_registro_anulado(self):
         self._anular()

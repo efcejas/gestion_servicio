@@ -13,6 +13,32 @@ ROLES_LIQUIDAR_COMO_EXTRA_RESIDENCIA = {
 }
 
 
+class AjusteHorarioConsolidado(models.Model):
+    """Aplicación explícita de horario de fuentes consolidadas, reversible."""
+    registro = models.ForeignKey('RegistroEstudiosPorMedico', on_delete=models.PROTECT,
+                                 related_name='ajustes_horario_consolidado')
+    produccion = models.ForeignKey('eges_import.ProduccionValidada', on_delete=models.PROTECT)
+    snapshot_json = models.JSONField(default=dict)
+    horario_anterior = models.CharField(max_length=6)
+    horario_nuevo = models.CharField(max_length=6)
+    monto_anterior = models.DecimalField(max_digits=10, decimal_places=2)
+    monto_nuevo = models.DecimalField(max_digits=10, decimal_places=2)
+    motivo = models.TextField()
+    realizado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    fecha = models.DateTimeField(default=timezone.now)
+    revertido = models.BooleanField(default=False)
+    reversion_json = models.JSONField(default=dict)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['registro'], condition=models.Q(revertido=False),
+                                               name='ajuste_consolidado_activo_unico')]
+
+
+class ControlesEgesVigentesManager(models.Manager):
+    def get_queryset(self):
+        return super().get_queryset().filter(batch_eges__retirado=False)
+
+
 class JornadaContractual(models.Model):
     """Version confirmada de la semana laboral; no modifica liquidaciones."""
 
@@ -1068,7 +1094,9 @@ class RegistroEstudiosPorMedico(models.Model):
             self.medico.rol == 'medico_residente'
             and fecha_referencia >= FECHA_INICIO_HORARIO_EGES_RESIDENTES
         ):
-            horario_eges_valido = horario_eges_residente_validado or self._tiene_horario_eges_residente_activo()
+            from .services_horario_consolidado import ajuste_consolidado_vigente
+            horario_eges_valido = (horario_eges_residente_validado or self._tiene_horario_eges_residente_activo()
+                                   or ajuste_consolidado_vigente(self))
         else:
             horario_eges_valido = True
         rol_residencia_intra = (
@@ -1929,6 +1957,8 @@ class HistorialAjusteCantidadDopplerMMII(models.Model):
 
 
 class RevisionCruceEgesRegistro(models.Model):
+    objects = ControlesEgesVigentesManager()
+    all_objects = models.Manager()
     """Resolucion administrativa del cruce EGES vs liquidacion, sin impacto economico."""
 
     ESTADO_VALIDADO = 'VALIDADO'
@@ -1984,7 +2014,68 @@ class RevisionCruceEgesRegistro(models.Model):
         return f"Revision EGES registro #{self.registro_id} - {self.estado}"
 
 
+class ValidacionRespaldoFuenteQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError('Las validaciones de respaldo son inmutables.')
+
+    def delete(self):
+        raise ValidationError('Las validaciones de respaldo no se eliminan.')
+
+
+class ValidacionRespaldoFuenteRegistro(models.Model):
+    """OK de origen; puede suplir ausencia EGES, sin certificar economía ni alterar importes."""
+
+    linea_estudio = models.ForeignKey(
+        'RegistroEstudio',
+        on_delete=models.PROTECT,
+        related_name='validaciones_respaldo_fuentes',
+    )
+    estado = models.CharField(max_length=20, default='OK_RESPALDO', editable=False)
+    firma_snapshot = models.CharField(max_length=64)
+    firma_fuentes = models.CharField(max_length=64)
+    version_reglas = models.CharField(max_length=60)
+    lotes_eges_ids = models.JSONField(default=list)
+    lotes_netterm_ids = models.JSONField(default=list)
+    evidencia_json = models.JSONField(default=list)
+    snapshot_json = models.JSONField(default=dict)
+    validado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='validaciones_respaldo_fuentes',
+    )
+    fecha_validacion = models.DateTimeField(default=timezone.now)
+    objects = ValidacionRespaldoFuenteQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = 'Validacion de respaldo de fuente'
+        verbose_name_plural = 'Validaciones de respaldo de fuentes'
+        ordering = ['-fecha_validacion', '-pk']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['linea_estudio', 'firma_snapshot'],
+                name='liq_respaldo_linea_snapshot_uniq',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['linea_estudio', '-fecha_validacion']),
+            models.Index(fields=['firma_fuentes']),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError('Las validaciones de respaldo son inmutables.')
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError('Las validaciones de respaldo no se eliminan.')
+
+    def __str__(self):
+        return f"OK de respaldo linea #{self.linea_estudio_id}"
+
+
 class ControlEgesSesion(models.Model):
+    objects = ControlesEgesVigentesManager()
+    all_objects = models.Manager()
     """Ejecucion persistida del cruce EGES de una sesion contable."""
 
     sesion_contable = models.ForeignKey(

@@ -1,4 +1,5 @@
 from django.urls import path
+from .views_horario_consolidado import horario_consolidado
 from .views_jornadas import JornadasContractualesView, JornadaContractualCreateView
 from .views import (
     EstudiosCreateView,
@@ -42,6 +43,9 @@ from .views import (
     AuditoriaEcoRegistroCorregirView,
     AuditoriaEcoCorreccionPacsBulkView,
     CruceEgesLiquidacionPreviewView,
+    RespaldoFuentesPreviewView,
+    ValidarRespaldoFuentesView,
+    ValidarRespaldoFuentesMasivoView,
     CruceEgesProcesarControlView,
     CruceEgesReanalizarJornadasView,
     CruceEgesBulkValidarOkView,
@@ -70,6 +74,7 @@ from .views import (
 app_name = 'liquidacion'
 
 urlpatterns = [
+    path('horario-consolidado/<int:registro_id>/<int:produccion_id>/', horario_consolidado, name='horario_consolidado'),
     path('jornadas-contractuales/', JornadasContractualesView.as_view(), name='jornadas_contractuales'),
     path('jornadas-contractuales/nueva/', JornadaContractualCreateView.as_view(), name='jornada_contractual_nueva'),
 
@@ -176,6 +181,21 @@ urlpatterns = [
         'sesiones/<int:pk>/auditoria-eco/corregir-ajustes-masivo/',
         AuditoriaEcoCorreccionPacsBulkView.as_view(),
         name='auditoria_eco_correccion_pacs_masiva',
+    ),
+    path(
+        'sesiones/<int:pk>/respaldo-fuentes/',
+        RespaldoFuentesPreviewView.as_view(),
+        name='respaldo_fuentes_preview',
+    ),
+    path(
+        'sesiones/<int:pk>/respaldo-fuentes/validar/',
+        ValidarRespaldoFuentesView.as_view(),
+        name='respaldo_fuentes_validar',
+    ),
+    path(
+        'sesiones/<int:pk>/respaldo-fuentes/validar-masivo/',
+        ValidarRespaldoFuentesMasivoView.as_view(),
+        name='respaldo_fuentes_validar_masivo',
     ),
     path(
         'sesiones/<int:pk>/cruce-eges/',

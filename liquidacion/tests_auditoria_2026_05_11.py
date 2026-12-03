@@ -1963,11 +1963,10 @@ class PermisosYTrazabilidadViewTest(TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(
-            response,
-            'No existe regla activa aplicable para este estudio en la fecha del informe.',
-        )
-        self.assertContains(response, 'El recálculo no cambiaría el monto actual.')
+        self.assertContains(response, 'fallback_legado')
+        self.assertContains(response, 'Fallback residencia ECO general/Doppler.')
+        self.assertContains(response, '$100,00')
+        self.assertContains(response, '$-100,00')
 
     def test_b3_diagnostico_muestra_mensaje_si_horario_aplicado_no_es_intra(self):
         solicitud, registro, estudio = self._crear_solicitud_aplicada_b3(horario_aplicado='EXTRA')
@@ -3505,7 +3504,9 @@ class SesionContableFase3TrazabilidadYExportTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, f'id="motivo_sesion_{sesion_cerrada.pk}"')
         self.assertContains(response, f'id="motivo_sesion_{sesion_facturada.pk}"')
-        self.assertContains(response, 'name="motivo"', count=2)
+        self.assertContains(response, 'Motivo obligatorio para FACTURAR')
+        self.assertContains(response, 'Motivo obligatorio para PAGAR')
+        self.assertContains(response, 'Motivo obligatorio de la reapertura')
 
     def test_sesiones_list_no_muestra_motivo_en_abierta_y_revision(self):
         sesion_abierta = self._crear_sesion_con_datos('ABIERTA', 1)

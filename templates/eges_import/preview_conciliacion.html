@@ -1,0 +1,141 @@
+{% extends "eges_import/base_estadisticas.html" %}
+{% block title %}Conciliación EGES - Netterm{% endblock %}
+{% block estadisticas_content %}
+    <div class="max-w-full space-y-5 px-4 py-4 sm:px-6 lg:px-10">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <h1 class="text-2xl font-bold text-white">Comparación de registros · diagnóstico</h1>
+            <a href="{% url 'eges_import:lista_lotes_netterm' %}" class="text-sm text-gray-300 hover:text-white">Lotes Netterm</a>
+        </div>
+        <p class="estadisticas-aviso">Esta consulta es opcional. Para revisar y aprobar los resultados del servicio, usá <a class="estadisticas-enlace" href="{% url 'eges_import:validar_produccion' %}">Consolidar producción</a>.</p>
+        {% if messages %}<div class="space-y-2" aria-live="polite">{% for message in messages %}<p role="status" class="border-l-4 {% if message.tags == 'error' %}border-red-500 bg-red-950 text-red-200{% else %}border-teal-500 bg-gray-800 text-gray-100{% endif %} p-3 text-sm">{{ message }}</p>{% endfor %}</div>{% endif %}
+        <p role="status" class="border-l-4 border-amber-500 bg-gray-800 p-4 text-sm text-gray-100">El cruce es una vista previa. Las decisiones se guardan como eventos auditables, pero no cambian su resultado, no fusionan estudios, no validan cantidades ni modifican estadísticas o liquidaciones.</p>
+        <p class="text-sm text-gray-300">Fechas comparadas: Fecha Turno EGES y Fecha Pedido Netterm. Realización e informe se mantienen como eventos separados. Un lote EGES puede contener sólo filas nuevas de su importación, no el período completo.</p>
+        <p class="text-sm text-gray-300">La correspondencia de identidad se evalúa aparte del estado: una diferencia de estado sin anulación se muestra como alerta para revisar la regla, sin exigir vincular cada pareja. No confirma realización, informe ni derecho a cobro.</p>
+        <form method="get" class="space-y-4 border-y border-gray-700 py-4">
+            {% for error in form.non_field_errors %}<p role="alert" class="text-sm text-red-300">{{ error }}</p>{% endfor %}
+            <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div><label for="{{ form.fecha_desde.id_for_label }}" class="mb-2 block text-sm font-semibold text-gray-100">{{ form.fecha_desde.label }}</label>{{ form.fecha_desde }}{% for error in form.fecha_desde.errors %}<p role="alert" class="text-sm text-red-300">{{ error }}</p>{% endfor %}</div>
+                    <div><label for="{{ form.fecha_hasta.id_for_label }}" class="mb-2 block text-sm font-semibold text-gray-100">{{ form.fecha_hasta.label }}</label>{{ form.fecha_hasta }}{% for error in form.fecha_hasta.errors %}<p role="alert" class="text-sm text-red-300">{{ error }}</p>{% endfor %}</div>
+                </div>
+                <div><label for="{{ form.estado.id_for_label }}" class="mb-2 block text-sm font-semibold text-gray-100">{{ form.estado.label }}</label>{{ form.estado }}</div>
+            </div>
+            <div class="grid gap-4 lg:grid-cols-2">
+            <fieldset data-lote-picker="eges" class="min-w-0 space-y-3 rounded-md border border-gray-700 bg-gray-800/60 p-3">
+                <legend class="px-1 text-sm font-semibold text-gray-100">Lotes EGES</legend>
+                <label for="buscar-lote-eges-cruce" class="sr-only">Buscar lote EGES</label>
+                <input id="buscar-lote-eges-cruce" type="search" autocomplete="off" data-lote-search placeholder="Buscar por archivo, número o período" class="h-10 w-full rounded-md border border-gray-600 bg-gray-900 px-3 text-sm text-white placeholder:text-gray-500 focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-900">
+                <div class="max-h-48 space-y-1 overflow-y-auto rounded-md border border-gray-700 bg-gray-900 p-2 text-sm text-gray-200" data-lote-options>
+                    {% for opcion in form.lotes_eges %}<label for="{{ opcion.id_for_label }}" data-lote-option class="flex cursor-pointer items-start gap-2 rounded px-2 py-2 break-words hover:bg-gray-800">{{ opcion.tag }} <span>{{ opcion.choice_label }}</span></label>{% empty %}<p class="px-2 py-3 text-gray-400">No hay lotes EGES importados.</p>{% endfor %}
+                    <p data-lote-empty hidden class="px-2 py-3 text-sm text-gray-500">No hay lotes que coincidan con la búsqueda.</p>
+                </div>
+                {% for error in form.lotes_eges.errors %}<p role="alert" class="mt-1 text-sm text-red-300">{{ error }}</p>{% endfor %}
+                <div class="flex flex-wrap items-center justify-between gap-2 border-t border-gray-700 pt-2">
+                    <span data-lote-count role="status" aria-live="polite" class="text-xs font-semibold text-gray-400">0 seleccionados</span>
+                    <div class="flex gap-2"><button type="button" data-lote-select-visible class="min-h-9 rounded border border-gray-600 bg-gray-900 px-2.5 text-xs font-semibold text-gray-200 hover:bg-gray-700 disabled:opacity-50">Seleccionar visibles</button><button type="button" data-lote-clear class="min-h-9 rounded border border-gray-600 bg-gray-900 px-2.5 text-xs font-semibold text-gray-200 hover:bg-gray-700 disabled:opacity-50">Limpiar</button></div>
+                </div>
+            </fieldset>
+            <fieldset data-lote-picker="netterm" class="min-w-0 space-y-3 rounded-md border border-gray-700 bg-gray-800/60 p-3">
+                <legend class="px-1 text-sm font-semibold text-gray-100">Lotes Netterm</legend>
+                <label for="buscar-lote-netterm-cruce" class="sr-only">Buscar lote Netterm</label>
+                <input id="buscar-lote-netterm-cruce" type="search" autocomplete="off" data-lote-search placeholder="Buscar por archivo, número o período" class="h-10 w-full rounded-md border border-gray-600 bg-gray-900 px-3 text-sm text-white placeholder:text-gray-500 focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-900">
+                <div class="max-h-48 space-y-1 overflow-y-auto rounded-md border border-gray-700 bg-gray-900 p-2 text-sm text-gray-200" data-lote-options>
+                    {% for opcion in form.lotes_netterm %}<label for="{{ opcion.id_for_label }}" data-lote-option class="flex cursor-pointer items-start gap-2 rounded px-2 py-2 break-words hover:bg-gray-800">{{ opcion.tag }} <span>{{ opcion.choice_label }}</span></label>{% empty %}<p class="px-2 py-3 text-gray-400">No hay lotes Netterm guardados. Guarda un libro de origen antes de cruzar.</p>{% endfor %}
+                    <p data-lote-empty hidden class="px-2 py-3 text-sm text-gray-500">No hay lotes que coincidan con la búsqueda.</p>
+                </div>
+                {% for error in form.lotes_netterm.errors %}<p role="alert" class="mt-1 text-sm text-red-300">{{ error }}</p>{% endfor %}
+                <div class="flex flex-wrap items-center justify-between gap-2 border-t border-gray-700 pt-2">
+                    <span data-lote-count role="status" aria-live="polite" class="text-xs font-semibold text-gray-400">0 seleccionados</span>
+                    <div class="flex gap-2"><button type="button" data-lote-select-visible class="min-h-9 rounded border border-gray-600 bg-gray-900 px-2.5 text-xs font-semibold text-gray-200 hover:bg-gray-700 disabled:opacity-50">Seleccionar visibles</button><button type="button" data-lote-clear class="min-h-9 rounded border border-gray-600 bg-gray-900 px-2.5 text-xs font-semibold text-gray-200 hover:bg-gray-700 disabled:opacity-50">Limpiar</button></div>
+                </div>
+            </fieldset>
+            </div>
+            <button type="submit" class="inline-flex items-center gap-2 rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"><i class="fas fa-search" aria-hidden="true"></i> Previsualizar cruce</button>
+        </form>
+        {% if preview %}
+            <section aria-labelledby="resumen-cruce" class="space-y-3">
+                <h2 id="resumen-cruce" class="text-lg font-semibold text-white">Resultado del cruce de origen</h2>
+                <p class="text-sm text-gray-300">Período: {{ preview.fecha_desde|date:"d/m/Y"|default:"Sin inicio" }} a {{ preview.fecha_hasta|date:"d/m/Y"|default:"Sin fin" }}. EGES {{ preview.batch_eges_ids|join:", " }} · Netterm {{ preview.lote_netterm_ids|join:", " }}.</p>
+                {% if not preview.permite_revision %}<p class="text-sm text-amber-300">Análisis conjunto o por período: sólo lectura, sin guardado de decisiones.</p>{% endif %}
+                <p class="text-sm text-gray-300">Insumos Netterm excluidos del cruce: {{ preview.resumen.insumos_netterm_excluidos }}. Sus filas originales permanecen archivadas.</p>
+                <p class="text-sm text-gray-300">Correspondencias únicas de identidad: {{ preview.resumen.correspondencias_identidad_unica }} · Alertas de estado sin revisión individual: {{ preview.resumen.alertas_estado_no_bloqueantes }} · Anulaciones contradictorias con identidad coincidente: {{ preview.resumen.contradicciones_anulacion }} · Excepciones para revisar: {{ preview.resumen.excepciones_produccion }}.</p>
+                <p class="text-xs text-gray-400">Estos indicadores se solapan; no se suman. Las categorías originales se conservan para mantener las reglas del conteo provisional. Un conflicto puede ser sólo de estado.</p>
+                <p class="text-sm text-gray-300">EGES: {{ preview.resumen.filas_eges }} filas. Netterm: {{ preview.resumen.observaciones_netterm }} observaciones en {{ preview.resumen.grupos_netterm }} claves candidatas; {{ preview.resumen.observaciones_adicionales }} observaciones adicionales agrupadas. Estos números no representan estudios consolidados. Las decisiones humanas quedan como auditoria y no cambian el resultado del cruce.</p>
+                <dl class="grid grid-cols-2 gap-4 text-sm lg:grid-cols-5">
+                    {% for item in preview.resumen.estados %}<div><dt class="text-gray-400">{% if item.estado == 'COINCIDENTE' %}Coincidencia candidata{% elif item.estado == 'SOLO_EGES' %}Sólo EGES{% elif item.estado == 'SOLO_NETTERM' %}Sólo Netterm{% elif item.estado == 'AMBIGUO' %}Ambiguo{% else %}Conflicto{% endif %}</dt><dd class="font-semibold text-white">{{ item.cantidad }}</dd></div>{% endfor %}
+                </dl>
+                <p class="text-xs text-gray-400">{{ preview.resumen.filas_eges_con_candidata }} filas EGES con alguna candidata. Una fila puede aparecer en varios casos ambiguos; no sumar esas referencias como estudios diferentes.</p>
+            </section>
+            <div class="space-y-3">
+                {% for item in resultados %}
+                <article class="space-y-3 rounded-md border border-gray-700 bg-gray-800 p-3">
+                    <header class="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                            <h3 class="font-semibold text-white">{% if item.alerta_estado_no_bloqueante %}Coincidencia única · alerta de estado{% elif item.estado == 'COINCIDENTE' %}Coincidencia candidata{% elif item.estado == 'SOLO_EGES' %}Solo EGES{% elif item.estado == 'SOLO_NETTERM' %}Solo Netterm{% elif item.estado == 'AMBIGUO' %}Ambiguo{% else %}Conflicto{% endif %}</h3>
+                            {% if item.identidad_coincidente %}<p class="mt-1 text-xs text-teal-300">Identidad coincidente por documento, código, fecha y modalidad</p>{% endif %}
+                        </div>
+                        {% if item.requiere_revision_produccion %}<span class="rounded bg-amber-900/50 px-2 py-1 text-xs font-semibold text-amber-200">Requiere revisión</span>{% elif item.identidad_coincidente %}<span class="rounded bg-emerald-900/40 px-2 py-1 text-xs font-semibold text-emerald-200">No requiere decisión individual</span>{% else %}<span class="rounded bg-gray-700 px-2 py-1 text-xs font-semibold text-gray-200">Sin correspondencia entre fuentes</span>{% endif %}
+                    </header>
+                    <div class="grid gap-3 text-sm sm:grid-cols-2">
+                        <div class="min-w-0"><p class="text-xs font-semibold uppercase text-gray-400">Netterm</p>{% if item.netterm %}<p class="mt-1 break-words text-gray-100">{{ item.netterm.practica }}</p><p class="text-xs text-gray-400">Lote #{{ item.netterm.lote_id }} · fila #{{ item.netterm.id }} · código {{ item.netterm.codigo }} · {{ item.netterm.estado }}</p><details class="mt-1 text-xs text-gray-300"><summary class="cursor-pointer">Observaciones de los lotes seleccionados</summary><p class="break-all">{{ item.netterm.observaciones_ids|join:", " }}</p></details>{% else %}<p class="mt-1 text-gray-400">Sin candidata Netterm</p>{% endif %}</div>
+                        <div class="min-w-0"><p class="text-xs font-semibold uppercase text-gray-400">Candidatas EGES</p>{% for fila in item.eges %}<div class="mt-1 break-words text-gray-100"><p>{{ fila.practica }}</p><p class="text-xs text-gray-400">Lote #{{ fila.lote_id }} · fila #{{ fila.id }} · código {{ fila.codigo }} · {{ fila.estado }}</p><p class="text-xs text-gray-400">Turno {{ fila.fecha_turno|date:"d/m/Y"|default:"Sin fecha" }} · {{ fila.hora_turno|time:"H:i"|default:"Sin hora" }}</p></div>{% empty %}<p class="mt-1 text-gray-400">Sin candidata EGES</p>{% endfor %}</div>
+                    </div>
+                    {% if item.netterm %}<p class="text-xs text-gray-400">Pedido {{ item.netterm.fecha_pedido|date:"d/m/Y"|default:"Sin fecha" }} · realización {{ item.netterm.fecha_realizacion|date:"d/m/Y"|default:"Sin fecha" }} · informe {{ item.netterm.fecha_informe|date:"d/m/Y"|default:"Sin fecha" }}</p>{% endif %}
+                    {% if item.motivos or item.advertencias or item.requiere_revision_estado or item.alerta_estado_no_bloqueante %}<details class="border-t border-gray-700 pt-2"><summary class="cursor-pointer text-xs font-semibold text-gray-300">Discrepancias y límites</summary><div class="mt-2 space-y-1 text-sm">{% if item.alerta_estado_no_bloqueante %}<p class="text-gray-300">Revisar la regla de estados; no se requiere una decisión individual de vinculación. Los criterios del conteo provisional se mantienen.</p>{% endif %}{% if item.requiere_revision_estado %}<p class="text-amber-300">Anulación contradictoria: requiere revisión.</p>{% endif %}{% for motivo in item.motivos %}<p class="text-gray-300">{{ motivo }}</p>{% endfor %}{% for aviso in item.advertencias %}<p class="text-xs text-gray-400">{{ aviso }}</p>{% endfor %}</div></details>{% endif %}
+                    {% include 'eges_import/partials/conciliacion_revision_pair.html' with item=item preview=preview estado_seleccionado=estado_seleccionado control_prefix='mobile' %}
+                </article>
+                {% empty %}<p class="rounded-md border border-gray-700 p-6 text-center text-sm text-gray-400">No hay casos para los lotes y filtro seleccionados.</p>{% endfor %}
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-3 text-sm text-gray-300">
+                <span>{{ total_filtrado }} casos · página {{ resultados.number }} de {{ resultados.paginator.num_pages }}</span>
+                <div class="flex gap-3">{% if resultados.has_previous %}<a href="?{{ filtros_query }}&page={{ resultados.previous_page_number }}" class="underline">Anterior</a>{% endif %}{% if resultados.has_next %}<a href="?{{ filtros_query }}&page={{ resultados.next_page_number }}" class="underline">Siguiente</a>{% endif %}</div>
+            </div>
+            <p class="break-all text-xs text-gray-400">Motor {{ preview.version_motor }} · EGES {{ preview.batch_eges_ids|join:", " }} · Netterm {{ preview.lote_netterm_ids|join:", " }}</p>
+        {% endif %}
+    </div>
+    <script>
+    document.querySelectorAll('[data-lote-picker]').forEach((picker) => {
+        const search = picker.querySelector('[data-lote-search]');
+        const options = Array.from(picker.querySelectorAll('[data-lote-option]'));
+        const count = picker.querySelector('[data-lote-count]');
+        const empty = picker.querySelector('[data-lote-empty]');
+        const selectVisible = picker.querySelector('[data-lote-select-visible]');
+        const clear = picker.querySelector('[data-lote-clear]');
+        const normalizar = (value) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase();
+        const actualizar = () => {
+            const termino = normalizar(search.value.trim());
+            let visibles = 0;
+            let seleccionadosVisibles = 0;
+            let seleccionados = 0;
+            options.forEach((opcion) => {
+                const checkbox = opcion.querySelector('input[type="checkbox"]');
+                const coincide = normalizar(opcion.textContent).includes(termino);
+                opcion.hidden = !coincide;
+                if (coincide) {
+                    visibles += 1;
+                    if (checkbox.checked) seleccionadosVisibles += 1;
+                }
+                if (checkbox.checked) seleccionados += 1;
+            });
+            count.textContent = `${seleccionados} seleccionados`;
+            selectVisible.disabled = visibles === 0;
+            selectVisible.textContent = visibles > 0 && seleccionadosVisibles === visibles ? 'Quitar selección visible' : 'Seleccionar visibles';
+            clear.disabled = seleccionados === 0;
+            empty.hidden = visibles !== 0 || options.length === 0;
+        };
+        search.addEventListener('input', actualizar);
+        options.forEach((opcion) => opcion.querySelector('input[type="checkbox"]').addEventListener('change', actualizar));
+        selectVisible.addEventListener('click', () => {
+            const visibles = options.filter((opcion) => !opcion.hidden);
+            const marcar = visibles.some((opcion) => !opcion.querySelector('input[type="checkbox"]').checked);
+            visibles.forEach((opcion) => { opcion.querySelector('input[type="checkbox"]').checked = marcar; });
+            actualizar();
+        });
+        clear.addEventListener('click', () => {
+            options.forEach((opcion) => { opcion.querySelector('input[type="checkbox"]').checked = false; });
+            actualizar();
+        });
+        actualizar();
+    });
+    </script>
+{% endblock %}
