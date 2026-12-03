@@ -751,6 +751,8 @@ def _fingerprint_fila_horario_eges(fila):
 
 def construir_plan_horario_eges_residentes(sesion, batch, registro_ids):
     """Arma un plan read-only; sólo filas EGES inequívocas pueden cambiar el monto."""
+    if batch.retirado:
+        raise ValidationError('El lote EGES fue retirado; seleccioná la fuente corregida.')
     ids = list(dict.fromkeys(int(registro_id) for registro_id in registro_ids))
     if not ids or len(ids) > 100 or len(ids) != len(registro_ids):
         raise ValidationError('Selecciona entre 1 y 100 registros distintos.')
@@ -775,6 +777,9 @@ def construir_plan_horario_eges_residentes(sesion, batch, registro_ids):
         registro_id__in=ids,
         accion=HistorialHorarioEgesResidente.ACCION_APLICAR,
     ).exclude(pk__in=ids_reversiones).values_list('registro_id', flat=True))
+    from .models import AjusteHorarioConsolidado
+    ajustes_activos.update(AjusteHorarioConsolidado.objects.filter(
+        registro_id__in=ids, revertido=False).values_list('registro_id', flat=True))
 
     faltantes = set(ids) - set(por_id)
     for registro_id in sorted(faltantes):
@@ -1432,7 +1437,7 @@ def procesar_control_eges_sesion(sesion, batch, usuario, usar_jornadas=False):
     resumen = preview['resumen']
     type(sesion).objects.select_for_update().get(pk=sesion.pk)
     ultima_version = (
-        ControlEgesSesion.objects
+        ControlEgesSesion.all_objects
         .filter(sesion_contable=sesion)
         .aggregate(max_version=Max('version'))['max_version']
         or 0

@@ -90,7 +90,7 @@ def clasificar_fila_netterm(nombre, codigo, servicio=''):
             r'\b(?:CON|SIN) (?:CONTRASTE|SEDACION)\b|\b[CS]/\s*CONTRASTE\b',
             '', descripcion_insumo,
         )
-    es_insumo = EgesRow(practica=descripcion_insumo).clasificar_insumo()
+    es_insumo = EgesRow(practica=descripcion_insumo, codigo_practica=codigo).clasificar_insumo()
     if es_insumo:
         return {'modalidad': 'INSUMO', 'es_insumo': True}
     if modalidad == 'OTROS':

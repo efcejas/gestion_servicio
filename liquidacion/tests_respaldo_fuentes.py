@@ -8,6 +8,8 @@ from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from eges_import.models import ProduccionValidada
+from eges_import.services_conciliacion import _datos_eges, _paciente_clave
 from eges_import.tests_produccion import FuentesSinteticasMixin
 from .models import (Estudios, RegistroEstudio, RegistroEstudiosPorMedico, SesionContable,
                      ResultadoControlEgesRegistro, RevisionCruceEgesRegistro,
@@ -121,14 +123,14 @@ class RespaldoFuentesTest(FuentesSinteticasMixin, TestCase):
         registro.refresh_from_db()
         self.assertEqual(registro.monto_calculado, Decimal('1234.56'))
 
-    def test_eges_tiene_prioridad_y_otro_informante_netterm_no_lo_quita(self):
+    def test_eges_con_otro_informante_netterm_requiere_revisar_autoria(self):
         self.registro()
         self.eges()
         self.netterm(informante='OTRO PROFESIONAL')
         linea = self.respaldo()['resultados'][0]['lineas'][0]
-        self.assertEqual(linea['estado'], 'OK_EGES')
-        self.assertTrue(linea['reafirmado_netterm'])
-        self.assertTrue(any('conserva el respaldo EGES' in m for m in linea['motivos']))
+        self.assertEqual(linea['estado'], 'REVISAR')
+        self.assertFalse(linea['reafirmado_netterm'])
+        self.assertTrue(any('revisá la autoría' in m for m in linea['motivos']))
 
     def test_tomografia_sin_eges_puede_respaldarse_con_netterm(self):
         estudio = Estudios.objects.create(nombre='TOMOGRAFIA DE TORAX', codigo='340101', tipo='TOM', conteo_regiones=1)
@@ -298,6 +300,148 @@ class RespaldoFuentesTest(FuentesSinteticasMixin, TestCase):
         self.netterm()
         self.netterm(pedido='2')
         self.assertEqual(self.respaldo()['resultados'][0]['estado_respaldo'], 'REVISAR')
+
+    def test_consolidacion_excluye_duplicado_netterm_y_respalda_una_sola_evidencia(self):
+        self.registro()
+        eges = self.eges()
+        conservada = self.netterm()
+        self.netterm(pedido='2')
+        fila_eges = _datos_eges(eges)
+        fila_eges['estado'] = 'Informado'
+        fila_eges['fecha_turno'] = '2026-10-10'
+        fila_eges['hora_turno'] = '10:00:00'
+        fila_netterm = {
+            'id': conservada.pk, 'lote_id': self.lote.pk, 'pedido': '1',
+            'practica': 'ECOGRAFIA COMPLETA DE ABDOMEN', 'codigo': '180112',
+            'fecha_pedido': '2026-10-10',
+            'fecha_realizacion': '2026-10-10',
+            'fecha_informe': '2026-10-10', 'estado': 'DEFINITIVO',
+            'anulado': False, 'estado_realizacion': 'CON_FECHA',
+            'vigencia_incierta': False, 'paciente_clave': _paciente_clave('12345678'),
+            'modalidad': 'ECO_GENERAL',
+        }
+        consolidacion = ProduccionValidada.objects.create(
+            firma='c' * 64, firma_fuentes='d' * 64,
+            lotes_eges_ids=[self.batch.pk], lotes_netterm_ids=[self.lote.pk],
+            fecha_desde=date(2026, 10, 1), fecha_hasta=date(2026, 10, 31),
+            decisiones_json={'duplicado': {'accion': 'UNICO'}},
+            resultado_json={
+                'practicas': [{
+                    'fila': {**fila_eges}, 'netterm': fila_netterm,
+                    'fecha_produccion': '2026-10-10', 'fuente': 'EGES',
+                    'incluida': True, 'informada': True,
+                }],
+            },
+            confirmado_por=self.usuario,
+        )
+
+        resultado = construir_preview_respaldo_fuentes(
+            sesion=self.sesion,
+            produccion_validada_id=consolidacion.pk,
+        )
+
+        self.assertEqual(resultado['produccion_validada_id'], consolidacion.pk)
+        self.assertEqual(resultado['resultados'][0]['estado_respaldo'], 'OK_RESPALDO')
+        self.assertEqual(resultado['resultados'][0]['lineas'][0]['estado'], 'OK_EGES')
+        evidencia_ids = {
+            evidencia['fila_id']
+            for evidencia in resultado['resultados'][0]['lineas'][0]['evidencia']
+        }
+        self.assertIn(eges.pk, evidencia_ids)
+        self.client.force_login(self.usuario)
+        pagina = self.client.get(
+            reverse('liquidacion:respaldo_fuentes_preview', kwargs={'pk': self.sesion.pk}),
+            {'produccion_validada': consolidacion.pk},
+        )
+        self.assertEqual(pagina.status_code, 200)
+        self.assertEqual(pagina.context['preview']['produccion_validada_id'], consolidacion.pk)
+        respuesta = self.client.post(
+            reverse('liquidacion:respaldo_fuentes_validar_masivo', kwargs={'pk': self.sesion.pk}),
+            {
+                'relacion_ids': [resultado['resultados'][0]['lineas'][0]['relacion_id']],
+                'firma_fuentes': resultado['firma_fuentes'],
+                'lotes_eges': [self.batch.pk],
+                'lotes_netterm': [self.lote.pk],
+                'produccion_validada_id': consolidacion.pk,
+                'page': '1',
+                'estado_respaldo': '',
+            },
+        )
+        self.assertEqual(respuesta.status_code, 302)
+        validacion = ValidacionRespaldoFuenteRegistro.objects.get()
+        self.assertEqual(validacion.snapshot_json['produccion_validada_id'], consolidacion.pk)
+        self.assertEqual(validacion.version_reglas, 'RESPALDO_CONSOLIDADO_AUTORIA_V2')
+        # La producción conserva la misma firma; cambiar autoría de origen
+        # igualmente exige una nueva confirmación de respaldo.
+        type(eges).objects.filter(pk=eges.pk).update(medico_informante='CARLOS PUENTE')
+        actualizada = construir_preview_respaldo_fuentes(
+            sesion=self.sesion, produccion_validada_id=consolidacion.pk,
+        )['resultados'][0]['lineas'][0]
+        self.assertEqual(actualizada['estado'], 'OK_EGES')
+        self.assertNotEqual(actualizada['firma_validacion'], validacion.firma_snapshot)
+        self.assertFalse(actualizada['validacion_persistida'])
+
+    def test_cambio_de_nombre_de_cuenta_invalida_respaldo_previo(self):
+        from .services_respaldo_fuentes import registrar_validacion_respaldo_fuente
+        self.registro()
+        self.eges()
+        self.netterm()
+        linea = self.respaldo()['resultados'][0]['lineas'][0]
+        registrar_validacion_respaldo_fuente(
+            sesion=self.sesion, linea_id=linea['relacion_id'], batch_eges_ids=[self.batch.pk],
+            lote_netterm_ids=[self.lote.pk], firma_esperada=linea['firma_validacion'], usuario=self.usuario,
+        )
+        self.medico.first_name = 'Carlos Alberto'
+        self.medico.save(update_fields=['first_name'])
+        nueva = self.respaldo()['resultados'][0]['lineas'][0]
+        self.assertNotEqual(linea['firma_validacion'], nueva['firma_validacion'])
+        self.assertFalse(nueva['validacion_persistida'])
+
+    def test_nombres_de_fuentes_quedan_en_snapshot(self):
+        self.registro()
+        self.eges()
+        self.netterm()
+        linea = self.respaldo()['resultados'][0]['lineas'][0]
+        fuentes = linea['snapshot_validacion']['autoria_fuentes']
+        self.assertEqual({fuente['origen'] for fuente in fuentes}, {'EGES', 'NETTERM'})
+        self.assertTrue(all('PUENTE CARLOS' in fuente['nombres'] for fuente in fuentes))
+
+    def test_consolidacion_no_convierte_respaldo_netterm_en_ok_eges(self):
+        self.registro()
+        eges = self.eges(estado_turno='Recepcionado')
+        netterm = self.netterm()
+        consolidacion = ProduccionValidada.objects.create(
+            firma='e' * 64, firma_fuentes='f' * 64,
+            lotes_eges_ids=[self.batch.pk], lotes_netterm_ids=[self.lote.pk],
+            fecha_desde=date(2026, 10, 1), fecha_hasta=date(2026, 10, 31),
+            resultado_json={
+                'practicas': [{
+                    'fila': {**_datos_eges(eges), 'fecha_turno': '2026-10-10',
+                             'hora_turno': '10:00:00'},
+                    'netterm': {
+                        'id': netterm.pk, 'lote_id': self.lote.pk, 'pedido': '1',
+                        'practica': 'ECOGRAFIA COMPLETA DE ABDOMEN', 'codigo': '180112',
+                        'fecha_pedido': '2026-10-10', 'fecha_realizacion': '2026-10-10',
+                        'fecha_informe': '2026-10-10', 'estado': 'DEFINITIVO',
+                        'anulado': False, 'estado_realizacion': 'CON_FECHA',
+                        'vigencia_incierta': False, 'paciente_clave': _paciente_clave('12345678'),
+                        'modalidad': 'ECO_GENERAL',
+                    },
+                    'fecha_produccion': '2026-10-10', 'fuente': 'NETTERM',
+                    'incluida': True, 'informada': True,
+                }],
+            },
+            confirmado_por=self.usuario,
+        )
+
+        resultado = construir_preview_respaldo_fuentes(
+            sesion=self.sesion, produccion_validada_id=consolidacion.pk,
+        )
+
+        self.assertEqual(
+            resultado['resultados'][0]['lineas'][0]['estado'], 'OK_NETTERM',
+            resultado['resultados'][0]['lineas'][0],
+        )
 
     def test_filtrar_profesional_no_permite_reusar_una_evidencia(self):
         self.registro()

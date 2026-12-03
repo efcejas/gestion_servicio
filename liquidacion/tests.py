@@ -319,6 +319,7 @@ class CalculoMontosTest(TestCase):
     
     def setUp(self):
         """Configuración inicial para las pruebas de montos"""
+        self.fecha_regla_legado = date(2026, 9, 30)
         self.grupo_doppler = GrupoTarifario.objects.create(
             codigo='ECO_DOPPLER',
             nombre='Ecografía Doppler',
@@ -327,7 +328,7 @@ class CalculoMontosTest(TestCase):
         )
         TarifaGrupoTarifario.objects.create(
             grupo_tarifario=self.grupo_doppler,
-            vigencia_desde=date.today(),
+            vigencia_desde=self.fecha_regla_legado,
             precio_cober=Decimal('8500.00'),
             precio_otras_os=Decimal('10000.00'),
             motivo_actualizacion='Tarifa base de pruebas',
@@ -423,7 +424,7 @@ class CalculoMontosTest(TestCase):
             nombre_paciente='Juan',
             apellido_paciente='Pérez',
             dni_paciente='12345678',
-            fecha_del_informe=date.today(),
+            fecha_del_informe=self.fecha_regla_legado,
             cantidad_regiones=1,
             tipo_obra_social='COBER',
             horario='INTRA'
@@ -464,7 +465,7 @@ class CalculoMontosTest(TestCase):
             nombre_paciente='María',
             apellido_paciente='González',
             dni_paciente='87654321',
-            fecha_del_informe=date.today(),
+            fecha_del_informe=self.fecha_regla_legado,
             cantidad_regiones=1,
             tipo_obra_social='COBER',
             horario='EXTRA'
@@ -493,7 +494,7 @@ class CalculoMontosTest(TestCase):
             nombre_paciente='Pedro',
             apellido_paciente='López',
             dni_paciente='11111111',
-            fecha_del_informe=date.today(),
+            fecha_del_informe=self.fecha_regla_legado,
             cantidad_regiones=1,
             tipo_obra_social='OTRAS_OS',
             horario='INTRA'
@@ -523,7 +524,7 @@ class CalculoMontosTest(TestCase):
             nombre_paciente='Laura',
             apellido_paciente='Martínez',
             dni_paciente='22222222',
-            fecha_del_informe=date.today(),
+            fecha_del_informe=self.fecha_regla_legado,
             cantidad_regiones=1,
             tipo_obra_social='COBER',
             horario='INTRA'
@@ -609,7 +610,7 @@ class CalculoMontosTest(TestCase):
             nombre_paciente='Roberto',
             apellido_paciente='Sánchez',
             dni_paciente='55555555',
-            fecha_del_informe=date.today(),
+            fecha_del_informe=self.fecha_regla_legado,
             tipo_obra_social='COBER',
             horario='INTRA'
         )
@@ -1092,7 +1093,7 @@ class FactorIntraRolTipoEstudioTest(TestCase):
             password='x', rol='medico_residente'
         )
         
-        today = date.today()
+        today = date(2026, 9, 30)
         
         # Grupo y tarifa para ECO general
         grupo_eco = GrupoTarifario.objects.create(

@@ -5,6 +5,38 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 
 
+class FuentesVigentesManager(models.Manager):
+    def get_queryset(self):
+        return super().get_queryset().filter(retirado=False)
+
+
+class RetiroFuente(models.Model):
+    origen = models.CharField(max_length=8, choices=[('EGES', 'EGES'), ('NETTERM', 'Netterm')])
+    fuente_id = models.PositiveIntegerField()
+    motivo = models.TextField()
+    impacto_json = models.JSONField(default=dict)
+    realizado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    fecha = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['origen', 'fuente_id'], name='retiro_fuente_unico')]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError('Los retiros se conservan como historial; no se sobrescriben.')
+        return super().save(*args, **kwargs)
+
+
+class FilasEgesVigentesManager(models.Manager):
+    def get_queryset(self):
+        return super().get_queryset().filter(retirado=False, batch__retirado=False)
+
+
+class FilasNettermVigentesManager(models.Manager):
+    def get_queryset(self):
+        return super().get_queryset().filter(lote__retirado=False)
+
+
 class RevisionProduccionParcial(models.Model):
     """Evento de revisión; no confirma producción ni modifica las fuentes."""
     firma_fuentes = models.CharField(max_length=64, db_index=True)
@@ -24,6 +56,9 @@ class ProduccionValidada(models.Model):
     """Resultado aprobado y reproducible de una selección de fuentes."""
 
     firma = models.CharField(max_length=64, unique=True)
+    retirado = models.BooleanField(default=False, editable=False)
+    objects = FuentesVigentesManager()
+    all_objects = models.Manager()
     firma_fuentes = models.CharField(max_length=64)
     lotes_eges_ids = models.JSONField(default=list)
     lotes_netterm_ids = models.JSONField(default=list)
@@ -48,13 +83,15 @@ class ImportBatch(models.Model):
     Representa un lote de importación de datos EGES.
     Cada vez que se sube un Excel, se crea un batch.
     """
+    retirado = models.BooleanField(default=False, editable=False)
+    objects = FuentesVigentesManager()
+    all_objects = models.Manager()
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='batches_eges')
     archivo_nombre = models.CharField(max_length=255)
     archivo_sha256 = models.CharField(
         max_length=64,
         blank=True,
         null=True,
-        unique=True,
         verbose_name='Huella SHA-256 del archivo',
         help_text='Permite rechazar reimportaciones exactas sin alterar lotes históricos.',
     )
@@ -81,6 +118,8 @@ class ImportBatch(models.Model):
 
     class Meta:
         ordering = ['-fecha_importacion']
+        constraints = [models.UniqueConstraint(fields=['archivo_sha256'], condition=models.Q(retirado=False),
+                                               name='eges_archivo_vigente_unico')]
         verbose_name = 'Lote de importación EGES'
         verbose_name_plural = 'Lotes de importación EGES'
 
@@ -129,6 +168,9 @@ class ImportBatch(models.Model):
 
 
 class EgesRow(models.Model):
+    retirado = models.BooleanField(default=False, editable=False)
+    objects = FilasEgesVigentesManager()
+    all_objects = models.Manager()
     """
     Representa una fila cruda del Excel EGES.
 
@@ -237,10 +279,11 @@ class EgesRow(models.Model):
             models.Index(fields=['obra_social', 'fecha_turno']),
             models.Index(fields=['codigo_practica']),
         ]
-        unique_together = [
+        constraints = [
             # Usamos practica (específica) en lugar de servicio (genérico) para deduplicar
             # correctamente cuando un paciente tiene múltiples prácticas en el mismo turno
-            ('historia_clinica', 'fecha_turno', 'hora_turno', 'centro_atencion', 'practica')
+            models.UniqueConstraint(fields=['historia_clinica', 'fecha_turno', 'hora_turno', 'centro_atencion', 'practica'],
+                                    condition=models.Q(retirado=False), name='eges_fila_vigente_unica')
         ]
 
     def __str__(self):
@@ -343,6 +386,8 @@ class EgesRow(models.Model):
             return True
 
         descripcion_principal = (self.practica or self.servicio or '').strip().upper()
+        if re.match(r'^SOL\.?\s*FISIOLOGICA\b', descripcion_principal):
+            return True
         if re.match(r'^(?:MEGLUMINA|DIATRIZOATO|IOPAMIRON|ISOSORBIDA|DILTIAZEM|PROPRANOLOL)\b', descripcion_principal):
             return True
 
@@ -446,8 +491,11 @@ class NombreObraSocial(models.Model):
 
 
 class NettermLote(models.Model):
+    retirado = models.BooleanField(default=False, editable=False)
+    objects = FuentesVigentesManager()
+    all_objects = models.Manager()
     archivo_nombre = models.CharField(max_length=255)
-    archivo_sha256 = models.CharField(max_length=64, unique=True)
+    archivo_sha256 = models.CharField(max_length=64)
     version_parser = models.CharField(max_length=40)
     importado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='lotes_netterm',
@@ -461,6 +509,8 @@ class NettermLote(models.Model):
         ordering = ['-fecha_importacion', '-pk']
         verbose_name = 'Lote Netterm de origen'
         verbose_name_plural = 'Lotes Netterm de origen'
+        constraints = [models.UniqueConstraint(fields=['archivo_sha256'], condition=models.Q(retirado=False),
+                                               name='netterm_archivo_vigente_unico')]
 
     def __str__(self):
         return f'Lote Netterm #{self.pk}'
@@ -472,6 +522,8 @@ class NettermLote(models.Model):
 
 
 class NettermFila(models.Model):
+    objects = FilasNettermVigentesManager()
+    all_objects = models.Manager()
     CLASE_NUEVA = 'NUEVA'
     CLASE_REITERADA = 'REITERADA'
     CLASE_ACTUALIZADA = 'ACTUALIZADA'

@@ -1,26 +1,65 @@
 {% extends "layouts/base_portal_liquidacion.html" %}
 {% block title %}Respaldo EGES + Netterm{% endblock %}
 {% block content %}
-<div class="mx-auto max-w-7xl space-y-5 p-4 text-slate-800 sm:p-6">
-    <header class="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-4">
-        <div>
-            <p class="text-xs font-semibold uppercase text-indigo-700">Liquidación · Sesión {{ sesion.mes }}/{{ sesion.año }}</p>
-            <h1 class="mt-1 text-2xl font-bold text-slate-950">Respaldo EGES + Netterm</h1>
-            <p class="mt-1 text-sm text-slate-600">Evidencia de práctica y profesional; incluye ecografía y tomografía.</p>
+<style>
+    .respaldo-hero { background: linear-gradient(135deg, #020617 0%, #1e293b 52%, #312e81 100%); }
+    .respaldo-paso { background: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .2); }
+    .respaldo-volver { background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .3); }
+    .respaldo-volver:hover, .respaldo-paso:hover { background: rgba(255, 255, 255, .18); }
+</style>
+<div class="max-w-full space-y-5 px-4 py-4 text-slate-800 sm:px-6 lg:px-10">
+    {% for retiro in retiros_con_correccion %}
+    <p role="alert" class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900">Se retiró una fuente que respaldaba ajustes de esta sesión: {{ retiro.origen }} · {{ retiro.impacto_json.archivo }}. Los montos cerrados o pagados se conservaron; requieren corrección contable por separado. Motivo: {{ retiro.motivo }}</p>
+    {% endfor %}
+    <header class="respaldo-hero overflow-hidden rounded-2xl border border-slate-700 p-5 text-white shadow-lg sm:p-7">
+        <div class="flex flex-wrap items-start justify-between gap-5">
+            <div class="max-w-3xl">
+                <div class="mb-3 flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wider text-indigo-200">
+                    <span>Liquidación</span><span aria-hidden="true">/</span><span>Sesión {{ sesion.mes }}/{{ sesion.año }}</span>
+                    <span class="rounded-full bg-white/10 px-2.5 py-1 text-white">{{ sesion.get_estado_display }}</span>
+                </div>
+                <h1 class="text-2xl font-bold tracking-tight sm:text-3xl">Respaldo EGES + Netterm</h1>
+                <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-200">Contrastá la producción consolidada con lo declarado por cada profesional, sin alterar montos ni horarios.</p>
+            </div>
+            <a class="respaldo-volver inline-flex min-h-10 items-center rounded-lg border px-3 text-sm font-semibold text-white" href="{% url 'liquidacion:sesiones_list' %}">← Volver a sesiones</a>
         </div>
-        <a class="inline-flex min-h-10 items-center rounded-md border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50" href="{% url 'liquidacion:sesiones_list' %}">Volver a sesiones</a>
+        <div class="mt-6 grid gap-2 sm:grid-cols-3" aria-label="Recorrido del control">
+            <div class="respaldo-paso rounded-xl border p-3"><span class="text-xs font-bold text-indigo-200">1 · Fuentes</span><p class="mt-1 text-sm font-semibold text-white">Elegí EGES, Netterm o una consolidación</p></div>
+            <div class="respaldo-paso rounded-xl border p-3"><span class="text-xs font-bold text-indigo-200">2 · Evidencia</span><p class="mt-1 text-sm font-semibold text-white">Cruce por paciente, fecha, práctica y profesional</p></div>
+            <div class="respaldo-paso rounded-xl border p-3"><span class="text-xs font-bold text-indigo-200">3 · Confirmación</span><p class="mt-1 text-sm font-semibold text-white">Guardá sólo respaldos inequívocos</p></div>
+        </div>
     </header>
 
-    <div role="note" class="flex gap-3 border-l-4 border-indigo-600 bg-indigo-50 p-4 text-sm text-indigo-950">
-        <span class="font-bold" aria-hidden="true">i</span>
-        <p>El OK confirmado resuelve el respaldo de tomografía y la ausencia de EGES en el control ECO de cierre cuando todas las prácticas del registro tienen respaldo vigente. No certifica cantidades ni horarios económicos, no modifica montos y conserva las diferencias que requieren revisión.</p>
+    <div role="note" class="grid gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 sm:grid-cols-[auto_1fr]">
+        <span class="flex h-8 w-8 items-center justify-center rounded-full bg-amber-200 font-bold" aria-hidden="true">i</span>
+        <p><strong>Este control acredita existencia y autoría.</strong> Puede resolver respaldo de tomografía y ausencia de EGES, pero no certifica cantidades ni horarios económicos ni modifica montos. Las diferencias siguen abiertas en su circuito específico.</p>
     </div>
 
-    <form method="get" class="space-y-4 border-y border-slate-200 py-4">
+    <form method="get" class="space-y-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         {% for error in form.non_field_errors %}<p role="alert" class="text-sm font-medium text-red-700">{{ error }}</p>{% endfor %}
+        <div class="rounded-xl border-2 {% if produccion_validada %}border-emerald-300 bg-emerald-50{% else %}border-indigo-200 bg-indigo-50{% endif %} p-4">
+            <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <label for="produccion-validada" class="text-sm font-bold text-slate-950">Producción consolidada</label>
+                <span class="rounded-full {% if produccion_validada %}bg-emerald-700 text-white{% else %}bg-indigo-100 text-indigo-800{% endif %} px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide">{% if produccion_validada %}Fuente canónica seleccionada{% else %}Opción recomendada{% endif %}</span>
+            </div>
+            <select id="produccion-validada" name="produccion_validada" class="h-11 w-full rounded-lg border border-indigo-300 bg-white px-3 text-sm font-medium focus:border-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-100">
+                <option value="">Elegir lotes manualmente</option>
+                {% for produccion in producciones_validadas %}
+                <option value="{{ produccion.pk }}" {% if produccion_validada.pk == produccion.pk %}selected{% endif %}>Consolidación #{{ produccion.pk }} · {{ produccion.fecha_desde|date:'d/m/Y' }} al {{ produccion.fecha_hasta|date:'d/m/Y' }} · {{ produccion.fecha_confirmacion|date:'d/m/Y H:i' }}</option>
+                {% endfor %}
+            </select>
+            {% if produccion_validada %}
+            <p class="mt-2 text-xs font-medium text-emerald-800">Se usarán exactamente los vínculos, exclusiones y deduplicaciones de la consolidación #{{ produccion_validada.pk }}.</p>
+            {% elif producciones_validadas %}
+            <p class="mt-2 text-xs text-indigo-900">Una consolidación preserva las decisiones ya revisadas y evita reconstruir correspondencias ambiguas.</p>
+            {% else %}
+            <p class="mt-2 text-xs font-medium text-amber-800">No hay una consolidación compatible con el período de esta sesión. Podés consultar los lotes manualmente.</p>
+            {% endif %}
+        </div>
+        <div class="flex items-center gap-3 text-xs font-semibold uppercase tracking-wider text-slate-400"><span class="h-px flex-1 bg-slate-200"></span>Selección manual de lotes<span class="h-px flex-1 bg-slate-200"></span></div>
         <div class="grid gap-4 lg:grid-cols-2">
-            <fieldset data-lote-picker="eges" class="min-w-0 space-y-3 rounded-md border border-slate-200 bg-slate-50 p-3">
-                <legend class="px-1 text-sm font-bold text-slate-900">Lotes EGES</legend>
+            <fieldset data-lote-picker="eges" class="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <legend class="px-1 text-sm font-bold text-slate-900">1 · Lotes EGES</legend>
                 <label for="buscar-lote-eges" class="sr-only">Buscar lote EGES</label>
                 <input id="buscar-lote-eges" type="search" autocomplete="off" data-lote-search placeholder="Buscar por archivo, número o período" class="h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm placeholder:text-slate-400 focus:border-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-100">
                 <div class="max-h-48 space-y-1 overflow-y-auto rounded-md border border-slate-200 bg-white p-2" data-lote-options>
@@ -41,8 +80,8 @@
                 </div>
             </fieldset>
 
-            <fieldset data-lote-picker="netterm" class="min-w-0 space-y-3 rounded-md border border-slate-200 bg-slate-50 p-3">
-                <legend class="px-1 text-sm font-bold text-slate-900">Lotes Netterm</legend>
+            <fieldset data-lote-picker="netterm" class="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <legend class="px-1 text-sm font-bold text-slate-900">2 · Lotes Netterm</legend>
                 <label for="buscar-lote-netterm" class="sr-only">Buscar lote Netterm</label>
                 <input id="buscar-lote-netterm" type="search" autocomplete="off" data-lote-search placeholder="Buscar por archivo, número o período" class="h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm placeholder:text-slate-400 focus:border-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-100">
                 <div class="max-h-48 space-y-1 overflow-y-auto rounded-md border border-slate-200 bg-white p-2" data-lote-options>
@@ -70,20 +109,29 @@
                     <option value="">Todos</option><option value="OK_RESPALDO" {% if estado_respaldo == 'OK_RESPALDO' %}selected{% endif %}>OK de respaldo</option><option value="PARCIAL" {% if estado_respaldo == 'PARCIAL' %}selected{% endif %}>Parcial</option><option value="REVISAR" {% if estado_respaldo == 'REVISAR' %}selected{% endif %}>Revisar</option><option value="SIN_RESPALDO" {% if estado_respaldo == 'SIN_RESPALDO' %}selected{% endif %}>Sin respaldo</option>
                 </select>
             </div>
-            <button class="inline-flex min-h-11 w-full items-center justify-center rounded-md bg-indigo-700 px-5 text-sm font-semibold text-white hover:bg-indigo-800 focus:outline-none focus:ring-2 focus:ring-indigo-300 sm:w-auto" type="submit">Consultar respaldo</button>
+            <button class="inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-indigo-700 px-6 text-sm font-bold text-white shadow-sm hover:bg-indigo-800 focus:outline-none focus:ring-2 focus:ring-indigo-300 sm:w-auto" type="submit">Consultar respaldo →</button>
         </div>
     </form>
     {% if preview %}
-    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
-        <div><h2 class="text-lg font-bold text-slate-950">Resultados del respaldo</h2><p class="text-sm text-slate-600">{{ preview.total }} registros en esta consulta</p></div>
-        <p class="text-xs text-slate-500">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</p>
+    <div class="space-y-4">
+        <div class="flex flex-wrap items-end justify-between gap-3">
+            <div><p class="text-xs font-bold uppercase tracking-wider text-indigo-700">Resultado del cruce</p><h2 class="mt-1 text-xl font-bold text-slate-950">Evidencia encontrada</h2><p class="text-sm text-slate-600">{{ preview.total }} registros · Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</p></div>
+            <p class="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">{% if preview.produccion_validada_id %}Consolidación #{{ preview.produccion_validada_id }}{% else %}Lotes seleccionados{% endif %}</p>
+        </div>
+        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div class="rounded-xl border border-emerald-200 bg-white p-4 shadow-sm"><p class="text-xs font-bold uppercase text-emerald-700">OK completo</p><p class="mt-1 text-2xl font-bold text-slate-950">{{ preview.resumen.OK_RESPALDO|default:0 }}</p></div>
+            <div class="rounded-xl border border-amber-200 bg-white p-4 shadow-sm"><p class="text-xs font-bold uppercase text-amber-700">Parcial</p><p class="mt-1 text-2xl font-bold text-slate-950">{{ preview.resumen.PARCIAL|default:0 }}</p></div>
+            <div class="rounded-xl border border-orange-200 bg-white p-4 shadow-sm"><p class="text-xs font-bold uppercase text-orange-700">Revisar</p><p class="mt-1 text-2xl font-bold text-slate-950">{{ preview.resumen.REVISAR|default:0 }}</p></div>
+            <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><p class="text-xs font-bold uppercase text-slate-500">Sin respaldo</p><p class="mt-1 text-2xl font-bold text-slate-950">{{ preview.resumen.SIN_RESPALDO|default:0 }}</p></div>
+        </div>
     </div>
-    <form id="validar-respaldo-masivo" method="post" action="{% url 'liquidacion:respaldo_fuentes_validar_masivo' sesion.pk %}" class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-emerald-200 bg-emerald-50 p-3">
+    <form id="validar-respaldo-masivo" method="post" action="{% url 'liquidacion:respaldo_fuentes_validar_masivo' sesion.pk %}" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 shadow-sm">
         {% csrf_token %}
         {% for lote_id in lotes_eges_seleccionados %}<input type="hidden" name="lotes_eges" value="{{ lote_id }}">{% endfor %}
         {% for lote_id in lotes_netterm_seleccionados %}<input type="hidden" name="lotes_netterm" value="{{ lote_id }}">{% endfor %}
         <input type="hidden" name="firma_fuentes" value="{{ preview.firma_fuentes }}">
         <input type="hidden" name="estado_respaldo" value="{{ estado_respaldo }}">
+        <input type="hidden" name="produccion_validada_id" value="{{ preview.produccion_validada_id|default:'' }}">
         <input type="hidden" name="page" value="{{ pagina.number }}">
         <div><p class="text-sm font-semibold text-emerald-950">Confirmación por página</p><p class="text-xs text-emerald-800">Solo líneas verdes inequívocas y seleccionadas; no modifica montos ni horarios.</p></div>
         <div class="flex flex-wrap items-center gap-2">
@@ -93,19 +141,22 @@
             <button type="submit" data-respaldo-submit disabled class="inline-flex min-h-9 items-center rounded-md bg-emerald-700 px-3 text-xs font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">Confirmar seleccionadas</button>
         </div>
     </form>
-    <div class="overflow-x-auto rounded-md border border-slate-200 bg-white">
+    <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
         <table class="w-full min-w-[42rem] text-left text-sm">
             <caption class="sr-only">Registros profesionales y evidencia encontrada en los lotes seleccionados</caption>
             <thead class="bg-slate-50 text-xs uppercase text-slate-600"><tr><th scope="col" class="p-3">Registro profesional</th><th scope="col" class="p-3">Prácticas y respaldo</th></tr></thead>
             <tbody class="divide-y divide-slate-200">
             {% for item in pagina %}<tr class="align-top hover:bg-slate-50/70">
-                <td class="w-64 p-3"><p class="font-semibold text-slate-950">Registro #{{ item.registro.pk }}</p><p class="mt-1 font-medium text-slate-800">{{ item.registro.medico.get_full_name }}</p><p class="text-slate-600">{{ item.registro.apellido_paciente }}, {{ item.registro.nombre_paciente }}</p><p class="text-xs text-slate-500">{{ item.registro.fecha_del_informe|date:"d/m/Y" }}</p><p class="mt-2 inline-flex rounded px-2 py-1 text-xs font-semibold {% if item.estado_respaldo == 'OK_RESPALDO' %}bg-emerald-100 text-emerald-800{% elif item.estado_respaldo == 'PARCIAL' %}bg-amber-100 text-amber-800{% elif item.estado_respaldo == 'REVISAR' %}bg-orange-100 text-orange-800{% else %}bg-slate-100 text-slate-700{% endif %}">{% if item.estado_respaldo == 'OK_RESPALDO' %}OK de respaldo{% elif item.estado_respaldo == 'PARCIAL' %}Respaldo parcial{% elif item.estado_respaldo == 'REVISAR' %}Revisar evidencia{% else %}Sin respaldo{% endif %}</p></td>
+                <td class="w-64 p-4"><p class="text-xs font-bold uppercase tracking-wide text-slate-400">Registro #{{ item.registro.pk }}</p><p class="mt-1 font-bold text-slate-900">{{ item.registro.medico.get_full_name }}</p><p class="mt-1 text-sm text-slate-700">{{ item.registro.apellido_paciente }}, {{ item.registro.nombre_paciente }}</p><p class="mt-1 text-xs text-slate-500">{{ item.registro.fecha_del_informe|date:"d/m/Y" }}</p><p class="mt-3 inline-flex rounded-full px-2.5 py-1 text-xs font-bold {% if item.estado_respaldo == 'OK_RESPALDO' %}bg-emerald-100 text-emerald-800{% elif item.estado_respaldo == 'PARCIAL' %}bg-amber-100 text-amber-800{% elif item.estado_respaldo == 'REVISAR' %}bg-orange-100 text-orange-800{% else %}bg-slate-100 text-slate-700{% endif %}">{% if item.estado_respaldo == 'OK_RESPALDO' %}OK de respaldo{% elif item.estado_respaldo == 'PARCIAL' %}Respaldo parcial{% elif item.estado_respaldo == 'REVISAR' %}Revisar evidencia{% else %}Sin respaldo{% endif %}</p></td>
                 <td class="space-y-3 p-3">
+                    {% if preview.produccion_validada_id and item.registro.medico.rol == 'medico_residente' %}
+                    <p><a class="font-semibold text-indigo-700 underline" href="{% url 'liquidacion:horario_consolidado' item.registro.pk preview.produccion_validada_id %}">Revisar horario y monto desde lo consolidado</a></p>
+                    {% endif %}
                     {% for linea in item.lineas %}
-                    <div class="border-l-2 border-slate-200 pl-3">
+                    <div class="rounded-lg border {% if linea.estado == 'OK_EGES' or linea.estado == 'OK_NETTERM' %}border-emerald-200 bg-emerald-50/40{% elif linea.estado == 'REVISAR' %}border-orange-200 bg-orange-50/40{% else %}border-slate-200 bg-slate-50/60{% endif %} p-3">
                         <p class="font-semibold text-slate-950">{{ linea.practica }}</p>
-                        <p class="mt-1 text-sm text-slate-600">Cantidad declarada: {{ linea.cantidad_declarada }} · Sin validación económica de cantidad u horario.</p>
-                        <p class="mt-1 text-sm font-medium text-slate-700">{% if linea.estado == 'OK_EGES' %}OK de respaldo EGES{% elif linea.estado == 'OK_NETTERM' %}OK de respaldo Netterm{% elif linea.estado == 'REVISAR' %}Revisar evidencia{% else %}Sin respaldo{% endif %}{% if linea.reafirmado_netterm %} · Netterm reafirma la práctica{% endif %}</p>
+                        <p class="mt-1 text-sm text-slate-600">Cantidad declarada: <strong>{{ linea.cantidad_declarada }}</strong> · No valida cantidad económica ni horario.</p>
+                        <p class="mt-2 text-sm font-bold {% if linea.estado == 'OK_EGES' %}text-sky-700{% elif linea.estado == 'OK_NETTERM' %}text-emerald-700{% elif linea.estado == 'REVISAR' %}text-orange-700{% else %}text-slate-600{% endif %}">{% if linea.estado == 'OK_EGES' %}OK de respaldo EGES{% elif linea.estado == 'OK_NETTERM' %}OK de respaldo Netterm{% elif linea.estado == 'REVISAR' %}Revisar evidencia{% else %}Sin respaldo{% endif %}{% if linea.reafirmado_netterm %} · Netterm reafirma{% endif %}</p>
                         {% if linea.validacion_persistida %}
                         <p role="status" class="mt-2 rounded bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-800">OK definitivo de respaldo · {{ linea.validacion_persistida.fecha_validacion|date:'d/m/Y H:i' }} · Validado por {{ linea.validacion_persistida.validado_por.get_username }}</p>
                         {% elif linea.estado == 'OK_EGES' or linea.estado == 'OK_NETTERM' %}
@@ -115,7 +166,7 @@
                         </label>
                         {% endif %}
                         {% for motivo in linea.motivos %}<p class="text-sm text-amber-800">{{ motivo }}</p>{% endfor %}
-                        <div class="mt-2 flex flex-wrap gap-x-3 gap-y-1">{% for evidencia in linea.evidencia %}<span class="text-xs text-slate-500">{{ evidencia.origen }} · fila #{{ evidencia.fila_id }}</span>{% endfor %}</div>
+                        <div class="mt-2 flex flex-wrap gap-2">{% for evidencia in linea.evidencia %}<span class="rounded-full border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-600">{{ evidencia.origen }} · fila #{{ evidencia.fila_id }}</span>{% endfor %}</div>
                     </div>
                     {% empty %}<p class="text-slate-500">Sin líneas de prácticas.</p>{% endfor %}
                 </td>

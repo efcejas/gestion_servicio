@@ -1,4 +1,5 @@
 from django.urls import path
+from .views_horario_consolidado import horario_consolidado
 from .views_jornadas import JornadasContractualesView, JornadaContractualCreateView
 from .views import (
     EstudiosCreateView,
@@ -73,6 +74,7 @@ from .views import (
 app_name = 'liquidacion'
 
 urlpatterns = [
+    path('horario-consolidado/<int:registro_id>/<int:produccion_id>/', horario_consolidado, name='horario_consolidado'),
     path('jornadas-contractuales/', JornadasContractualesView.as_view(), name='jornadas_contractuales'),
     path('jornadas-contractuales/nueva/', JornadaContractualCreateView.as_view(), name='jornada_contractual_nueva'),
 

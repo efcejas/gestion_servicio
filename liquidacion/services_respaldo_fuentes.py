@@ -9,11 +9,12 @@ from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 
-from eges_import.models import EgesRow, NettermFila
+from eges_import.models import EgesRow, NettermFila, ProduccionValidada
 from eges_import.services_conciliacion import (
     construir_preview_conciliacion, _codigo, _paciente_clave, _texto_normalizado,
 )
 from eges_import.services_produccion import realizada_eges, realizada_netterm
+from eges_import.services_validacion_produccion import leer_produccion_validada
 from .services_eges import _tokens_nombre_medico
 from .models import RegistroEstudio, ValidacionRespaldoFuenteRegistro
 
@@ -37,14 +38,20 @@ def registros_con_respaldo_vigente(sesion):
     for validacion in ValidacionRespaldoFuenteRegistro.objects.filter(
         linea_estudio__registro__sesion_contable=sesion,
         linea_estudio__registro__anulado=False,
-    ).only('lotes_eges_ids', 'lotes_netterm_ids'):
-        selecciones.add((tuple(sorted(validacion.lotes_eges_ids)),
-                         tuple(sorted(validacion.lotes_netterm_ids))))
+    ).only('lotes_eges_ids', 'lotes_netterm_ids', 'snapshot_json'):
+        produccion_validada_id = validacion.snapshot_json.get('produccion_validada_id')
+        selecciones.add((
+            tuple(sorted(validacion.lotes_eges_ids)),
+            tuple(sorted(validacion.lotes_netterm_ids)),
+            produccion_validada_id,
+        ))
     respaldados = set()
-    for eges_ids, netterm_ids in selecciones:
+    for eges_ids, netterm_ids, produccion_validada_id in selecciones:
         try:
             preview = construir_preview_respaldo_fuentes(
-                sesion=sesion, batch_eges_ids=list(eges_ids), lote_netterm_ids=list(netterm_ids),
+                sesion=sesion, batch_eges_ids=list(eges_ids),
+                lote_netterm_ids=list(netterm_ids),
+                produccion_validada_id=produccion_validada_id,
             )
         except ValidationError:
             # Una selección borrada, inválida o demasiado grande nunca libera el cierre.
@@ -82,15 +89,23 @@ def _medico_coincide(medico, nombres):
     )
 
 
-def _snapshot_linea_respaldo(sesion, registro, relacion, linea, firma_fuentes):
+def _snapshot_linea_respaldo(
+    sesion, registro, relacion, linea, firma_fuentes, version_reglas,
+    produccion_validada_id=None,
+):
     estudio = relacion.estudio
     snapshot = {
-        'version_reglas': 'RESPALDO_REALIZADO_INFORMADO_V2',
+        'version_reglas': version_reglas,
         'firma_fuentes': firma_fuentes,
+        'produccion_validada_id': produccion_validada_id,
         'sesion_id': sesion.pk,
         'registro_id': registro.pk,
         'linea_id': relacion.pk,
         'profesional_id': registro.medico_id,
+        'profesional_nombre': {
+            'nombre': registro.medico.first_name,
+            'apellido': registro.medico.last_name,
+        },
         'paciente_clave': _paciente_clave(registro.dni_paciente),
         'fecha_del_informe': registro.fecha_del_informe,
         'estudio': {
@@ -103,6 +118,7 @@ def _snapshot_linea_respaldo(sesion, registro, relacion, linea, firma_fuentes):
         },
         'estado_respaldo': linea['estado'],
         'evidencia': linea['evidencia'],
+        'autoria_fuentes': linea.get('autoria_fuentes', []),
     }
     serializado = json.dumps(
         snapshot, ensure_ascii=False, sort_keys=True, separators=(',', ':'), default=str,
@@ -110,7 +126,10 @@ def _snapshot_linea_respaldo(sesion, registro, relacion, linea, firma_fuentes):
     return hashlib.sha256(serializado.encode('utf-8')).hexdigest(), json.loads(serializado)
 
 
-def construir_preview_respaldo_fuentes(*, sesion, batch_eges_ids, lote_netterm_ids, filtros=None):
+def construir_preview_respaldo_fuentes(
+    *, sesion, batch_eges_ids=None, lote_netterm_ids=None, filtros=None,
+    produccion_validada_id=None,
+):
     desde = date(sesion.año, sesion.mes, 1)
     hasta = date(sesion.año, sesion.mes, monthrange(sesion.año, sesion.mes)[1])
     registros_qs = sesion.practicas.filter(anulado=False).select_related('medico').prefetch_related(
@@ -121,48 +140,116 @@ def construir_preview_respaldo_fuentes(*, sesion, batch_eges_ids, lote_netterm_i
     # Se evalua toda la sesion antes de filtrar/paginar: un filtro no puede ocultar
     # otro registro que pretenda reutilizar la misma evidencia.
     registros = list(registros_qs)
-    preview = construir_preview_conciliacion(
-        batch_eges_ids=batch_eges_ids, lote_netterm_ids=lote_netterm_ids,
-    )
-    eg_datos = {f['id']: f for caso in preview['resultados'] for f in caso['eges']}
-    nt_casos = {c['netterm']['id']: c for c in preview['resultados'] if c['netterm']}
-    eg_medicos = {f.pk: (f.medico_informante, f.medico_actuante)
-                  for f in EgesRow.objects.filter(pk__in=eg_datos).only('pk', 'medico_informante', 'medico_actuante')}
-    nt_medicos = {f.pk: (f.normalizados_json.get('informante'),)
-                  for f in NettermFila.objects.filter(pk__in=nt_casos).only('pk', 'normalizados_json')}
+    produccion_validada = None
+    if produccion_validada_id:
+        try:
+            produccion_validada = ProduccionValidada.objects.get(pk=produccion_validada_id)
+        except (ProduccionValidada.DoesNotExist, TypeError, ValueError):
+            raise ValidationError('La producción consolidada seleccionada no existe.') from None
+        batch_eges_ids = produccion_validada.lotes_eges_ids
+        lote_netterm_ids = produccion_validada.lotes_netterm_ids
+        if (produccion_validada.fecha_hasta < desde
+                or produccion_validada.fecha_desde > hasta):
+            raise ValidationError('La consolidación seleccionada no cubre el período de la sesión.')
+    if not batch_eges_ids and not lote_netterm_ids:
+        raise ValidationError('Seleccioná al menos un lote o una consolidación.')
+
     indice = defaultdict(list)
-    fechas_realizacion = {
-        caso['eges'][0]['id']: caso['netterm']['fecha_realizacion']
-        for caso in nt_casos.values()
-        if caso['identidad_coincidente'] and not caso['contradiccion_anulacion']
-        and not caso['netterm']['vigencia_incierta']
-        and realizada_netterm(caso['netterm']) and caso['netterm']['fecha_realizacion']
-    }
-    for fila in eg_datos.values():
-        fecha = fechas_realizacion.get(fila['id'], fila['fecha_turno'])
-        if not fecha or not desde <= fecha <= hasta:
-            continue
-        indice[(fila['paciente_clave'], fecha)].append({
-            **fila, 'origen': 'EGES', 'nombres': eg_medicos[fila['id']],
-            'realizada': realizada_eges(fila) and _texto_normalizado(fila['estado']) == 'INFORMADO',
-            'bloqueada': _texto_normalizado(fila['estado']) in {'ANULADO', 'CANCELADO'},
-            'eges_vinculado': fila['id'],
-        })
-    for caso in nt_casos.values():
-        fila = caso['netterm']
-        fecha = fila['fecha_realizacion']
-        if not fecha or not desde <= fecha <= hasta:
-            continue
-        modalidad = 'ECO' if fila['modalidad'] in {'ECO_GENERAL', 'DOP', 'ECOCAR'} else fila['modalidad']
-        indice[(fila['paciente_clave'], fecha)].append({
-            **fila, 'modalidad': modalidad, 'origen': 'NETTERM', 'nombres': nt_medicos[fila['id']],
-            'realizada': realizada_netterm(fila) and fila['estado'] == 'DEFINITIVO',
-            'bloqueada': (fila['vigencia_incierta'] or fila['anulado'] or caso['contradiccion_anulacion']
-                          or caso['estado'] == 'AMBIGUO'
-                          or (caso['estado'] == 'CONFLICTO' and not caso['identidad_coincidente'])),
-            'eges_vinculado': caso['eges'][0]['id'] if caso['identidad_coincidente'] else None,
-        })
+    if produccion_validada:
+        snapshot = leer_produccion_validada(produccion_validada)
+        practicas = [
+            item for item in snapshot['practicas']
+            if desde <= item['fecha_produccion'] <= hasta
+        ]
+        eg_datos = {
+            item['fila']['id']: item['fila']
+            for item in practicas if 'fecha_turno' in item['fila']
+        }
+        nt_ids = {
+            (item.get('netterm') or item['fila'])['id']
+            for item in practicas if item.get('netterm') or 'fecha_pedido' in item['fila']
+        }
+        eg_medicos = {
+            fila.pk: (fila.medico_informante, fila.medico_actuante)
+            for fila in EgesRow.objects.filter(pk__in=eg_datos).only(
+                'pk', 'medico_informante', 'medico_actuante',
+            )
+        }
+        nt_medicos = {
+            fila.pk: (fila.normalizados_json.get('informante'),)
+            for fila in NettermFila.objects.filter(pk__in=nt_ids).only('pk', 'normalizados_json')
+        }
+        for item in practicas:
+            fila = item['fila']
+            fecha = item['fecha_produccion']
+            if 'fecha_turno' in fila and item['fuente'] == 'EGES':
+                indice[(fila['paciente_clave'], fecha)].append({
+                    **fila, 'origen': 'EGES', 'nombres': eg_medicos.get(fila['id'], (None, None)),
+                    'realizada': True, 'bloqueada': False,
+                    'eges_vinculado': fila['id'],
+                })
+            netterm = item.get('netterm')
+            if not netterm and 'fecha_pedido' in fila:
+                netterm = fila
+            if netterm:
+                modalidad = netterm['modalidad']
+                if modalidad in {'ECO_GENERAL', 'DOP', 'ECOCAR'}:
+                    modalidad = 'ECO'
+                indice[(netterm['paciente_clave'], fecha)].append({
+                    **netterm, 'modalidad': modalidad, 'origen': 'NETTERM',
+                    'nombres': nt_medicos.get(netterm['id'], (None,)),
+                    'realizada': True, 'bloqueada': False,
+                    'eges_vinculado': fila['id'] if 'fecha_turno' in fila else None,
+                })
+        firma_fuentes = produccion_validada.firma
+    else:
+        preview = construir_preview_conciliacion(
+            batch_eges_ids=batch_eges_ids, lote_netterm_ids=lote_netterm_ids,
+        )
+        eg_datos = {f['id']: f for caso in preview['resultados'] for f in caso['eges']}
+        nt_casos = {c['netterm']['id']: c for c in preview['resultados'] if c['netterm']}
+        eg_medicos = {f.pk: (f.medico_informante, f.medico_actuante)
+                      for f in EgesRow.objects.filter(pk__in=eg_datos).only('pk', 'medico_informante', 'medico_actuante')}
+        nt_medicos = {f.pk: (f.normalizados_json.get('informante'),)
+                      for f in NettermFila.objects.filter(pk__in=nt_casos).only('pk', 'normalizados_json')}
+        fechas_realizacion = {
+            caso['eges'][0]['id']: caso['netterm']['fecha_realizacion']
+            for caso in nt_casos.values()
+            if caso['identidad_coincidente'] and not caso['contradiccion_anulacion']
+            and not caso['netterm']['vigencia_incierta']
+            and realizada_netterm(caso['netterm']) and caso['netterm']['fecha_realizacion']
+        }
+        for fila in eg_datos.values():
+            fecha = fechas_realizacion.get(fila['id'], fila['fecha_turno'])
+            if not fecha or not desde <= fecha <= hasta:
+                continue
+            indice[(fila['paciente_clave'], fecha)].append({
+                **fila, 'origen': 'EGES', 'nombres': eg_medicos[fila['id']],
+                'realizada': realizada_eges(fila) and _texto_normalizado(fila['estado']) == 'INFORMADO',
+                'bloqueada': _texto_normalizado(fila['estado']) in {'ANULADO', 'CANCELADO'},
+                'eges_vinculado': fila['id'],
+            })
+        for caso in nt_casos.values():
+            fila = caso['netterm']
+            fecha = fila['fecha_realizacion']
+            if not fecha or not desde <= fecha <= hasta:
+                continue
+            modalidad = 'ECO' if fila['modalidad'] in {'ECO_GENERAL', 'DOP', 'ECOCAR'} else fila['modalidad']
+            indice[(fila['paciente_clave'], fecha)].append({
+                **fila, 'modalidad': modalidad, 'origen': 'NETTERM', 'nombres': nt_medicos[fila['id']],
+                'realizada': realizada_netterm(fila) and fila['estado'] == 'DEFINITIVO',
+                'bloqueada': (fila['vigencia_incierta'] or fila['anulado'] or caso['contradiccion_anulacion']
+                              or caso['estado'] == 'AMBIGUO'
+                              or (caso['estado'] == 'CONFLICTO' and not caso['identidad_coincidente'])),
+                'eges_vinculado': caso['eges'][0]['id'] if caso['identidad_coincidente'] else None,
+            })
+        firma_fuentes = preview['firma_snapshot']
     candidatos, usuarios_evidencia = {}, defaultdict(set)
+    version_reglas = (
+        'RESPALDO_CONSOLIDADO_AUTORIA_V2'
+        if produccion_validada
+        else 'RESPALDO_REALIZADO_AUTORIA_V3'
+    )
     for registro in registros:
         clave = _paciente_clave(registro.dni_paciente)
         for relacion in registro.registroestudio_set.all():
@@ -186,10 +273,10 @@ def construir_preview_respaldo_fuentes(*, sesion, batch_eges_ids, lote_netterm_i
             preferidos = eges or netterm
             if len(eges) == 1:
                 principal = eges[0][0]
+                complemento = [(f, m) for f, m in netterm if f['eges_vinculado'] == principal['id']]
                 if (not principal['bloqueada'] and not principal['realizada']
                         and _medico_coincide(registro.medico, principal['nombres'])
                         and len(usuarios_evidencia[('EGES', principal['id'])]) == 1):
-                    complemento = [(f, m) for f, m in netterm if f['eges_vinculado'] == principal['id']]
                     if complemento:
                         preferidos = complemento
             estado, fuente, motivos, evidencia = 'SIN_RESPALDO', None, [], []
@@ -220,18 +307,29 @@ def construir_preview_respaldo_fuentes(*, sesion, batch_eges_ids, lote_netterm_i
                             reafirmado = len(complementos) == 1
                             if reafirmado:
                                 evidencia.append({'origen': 'NETTERM', 'fila_id': complementos[0]['id'], 'metodo': 'CORRESPONDENCIA_ORIGEN'})
-                                if not _medico_coincide(registro.medico, complementos[0]['nombres']):
-                                    motivos.append('Netterm difiere en informante; conserva el respaldo EGES.')
+                            if any(not _medico_coincide(registro.medico, f['nombres']) for f in complementos):
+                                estado, fuente, reafirmado = 'REVISAR', None, False
+                                motivos.append('Netterm difiere en informante; revisá la autoría antes de confirmar el respaldo.')
             else:
                 motivos.append('Sin correspondencia inequívoca por DNI, fecha y código o nombre equivalente.')
+            # La firma incluye también la autoría observada. Una consolidación
+            # conserva las prácticas, pero no debe perpetuar un OK si cambia
+            # posteriormente el profesional de las fuentes o de la cuenta.
+            autoria_fuentes = [
+                {'origen': fila['origen'], 'fila_id': fila['id'],
+                 'nombres': list(fila['nombres'])}
+                for fila, _ in sorted(posibles, key=lambda item: (item[0]['origen'], item[0]['id']))
+            ]
             lineas.append({
                 'relacion_id': relacion.pk, 'practica': relacion.estudio.nombre,
                 'cantidad_declarada': relacion.cantidad, 'estado': estado, 'fuente': fuente,
                 'reafirmado_netterm': reafirmado, 'motivos': motivos, 'evidencia': evidencia,
+                'autoria_fuentes': autoria_fuentes,
                 'cantidad_economica_validada': False, 'horario_economico_validado': False,
             })
             firma_validacion, snapshot_validacion = _snapshot_linea_respaldo(
-                sesion, registro, relacion, lineas[-1], preview['firma_snapshot'],
+                sesion, registro, relacion, lineas[-1], firma_fuentes, version_reglas,
+                produccion_validada.pk if produccion_validada else None,
             )
             lineas[-1]['firma_validacion'] = firma_validacion
             lineas[-1]['snapshot_validacion'] = snapshot_validacion
@@ -246,7 +344,7 @@ def construir_preview_respaldo_fuentes(*, sesion, batch_eges_ids, lote_netterm_i
     if lineas_por_clave:
         validaciones = ValidacionRespaldoFuenteRegistro.objects.filter(
             linea_estudio_id__in={linea_id for linea_id, _ in lineas_por_clave},
-            firma_fuentes=preview['firma_snapshot'],
+            firma_fuentes=firma_fuentes,
         ).select_related('validado_por')
         for validacion in validaciones:
             linea = lineas_por_clave.get((validacion.linea_estudio_id, validacion.firma_snapshot))
@@ -262,15 +360,18 @@ def construir_preview_respaldo_fuentes(*, sesion, batch_eges_ids, lote_netterm_i
         resultados = [r for r in resultados if r['estado_respaldo'] == filtros['estado_respaldo']]
     resumen = Counter(r['estado_respaldo'] for r in resultados)
     return {
-        'version_reglas': 'RESPALDO_REALIZADO_INFORMADO_V2', 'sesion': sesion, 'resultados': resultados,
+        'version_reglas': version_reglas, 'sesion': sesion, 'resultados': resultados,
         'resumen': dict(resumen), 'total': len(resultados), 'modifica_valores_economicos': False,
-        'firma_fuentes': preview['firma_snapshot'],
-        'batch_eges_ids': preview['batch_eges_ids'], 'lote_netterm_ids': preview['lote_netterm_ids'],
+        'firma_fuentes': firma_fuentes,
+        'produccion_validada_id': produccion_validada.pk if produccion_validada else None,
+        'batch_eges_ids': list(batch_eges_ids or []),
+        'lote_netterm_ids': list(lote_netterm_ids or []),
     }
 
 
 def registrar_validacion_respaldo_fuente(
     *, sesion, linea_id, batch_eges_ids, lote_netterm_ids, firma_esperada, usuario,
+    produccion_validada_id=None,
 ):
     try:
         linea_id = int(linea_id)
@@ -292,6 +393,7 @@ def registrar_validacion_respaldo_fuente(
                 sesion=sesion,
                 batch_eges_ids=batch_eges_ids,
                 lote_netterm_ids=lote_netterm_ids,
+                produccion_validada_id=produccion_validada_id,
             )
             linea = next((
                 linea
@@ -333,7 +435,7 @@ def _persistir_validacion_respaldo(relacion, linea, preview, usuario):
 
 def registrar_validaciones_respaldo_fuentes(
     *, sesion, linea_ids, batch_eges_ids, lote_netterm_ids, firma_fuentes_esperada,
-    pagina, filtros=None, usuario,
+    pagina, filtros=None, usuario, produccion_validada_id=None,
 ):
     try:
         ids = [int(value) for value in linea_ids]
@@ -367,6 +469,7 @@ def registrar_validaciones_respaldo_fuentes(
                 batch_eges_ids=batch_eges_ids,
                 lote_netterm_ids=lote_netterm_ids,
                 filtros=filtros,
+                produccion_validada_id=produccion_validada_id,
             )
             if preview['firma_fuentes'] != firma_fuentes_esperada:
                 raise ValidationError('Las fuentes cambiaron; vuelve a cargar el preview antes de confirmar.')

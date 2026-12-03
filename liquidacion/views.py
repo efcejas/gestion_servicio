@@ -15,6 +15,7 @@ from django.utils.dateparse import parse_date
 from django.db import transaction
 from django.http import FileResponse, HttpResponse, HttpResponseRedirect, QueryDict
 from django.contrib.auth import get_user_model
+from calendar import monthrange
 from decimal import Decimal, InvalidOperation
 import io, json
 import pandas as pd
@@ -133,7 +134,7 @@ from .services_eges import (
     serializar_resultado_control_eges,
 )
 from .services_jornadas import INICIO_JORNADAS
-from eges_import.models import EgesRow, ImportBatch
+from eges_import.models import EgesRow, ImportBatch, ProduccionValidada
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
@@ -1951,7 +1952,20 @@ class RespaldoFuentesPreviewView(LoginRequiredMixin, UserPassesTestMixin, Templa
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         sesion = get_object_or_404(SesionContable, pk=self.kwargs['pk'])
-        form = PreviewConciliacionForm(self.request.GET if self.request.GET else None)
+        datos = self.request.GET.copy() if self.request.GET else None
+        produccion_validada = None
+        error_produccion = ''
+        if datos and datos.get('produccion_validada'):
+            try:
+                produccion_validada = ProduccionValidada.objects.get(pk=datos['produccion_validada'])
+            except (ProduccionValidada.DoesNotExist, TypeError, ValueError):
+                error_produccion = 'La producción consolidada seleccionada no existe.'
+            else:
+                datos.setlist('lotes_eges', [str(pk) for pk in produccion_validada.lotes_eges_ids])
+                datos.setlist('lotes_netterm', [str(pk) for pk in produccion_validada.lotes_netterm_ids])
+        form = PreviewConciliacionForm(datos)
+        if error_produccion:
+            form.add_error(None, error_produccion)
         preview, pagina = None, None
         lotes_eges_seleccionados, lotes_netterm_seleccionados = [], []
         if form.is_bound and form.is_valid():
@@ -1963,6 +1977,7 @@ class RespaldoFuentesPreviewView(LoginRequiredMixin, UserPassesTestMixin, Templa
                     batch_eges_ids=lotes_eges_seleccionados,
                     lote_netterm_ids=lotes_netterm_seleccionados,
                     filtros=self.request.GET,
+                    produccion_validada_id=produccion_validada.pk if produccion_validada else None,
                 )
             except ValidationError as error:
                 form.add_error(None, error)
@@ -1973,7 +1988,17 @@ class RespaldoFuentesPreviewView(LoginRequiredMixin, UserPassesTestMixin, Templa
         context.update(sesion=sesion, form=form, preview=preview, pagina=pagina,
                        filtros_query=filtros.urlencode(), estado_respaldo=self.request.GET.get('estado_respaldo', ''),
                        lotes_eges_seleccionados=lotes_eges_seleccionados,
-                       lotes_netterm_seleccionados=lotes_netterm_seleccionados)
+                       lotes_netterm_seleccionados=lotes_netterm_seleccionados,
+                       produccion_validada=produccion_validada,
+                       producciones_validadas=ProduccionValidada.objects.filter(
+                           fecha_desde__lte=date(sesion.año, sesion.mes, monthrange(sesion.año, sesion.mes)[1]),
+                           fecha_hasta__gte=date(sesion.año, sesion.mes, 1),
+                       ).order_by('-fecha_confirmacion', '-pk'))
+        from eges_import.models import RetiroFuente
+        context['retiros_con_correccion'] = [
+            retiro for retiro in RetiroFuente.objects.order_by('-fecha')
+            if sesion.pk in retiro.impacto_json.get('sesiones_correccion', [])
+        ]
         return context
 
 
@@ -1991,6 +2016,8 @@ class ValidarRespaldoFuentesView(LoginRequiredMixin, UserPassesTestMixin, View):
         query = QueryDict('', mutable=True)
         query.setlist('lotes_eges', request.POST.getlist('lotes_eges'))
         query.setlist('lotes_netterm', request.POST.getlist('lotes_netterm'))
+        if request.POST.get('produccion_validada_id'):
+            query['produccion_validada'] = request.POST['produccion_validada_id']
         estado = request.POST.get('estado_respaldo', '')
         if estado in {'', 'OK_RESPALDO', 'PARCIAL', 'REVISAR', 'SIN_RESPALDO'}:
             query['estado_respaldo'] = estado
@@ -2007,6 +2034,7 @@ class ValidarRespaldoFuentesView(LoginRequiredMixin, UserPassesTestMixin, View):
                 lote_netterm_ids=[l.pk for l in form.cleaned_data['lotes_netterm']],
                 firma_esperada=request.POST.get('firma_validacion'),
                 usuario=request.user,
+                produccion_validada_id=request.POST.get('produccion_validada_id') or None,
             )
         except ValidationError as error:
             messages.error(request, error.messages[0])
@@ -2031,6 +2059,8 @@ class ValidarRespaldoFuentesMasivoView(LoginRequiredMixin, UserPassesTestMixin, 
         query = QueryDict('', mutable=True)
         query.setlist('lotes_eges', request.POST.getlist('lotes_eges'))
         query.setlist('lotes_netterm', request.POST.getlist('lotes_netterm'))
+        if request.POST.get('produccion_validada_id'):
+            query['produccion_validada'] = request.POST['produccion_validada_id']
         estado = request.POST.get('estado_respaldo', '')
         if estado in {'', 'OK_RESPALDO', 'PARCIAL', 'REVISAR', 'SIN_RESPALDO'}:
             query['estado_respaldo'] = estado
@@ -2053,6 +2083,7 @@ class ValidarRespaldoFuentesMasivoView(LoginRequiredMixin, UserPassesTestMixin, 
                 pagina=pagina,
                 filtros={'estado_respaldo': estado},
                 usuario=request.user,
+                produccion_validada_id=request.POST.get('produccion_validada_id') or None,
             )
         except ValidationError as error:
             messages.error(request, error.messages[0])

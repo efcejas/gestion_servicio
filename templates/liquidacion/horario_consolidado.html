@@ -1,0 +1,30 @@
+{% extends "layouts/base_portal_liquidacion.html" %}
+{% block title %}Revisar horario y monto{% endblock %}
+{% block content %}
+<div class="mx-auto max-w-4xl space-y-5 p-6">
+<h1 class="text-2xl font-bold">Revisar horario y monto</h1>
+<p>{{ registro.medico.get_full_name }} · Registro {{ registro.pk }} · {{ registro.fecha_del_informe|date:"d/m/Y" }}</p>
+<p>Esta es una revisión económica separada del respaldo. Consultar esta pantalla no cambia montos.</p>
+{% if error %}<p role="alert" class="rounded-lg bg-amber-100 p-4 text-amber-900">{{ error }}</p>{% endif %}
+{% if plan %}
+<table class="w-full border-collapse text-left"><thead><tr><th>Fuente</th><th>Fecha de referencia</th><th>Hora utilizada</th><th>Clasificación</th></tr></thead>
+<tbody>{% for fuente in plan.datos.evidencia.fuentes %}<tr><td>{{ fuente.origen }}</td><td>{{ fuente.fecha }}</td><td>{{ fuente.hora }}</td><td>{{ fuente.horario }}</td></tr>{% endfor %}</tbody></table>
+<p>Horario: <strong>{{ plan.datos.horario_anterior }} → {{ plan.datos.horario_nuevo }}</strong></p>
+<p>Monto: <strong>{{ plan.datos.monto_anterior }} → {{ plan.datos.monto_nuevo }}</strong></p>
+<p>EGES utiliza Hora Turno/Desde; Netterm utiliza realización. Se respetan fines de semana, feriados y reglas vigentes.</p>
+<form method="post" class="space-y-3">{% csrf_token %}
+<input type="hidden" name="accion" value="aplicar"><input type="hidden" name="firma" value="{{ plan.firma }}">
+<label for="motivo">Motivo de la confirmación económica</label>
+<textarea id="motivo" name="motivo" required maxlength="2000" class="block w-full rounded border p-2"></textarea>
+<button class="rounded bg-indigo-700 px-4 py-2 text-white">Confirmar horario y monto propuestos</button>
+</form>
+{% endif %}
+{% if evento %}
+<div class="rounded border p-4"><p>Ajuste aplicado: {{ evento.horario_anterior }} → {{ evento.horario_nuevo }} · {{ evento.monto_anterior }} → {{ evento.monto_nuevo }}</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="accion" value="revertir"><input type="hidden" name="evento_id" value="{{ evento.pk }}">
+<label for="motivo-reversion">Motivo de la reversión</label><textarea id="motivo-reversion" name="motivo" required maxlength="2000" class="block w-full rounded border p-2"></textarea>
+<button class="mt-2 rounded border px-4 py-2">Revertir este ajuste</button></form></div>
+{% endif %}
+<a href="{% url 'liquidacion:respaldo_fuentes_preview' registro.sesion_contable_id %}?produccion_validada={{ produccion_id }}">Volver al respaldo</a>
+</div>
+{% endblock %}

@@ -240,6 +240,8 @@ def leer_produccion_validada(validacion_id):
                   else ProduccionValidada.objects.filter(pk=validacion_id).first())
     if not validacion:
         raise ValidationError('La producción confirmada no existe.')
+    if validacion.retirado:
+        raise ValidationError('La producción fue retirada al reemplazar una fuente. Volvé a consolidar.')
     resultado = (validacion.resultado_json if isinstance(validacion_id, ProduccionValidada)
                  else deepcopy(validacion.resultado_json))
     for item in resultado['practicas']:
