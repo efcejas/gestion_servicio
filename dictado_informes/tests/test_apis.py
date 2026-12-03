@@ -376,9 +376,18 @@ class TestAPIsMejora(TestCase):
         self.assertEqual(response.status_code, 502)
         self.assertFalse(response.json()['success'])
 
-    @override_settings(DICTADO_SELECTOR_CONFIRMACION_ACTIVA=False)
+    @override_settings(DICTADO_SELECTOR_CONFIRMACION_ACTIVA=False, DICTADO_AGENTE_HABILITADO=True)
     @patch('dictado_informes.ai_services.AIService.improve_medical_text')
     def test_mejorar_texto_acepta_texto_transcrito(self, mock_improve):
+        plantilla = PlantillaEstructurada.objects.create(
+            codigo='QA_ALIAS_TRANSCRIPTO',
+            nombre='Plantilla de prueba para transcripción',
+            titulo='INFORME DE PRUEBA',
+            seccion_tecnica='Técnica de prueba.',
+            comentarios_base=['Contenido sintético.'],
+            creada_por=self.user,
+            origen='user',
+        )
         mock_improve.return_value = {
             'texto_mejorado': 'Texto mejorado por IA',
             'confianza': 0.90,
@@ -390,7 +399,7 @@ class TestAPIsMejora(TestCase):
             data=json.dumps({
                 'texto_transcrito': 'texto desde transcripcion',
                 'modo': 'AGENTE',
-                'plantilla_confirmada_codigo': 'RODILLA',
+                'plantilla_confirmada_codigo': plantilla.codigo,
                 'tipo_estudio': 'RES'
             }),
             content_type='application/json'
