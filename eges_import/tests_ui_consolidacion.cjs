@@ -38,7 +38,7 @@ class Elemento {
     }
 }
 
-function escenario() {
+function escenario(preparar) {
     const ids = new Map();
     function id(nombre, elemento = new Elemento()) { ids.set(nombre, elemento); return elemento; }
     const form = id('confirmar-produccion');
@@ -112,6 +112,7 @@ function escenario() {
             })};
         },
     };
+    if (preparar) preparar({ids, form, grupos, filas, Elemento});
     vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/js/eges_consolidacion.js'),'utf8'), contexto);
     return {ids,form,grupos,filas,botones,secciones,peticiones,contexto,confirmacion};
 }
@@ -185,4 +186,43 @@ test('resumen listo sólo tras completar todas las decisiones, incluso las ocult
     accion.value=''; await accion.emitir('change');
     assert.equal(s.confirmacion.disabled,true);
     assert.equal(s.ids.get('tarjetas-resumen').hidden,true);
+});
+
+
+test('recuperar grupo no reemplaza el vinculo o la exclusion individual guardados', () => {
+    const s = escenario(({ids,grupos,filas}) => {
+        grupos[1].querySelector('[data-decision-bilateral]').value='UNICO';
+        filas[0].querySelector('[data-accion]').value='EXCLUIR';
+        ids.get('revisiones-guardadas').textContent=JSON.stringify({
+            'eco:guardado':{accion:'UNICO'}, 'eco:pendiente':{accion:'UNICO'}, '1':{accion:'EXCLUIR'},
+        });
+    });
+    assert.equal(s.filas[0].querySelector('[data-accion]').value,'EXCLUIR');
+    assert.equal(s.filas[0].hidden,true);
+    assert.equal(s.ids.get('contador-sin-guardar').textContent,'0');
+});
+
+test('revision detallada comparte decisiones con dudas y guarda exclusiones sin confirmar', async () => {
+    let excluir, espejo;
+    const s = escenario(({grupos,Elemento}) => {
+        excluir=grupos[1].appendChild(new Elemento()); excluir.dataset.excluirEges='10';
+        espejo=grupos[1].appendChild(new Elemento()); espejo.dataset.espejoNetterm='1';
+        grupos[1].selectores['[data-excluir-eges]']=[excluir];
+        grupos[1].selectores['[data-espejo-netterm]']=[espejo];
+    });
+    const grupo=s.grupos[1];
+    grupo.querySelector('[data-decision-bilateral]').value='DETALLADO';
+    await grupo.querySelector('[data-decision-bilateral]').emitir('change');
+    espejo.value='EXCLUIR'; await espejo.emitir('change');
+    excluir.checked=true; await excluir.emitir('change');
+    assert.equal(s.filas[0].querySelector('[data-accion]').value,'EXCLUIR');
+    assert.equal(s.filas[0].hidden,true);
+    s.ids.get('motivo-revision').value='Verificacion sintetica';
+    await s.ids.get('guardar-revision').emitir('click');
+    const decisiones=JSON.parse(s.ids.get('decisiones-produccion').value);
+    assert.deepEqual(decisiones['eco:pendiente'], {accion:'DETALLADO',eges_excluidos:[10],netterm_excluidos:[]});
+    assert.equal(grupo.querySelector('[data-estado-guardado]').textContent,'Guardada · sin confirmar producción');
+    assert.equal(s.confirmacion.disabled,true);
+    excluir.checked=false; await excluir.emitir('change');
+    assert.equal(grupo.querySelector('[data-estado-guardado]').textContent,'Cambios sin guardar');
 });

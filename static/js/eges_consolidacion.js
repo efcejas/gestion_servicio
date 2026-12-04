@@ -12,11 +12,20 @@ if (confirmacion) {
     const decisionActual = elemento => elemento.dataset.excepcion ? {
         accion: elemento.querySelector('[data-accion]').value,
         modalidad: elemento.querySelector('[data-modalidad]').value,
-    } : {accion: elemento.querySelector('[data-decision-bilateral]').value};
+    } : decisionGrupo(elemento);
+    function decisionGrupo(grupo) {
+        const accion = grupo.querySelector('[data-decision-bilateral]').value;
+        if (accion !== 'DETALLADO') return {accion};
+        const excluidas = selector => Array.from(grupo.querySelectorAll(selector))
+            .filter(control => control.checked).map(control => Number(control.dataset.excluirEges || control.dataset.excluirNetterm)).sort((a, b) => a - b);
+        return {accion, eges_excluidos: excluidas('[data-excluir-eges]'), netterm_excluidos: excluidas('[data-excluir-netterm]')};
+    }
     function estadoDecision(clave, actual) {
         const anterior = revisionesGuardadas[clave] || {};
         const coincide = (actual.accion || '') === (anterior.accion || '') &&
-            (!actual.accion || actual.accion === 'EXCLUIR' || !('modalidad' in actual) || actual.modalidad === anterior.modalidad);
+            (!actual.accion || actual.accion === 'EXCLUIR' || !('modalidad' in actual) || actual.modalidad === anterior.modalidad) &&
+            (actual.accion !== 'DETALLADO' || ['eges_excluidos', 'netterm_excluidos'].every(campo =>
+                JSON.stringify(actual[campo] || []) === JSON.stringify(anterior[campo] || [])));
         const lista = !!actual.accion && (actual.accion === 'EXCLUIR' || !('modalidad' in actual) || !!actual.modalidad);
         return {guardada: coincide && lista, pendiente: !lista, sinGuardar: !coincide};
     }
@@ -124,12 +133,19 @@ if (confirmacion) {
             const accion = grupo.querySelector('[data-decision-bilateral]').value;
             mostrarEstadoGuardado(grupo,
                 grupo.dataset.grupoBilateral || grupo.dataset.grupoProcedimiento || grupo.dataset.grupoRepeticion,
-                {accion});
+                decisionGrupo(grupo));
+            grupo.querySelectorAll('[data-detalle-registro]').forEach(panel => panel.hidden = accion !== 'DETALLADO');
+            grupo.querySelectorAll('[data-espejo-netterm]').forEach(control => {
+                const fila = filas.find(item => item.dataset.excepcion === control.dataset.espejoNetterm);
+                if (fila) control.value = fila.querySelector('[data-accion]').value;
+            });
             const explicacion = grupo.querySelector('[data-resultado-grupo]');
             if (explicacion) explicacion.textContent = accion === 'UNICO'
                 ? 'Las copias se agrupan: no se suma una práctica por cada fuente.'
                 : accion === 'INDEPENDIENTES'
                 ? 'Se conservan las realizaciones separadas. Vincular fuentes no agrega otra práctica.'
+                : accion === 'DETALLADO'
+                ? 'Revisá cada registro arriba. Se respetan los vínculos individuales; sólo se excluyen las filas que indiques. Las otras prácticas del paciente se conservan.'
                 : 'Elegí cómo contabilizar este grupo. Se conservan todos los registros originales.';
         });
         if (!conservarResumen) { versionRevision += 1; resumenListo = false; document.getElementById('tarjetas-resumen').hidden = true; }
@@ -199,6 +215,20 @@ if (confirmacion) {
         }
     });
     confirmacion.addEventListener('change', evento => {
+        if (evento.target.dataset.espejoNetterm) {
+            const fila = filas.find(item => item.dataset.excepcion === evento.target.dataset.espejoNetterm);
+            if (fila) fila.querySelector('[data-accion]').value = evento.target.value;
+        }
+        if (evento.target.dataset.espejoNetterm || evento.target.dataset.excluirEges || evento.target.dataset.excluirNetterm) {
+            grupos.filter(grupo => grupo.dataset.grupoRepeticion).forEach(grupo => {
+                if (grupo.querySelector('[data-decision-bilateral]').value === 'DETALLADO') resolverGrupo(grupo);
+            });
+            actualizarRevision();
+        }
+        if (evento.target.matches('[data-accion], [data-modalidad]')) {
+            grupos.filter(grupo => grupo.querySelector('[data-decision-bilateral]').value === 'DETALLADO')
+                .forEach(resolverGrupo);
+        }
         if (evento.target.matches('[data-accion], [data-modalidad], [data-decision-bilateral]')) actualizarRevision();
     });
     buscar.addEventListener('input', aplicarFiltros);
@@ -208,18 +238,30 @@ if (confirmacion) {
         const claveGrupo = grupo.dataset.grupoRepeticion || grupo.dataset.grupoBilateral;
         if (sugerenciasRepeticiones[claveGrupo]) {
             const sugerencias = sugerenciasRepeticiones[claveGrupo]?.[accionGrupo] || {};
+            const respaldoElegido = accionGrupo === 'UNICO' && grupo.dataset.miembros.split(',').some(id => {
+                const fila = filas.find(item => item.dataset.excepcion === id);
+                const anterior = decisionesAntesDelGrupo.get(`${claveGrupo}:${id}`);
+                const accion = anterior ? anterior.accion : fila?.querySelector('[data-accion]').value;
+                return accion && accion !== 'EXCLUIR';
+            });
             grupo.dataset.miembros.split(',').forEach(id => {
                 const fila = filas.find(item => item.dataset.excepcion === id);
                 if (!fila) return;
                 const select = fila.querySelector('[data-accion]');
                 const modalidad = fila.querySelector('[data-modalidad]');
+                if (accionGrupo === 'DETALLADO') {
+                    fila.hidden = !!select.value && (select.value === 'EXCLUIR' || !!modalidad.value);
+                    return;
+                }
                 const clave = `${claveGrupo}:${id}`;
                 if (!decisionesAntesDelGrupo.has(clave)) decisionesAntesDelGrupo.set(clave, {accion: select.value, modalidad: modalidad.value});
-                const sugerencia = sugerencias[id];
+                const sugerencia = sugerencias[id] && respaldoElegido ? {accion: 'EXCLUIR'} : sugerencias[id];
                 const anterior = decisionesAntesDelGrupo.get(clave);
-                select.value = sugerencia ? sugerencia.accion : anterior.accion;
-                modalidad.value = sugerencia ? (sugerencia.modalidad || 'ECO') : anterior.modalidad;
-                fila.hidden = !!sugerencia && !!select.value;
+                // Un vínculo o exclusión individual tiene prioridad sobre una
+                // sugerencia del grupo, también al recuperar una revisión.
+                select.value = anterior.accion || (sugerencia ? sugerencia.accion : '');
+                modalidad.value = anterior.accion ? anterior.modalidad : sugerencia ? (sugerencia.modalidad || 'ECO') : anterior.modalidad;
+                fila.hidden = !!accionGrupo && !!select.value;
             });
             actualizarRevision();
             return;
@@ -288,9 +330,7 @@ if (confirmacion) {
             accion: fila.querySelector('[data-accion]').value,
             modalidad: fila.querySelector('[data-modalidad]').value,
         });
-        grupos.forEach(grupo => decisiones[grupo.dataset.grupoBilateral || grupo.dataset.grupoProcedimiento || grupo.dataset.grupoRepeticion] = {
-            accion: grupo.querySelector('[data-decision-bilateral]').value,
-        });
+        grupos.forEach(grupo => decisiones[claveRevision(grupo)] = decisionGrupo(grupo));
         document.getElementById('decisiones-produccion').value = JSON.stringify(decisiones);
     }
     document.getElementById('guardar-revision').addEventListener('click', async function () {

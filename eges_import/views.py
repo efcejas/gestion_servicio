@@ -129,6 +129,15 @@ def validar_produccion(request):
             for grupo in preparacion.get('grupos_bilaterales', []) + preparacion.get('grupos_procedimientos', []) + preparacion.get('grupos_repeticiones', []):
                 decision = decisiones.get(grupo['id'], {}) if isinstance(decisiones, dict) else {}
                 grupo['accion_seleccionada'] = decision.get('accion', '') if isinstance(decision, dict) else ''
+                for fila in grupo.get('filas', []):
+                    if 'fuente' not in fila:
+                        continue
+                    campo = 'eges_excluidos' if fila['fuente'] == 'EGES' else 'netterm_excluidos'
+                    fila['excluida_revision'] = fila['id'] in decision.get(campo, []) if isinstance(decision, dict) else False
+                    if fila['fuente'] == 'Netterm':
+                        individual = decisiones.get(str(fila['id']), {})
+                        fila['decision_individual'] = individual.get('accion', '')
+                        fila['excepcion'] = next((item for item in preparacion['excepciones'] if item['id'] == str(fila['id'])), None)
     return render(request, 'eges_import/validar_produccion.html', {
         'form': form, 'preparacion': preparacion, 'modalidades': MODALIDADES,
     })

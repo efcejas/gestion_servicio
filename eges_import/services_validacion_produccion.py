@@ -15,7 +15,7 @@ from .services_produccion import construir_preview_produccion, realizada_netterm
 from .services_bilateralidad import detectar_grupos_bilaterales, aplicar_decisiones_bilaterales
 from .services_identificacion import completar_identificacion_practicas
 from .services_evidencia_presentacion import enriquecer_evidencias
-from .services_repeticiones import detectar_repeticiones_eco, completar_decisiones_repeticiones, aplicar_repeticiones
+from .services_repeticiones import detectar_repeticiones_eco, completar_decisiones_repeticiones, aplicar_repeticiones, exclusiones_detalladas
 from .services_procedimientos import (
     detectar_grupos_procedimientos, aplicar_decisiones_procedimientos,
     completar_decisiones_procedimientos,
@@ -118,7 +118,26 @@ def preparar_validacion_produccion(*, batch_eges_ids, lote_netterm_ids, fecha_de
         if candidata:
             grupo.update(eges_ids=candidata['eges_ids'], sugerencias=candidata['sugerencias'])
     repeticiones = detectar_repeticiones_eco(preview, elegibles, pacientes, desde, hasta)
+    # Contexto de otras prácticas sin cambiar la firma ni los identificadores de
+    # las revisiones existentes. No incorpora filas de otros pacientes o fechas.
+    for grupo in repeticiones:
+        miembros_eges = set(grupo['eges_ids'])
+        miembros_nt = set(grupo['filas_ids'])
+        paciente = next((fila['paciente_clave'] for caso in preview['resultados'] for fila in caso['eges']
+                         if fila['id'] in miembros_eges), None)
+        if paciente is None:
+            paciente = next((fila['paciente_clave'] for fila in elegibles if fila['id'] in miembros_nt), None)
+        contexto = {}
+        for caso in preview['resultados']:
+            for fila in caso['eges']:
+                if fila['paciente_clave'] == paciente and fila['fecha_turno'] == grupo['fecha'] and fila['id'] not in miembros_eges:
+                    contexto[('EGES', fila['id'])] = {'fuente': 'EGES', 'id': fila['id'], 'practica': fila['practica'], 'cantidad': fila['cantidad']}
+        for fila in elegibles:
+            if fila['paciente_clave'] == paciente and fila['fecha_realizacion'] == grupo['fecha'] and fila['id'] not in miembros_nt:
+                contexto[('Netterm', fila['id'])] = {'fuente': 'Netterm', 'id': fila['id'], 'practica': fila['practica'], 'pedido': pacientes.get(fila['id'], {}).get('pedido', '')}
+        grupo['contexto'] = list(contexto.values())
     enriquecer_evidencias(repeticiones + bilaterales + procedimientos, pacientes, excepciones)
+    enriquecer_evidencias([{'filas': grupo['contexto']} for grupo in repeticiones], pacientes)
     return {
         'preview': preview, 'firma': firma, 'excepciones': excepciones,
         'automaticas': automaticas, 'fecha_desde': desde, 'fecha_hasta': hasta,
@@ -137,14 +156,26 @@ def construir_resultado_validado(preparacion, decisiones):
     repeticiones = preparacion.get('grupos_repeticiones', [])
     decisiones = completar_decisiones_repeticiones(repeticiones + [g for g in grupos if 'sugerencias' in g], set(excepciones), decisiones)
     decisiones = completar_decisiones_procedimientos(procedimientos, set(excepciones), decisiones)
+    eges_excluidos, netterm_excluidos = exclusiones_detalladas(repeticiones, decisiones)
     if set(decisiones) != set(excepciones) | {grupo['id'] for grupo in grupos + procedimientos + repeticiones}:
         raise ValidationError('Resolvé todas las excepciones antes de confirmar la producción.')
     preview = deepcopy(preparacion['preview'])
+    for caso in preview['resultados']:
+        fila_nt = caso['netterm']
+        if (fila_nt and fila_nt['id'] not in netterm_excluidos and str(fila_nt['id']) not in excepciones
+                and caso['identidad_coincidente'] and caso['eges']
+                and all(fila['id'] in eges_excluidos for fila in caso['eges'])):
+            raise ValidationError('Una fila EGES excluida respaldaba un pedido automático. Revisá también ese pedido Netterm antes de confirmar.')
+        caso['eges'] = [fila for fila in caso['eges'] if fila['id'] not in eges_excluidos]
+        if caso['netterm'] and caso['netterm']['id'] in netterm_excluidos:
+            caso['netterm'] = None
+        if not caso['eges']:
+            caso['identidad_coincidente'] = False
     # Conservar la base EGES aunque la decisión sustituya la lista de candidatas.
     base_eges = {fila['id']: fila for caso in preview['resultados'] for fila in caso['eges']}
     utilizadas = {
         caso['eges'][0]['id'] for caso in preview['resultados']
-        if caso['identidad_coincidente'] and caso['netterm']
+        if caso['identidad_coincidente'] and caso['netterm'] and caso['eges']
         and str(caso['netterm']['id']) not in excepciones
     }
     for caso in preview['resultados']:
@@ -197,6 +228,7 @@ def construir_resultado_validado(preparacion, decisiones):
     resultado['agrupaciones_bilaterales'] = auditoria
     resultado['agrupaciones_procedimientos'] = auditoria_procedimientos
     resultado['agrupaciones_repeticiones'] = auditoria_repeticiones
+    resultado['exclusiones_revision'] = {'eges': sorted(eges_excluidos), 'netterm': sorted(netterm_excluidos)}
     resultado['version_reglas'] = 'PRODUCCION_REVISION_CLINICA_V8'
     return resultado
 

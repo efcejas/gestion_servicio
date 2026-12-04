@@ -69,7 +69,7 @@ def detectar_repeticiones_eco(preview, elegibles, originales, desde, hasta, *, i
 
 
 def completar_decisiones_repeticiones(grupos, excepciones, decisiones):
-    if not isinstance(decisiones, dict):
+    if not isinstance(decisiones, dict) or any(not isinstance(decision, dict) for decision in decisiones.values()):
         raise ValidationError('Las decisiones no son válidas.')
     resultado = dict(decisiones)
     for grupo in grupos:
@@ -78,17 +78,48 @@ def completar_decisiones_repeticiones(grupos, excepciones, decisiones):
             raise ValidationError('La decisión del grupo no es válida.')
         accion = decision.get('accion', '')
         if accion in {'UNICO', 'INDEPENDIENTES'}:
+            respaldo_elegido = accion == 'UNICO' and any(
+                resultado.get(str(pk), {}).get('accion', '') not in ('', 'EXCLUIR')
+                for pk in grupo['filas_ids']
+            )
             for clave, sugerencia in grupo['sugerencias'][accion].items():
-                if clave in excepciones and (accion == 'UNICO' or not resultado.get(clave, {}).get('accion')):
-                    resultado[clave] = sugerencia
+                if clave in excepciones and not resultado.get(clave, {}).get('accion'):
+                    resultado[clave] = {'accion': 'EXCLUIR'} if respaldo_elegido else sugerencia
     return resultado
+
+
+def exclusiones_detalladas(grupos, decisiones):
+    """Exclusiones explícitas, acotadas a las filas del grupo; nunca borrar fuentes."""
+    eges, netterm = set(), set()
+    for grupo in grupos:
+        decision = decisiones.get(grupo['id'], {})
+        if not isinstance(decision, dict):
+            raise ValidationError('La decisión del grupo no es válida.')
+        for campo, permitidos, destino in (
+            ('eges_excluidos', grupo.get('eges_ids', []), eges),
+            ('netterm_excluidos', grupo['filas_ids'], netterm),
+        ):
+            valores = decision.get(campo, [])
+            if (not isinstance(valores, list) or any(type(valor) is not int for valor in valores)
+                    or not set(valores) <= set(permitidos)):
+                raise ValidationError('Una exclusión no corresponde a las filas de este grupo.')
+            if valores and decision.get('accion') != 'DETALLADO':
+                raise ValidationError('Usá la revisión por registros para excluir filas específicas.')
+            destino.update(valores)
+    for clave, decision in decisiones.items():
+        if isinstance(decision, dict) and str(decision.get('accion', '')).startswith('VINCULAR:'):
+            if decision['accion'] in {f'VINCULAR:{pk}' for pk in eges}:
+                raise ValidationError('No se puede vincular una fila EGES excluida. Revisá el vínculo.')
+        if str(clave) in {str(pk) for pk in netterm} and (not isinstance(decision, dict) or decision.get('accion') not in ('', 'EXCLUIR')):
+            raise ValidationError('La exclusión de Netterm contradice su decisión individual.')
+    return eges, netterm
 
 
 def aplicar_repeticiones(practicas, grupos, decisiones):
     aceptadas, auditoria = list(practicas), []
     for grupo in grupos:
         accion = decisiones.get(grupo['id'], {}).get('accion')
-        if accion not in {'UNICO', 'INDEPENDIENTES'}:
+        if accion not in {'UNICO', 'INDEPENDIENTES', 'DETALLADO'}:
             raise ValidationError('Revisá si la repetición es carga duplicada o realizaciones independientes.')
         ids_eges, ids_nt = set(grupo['eges_ids']), set(grupo['filas_ids'])
         miembros = [item for item in aceptadas if (
@@ -97,7 +128,14 @@ def aplicar_repeticiones(practicas, grupos, decisiones):
             or item.get('netterm', {}).get('id') in ids_nt)]
         antes = len(miembros)
         if accion == 'UNICO' and miembros:
-            representante = next((item for item in miembros if item['fuente'] == 'EGES'), miembros[0])
+            vinculadas = {int(decisiones[str(pk)]['accion'].split(':', 1)[1]) for pk in ids_nt
+                          if str(pk) in decisiones and decisiones[str(pk)].get('accion', '').startswith('VINCULAR:')}
+            if len(vinculadas) > 1:
+                raise ValidationError('El grupo tiene vínculos a distintas prácticas. Revisalo por registros sin reemplazar esos vínculos.')
+            representante = next((item for item in miembros if item['fuente'] == 'EGES'
+                                   and item['fila']['id'] in vinculadas), None)
+            if representante is None:
+                representante = next((item for item in miembros if item['fuente'] == 'EGES'), miembros[0])
             aceptadas = [item for item in aceptadas if all(item is not otro for otro in miembros)]
             aceptadas.append(representante)
         auditoria.append({'grupo': grupo['id'], 'decision': accion,

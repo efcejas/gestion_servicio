@@ -2,7 +2,7 @@
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from .models import RevisionProduccionParcial
-from .services_repeticiones import completar_decisiones_repeticiones
+from .services_repeticiones import completar_decisiones_repeticiones, exclusiones_detalladas
 
 
 def decisiones_guardadas(preparacion):
@@ -29,6 +29,7 @@ def validar_decisiones_parciales(preparacion, decisiones):
     utilizadas = set()
     decisiones = completar_decisiones_repeticiones(preparacion.get('grupos_repeticiones', [])
         + [g for g in preparacion.get('grupos_bilaterales', []) if 'sugerencias' in g], set(excepciones), decisiones)
+    exclusiones_detalladas(preparacion.get('grupos_repeticiones', []), decisiones)
     for clave, decision in decisiones.items():
         if clave not in excepciones and clave not in grupos or not isinstance(decision, dict):
             raise ValidationError('La revisión no corresponde al análisis actual.')
@@ -37,9 +38,13 @@ def validar_decisiones_parciales(preparacion, decisiones):
             limpias[clave] = {}
             continue
         if clave in grupos:
-            if accion not in {'UNICO', 'INDEPENDIENTES'}:
+            if accion not in {'UNICO', 'INDEPENDIENTES'} and not (
+                    accion == 'DETALLADO' and clave in {g['id'] for g in preparacion.get('grupos_repeticiones', [])}):
                 raise ValidationError('Seleccioná una decisión válida para el grupo.')
             limpias[clave] = {'accion': accion}
+            if accion == 'DETALLADO':
+                for campo in ('eges_excluidos', 'netterm_excluidos'):
+                    limpias[clave][campo] = sorted(set(decision.get(campo, [])))
             continue
         item = excepciones[clave]
         if accion == 'EXCLUIR':

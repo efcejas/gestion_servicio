@@ -3,4 +3,24 @@
     <p>{{ fila.practica }}</p>
     {% include 'eges_import/includes/detalle_evidencia.html' with detalle=fila.detalle %}
     <small>{% if fila.cantidad != None %}Cantidad: {{ fila.cantidad }} · {% endif %}Fila interna #{{ fila.id }}</small>
+    {% if editable %}
+    {% if fila.fuente == 'EGES' and fila.cantidad == 0 %}<p class="text-amber-300">Cantidad cero en origen. Corroborá si esta fila representa una práctica realizada.</p>{% endif %}
+    <div data-detalle-registro>
+        {% if fila.fuente == 'EGES' %}
+        <label><input type="checkbox" data-excluir-eges="{{ fila.id }}" {% if fila.excluida_revision %}checked{% endif %}> Excluir esta fila EGES del conteo (no realizada o carga incorrecta)</label>
+        {% elif fila.excepcion %}
+        <label>Decisión sobre este pedido
+            <select data-espejo-netterm="{{ fila.id }}" class="rounded bg-gray-800 p-2">
+                <option value="">Pendiente de decisión</option>
+                {% for candidata in fila.excepcion.candidatas %}<option value="{{ candidata.accion }}" {% if fila.decision_individual == candidata.accion %}selected{% endif %}>Misma práctica EGES #{{ candidata.id }} · {{ candidata.detalle.profesional }} · {{ candidata.hora_turno|time:'H:i' }}</option>{% endfor %}
+                <option value="ADICIONAL" {% if fila.decision_individual == 'ADICIONAL' %}selected{% endif %}>Práctica adicional independiente</option>
+                <option value="EXCLUIR" {% if fila.decision_individual == 'EXCLUIR' %}selected{% endif %}>Excluir aporte de Netterm</option>
+            </select>
+        </label>
+        {% else %}
+        <label><input type="checkbox" data-excluir-netterm="{{ fila.id }}" {% if fila.excluida_revision %}checked{% endif %}> Excluir este pedido Netterm del aporte (carga incorrecta)</label>
+        <small>Correspondencia automática; si la conservás, se mantienen sus respaldos actuales.</small>
+        {% endif %}
+    </div>
+    {% endif %}
 </div>
