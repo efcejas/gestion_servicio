@@ -73,6 +73,8 @@ Desde los registros con diferencias o sin respaldo aparece **Revisar este caso**
 
 Si no hay candidatos o evidencia suficiente, el caso permanece pendiente. La resolución dentro de Estadísticas/consolidación continúa reutilizando las acciones existentes; la ficha no crea una aprobación manual paralela.
 
+La búsqueda diagnóstica se limita estrictamente al mes de la sesión: no se amplía con días anteriores o posteriores. En la lista de Respaldos, el badge de estado y la acción «Revisar este caso» forman un grupo vertical para evitar que se mezclen visualmente.
+
 Validación local: 80 pruebas Django de circuito/respaldo y 3 pruebas de interfaz.
 
 ### Coherencia visual del circuito (2026-12-06)

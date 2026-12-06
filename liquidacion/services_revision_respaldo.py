@@ -1,6 +1,6 @@
 """Ficha diagnóstica de respaldo: sólo lectura, sin crear vínculos ni aprobaciones."""
 from calendar import monthrange
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from django.db.models import Case, CharField, IntegerField, Q, Value, When
@@ -56,8 +56,8 @@ def _presencia(snapshot):
 def construir_revision_respaldo(*, relacion, produccion=None, eges_ids=(), netterm_ids=()):
     registro = relacion.registro
     sesion = registro.sesion_contable
-    desde = date(sesion.año, sesion.mes, 1) - timedelta(days=7)
-    hasta = date(sesion.año, sesion.mes, monthrange(sesion.año, sesion.mes)[1]) + timedelta(days=7)
+    desde = date(sesion.año, sesion.mes, 1)
+    hasta = date(sesion.año, sesion.mes, monthrange(sesion.año, sesion.mes)[1])
     if produccion:
         eges_ids, netterm_ids = produccion.lotes_eges_ids, produccion.lotes_netterm_ids
     seleccion = {'EGES': set(eges_ids), 'NETTERM': set(netterm_ids)}

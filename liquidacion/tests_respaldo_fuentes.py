@@ -555,6 +555,26 @@ class RespaldoFuentesTest(FuentesSinteticasMixin, TestCase):
         self.assertEqual(antes['registros'], list(RegistroEstudiosPorMedico.objects.values()))
         self.assertEqual(antes['relaciones'], list(RegistroEstudio.objects.values()))
 
+    def test_ficha_limita_candidatos_al_periodo_de_la_sesion(self):
+        from .services_revision_respaldo import construir_revision_respaldo_registro
+
+        registro = self.registro()
+        self.eges(fecha_turno=date(2026, 9, 30))
+        self.netterm(
+            fecha_pedido=date(2026, 9, 30),
+            fecha_realizacion=date(2026, 9, 30),
+        )
+
+        revision = construir_revision_respaldo_registro(
+            registro=registro,
+            eges_ids=[self.batch.pk],
+            netterm_ids=[self.lote.pk],
+        )
+
+        self.assertEqual(revision['desde'], date(2026, 10, 1))
+        self.assertEqual(revision['hasta'], date(2026, 10, 31))
+        self.assertEqual(revision['total_candidatos'], 0)
+
     def test_ficha_respaldo_requiere_acceso_administrativo(self):
         registro = self.registro()
         self.client.force_login(self.medico)
