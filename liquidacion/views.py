@@ -1230,6 +1230,11 @@ class RegistroEstudiosPorMedicoAdminDetailView(LoginRequiredMixin, UserPassesTes
             .select_related('solicitado_por', 'revisado_por', 'aplicado_por')
             .order_by('-fecha_solicitud')
         )
+        context['resoluciones_respaldo'] = (
+            self.object.resoluciones_respaldo
+            .select_related('linea_estudio__estudio', 'resolvio_por', 'produccion')
+            .order_by('-fecha_resolucion', '-pk')
+        )
         return context
 
 
@@ -2076,6 +2081,40 @@ class RevisionRespaldoFuentesView(LoginRequiredMixin, UserPassesTestMixin, Templ
         messages.error(self.request, 'No tienes permisos para revisar respaldos de liquidacion.')
         return redirect('home')
 
+    def post(self, request, *args, **kwargs):
+        from .services_revision_respaldo import resolver_respaldo_jefatura
+        destino = request.path
+        query = request.POST.copy()
+        query.pop('csrfmiddlewaretoken', None)
+        query.pop('relacion_id', None)
+        query.pop('fila_id', None)
+        query.pop('motivo', None)
+        if query:
+            destino = f'{destino}?{query.urlencode()}'
+        try:
+            resultado = resolver_respaldo_jefatura(
+                sesion_id=self.kwargs['pk'],
+                registro_id=self.kwargs['registro_pk'],
+                relacion_id=request.POST.get('relacion_id'),
+                produccion_id=request.POST.get('produccion_validada'),
+                fila_id=request.POST.get('fila_id'),
+                usuario=request.user,
+                motivo=request.POST.get('motivo'),
+            )
+        except ValidationError as error:
+            messages.error(request, error.messages[0])
+        else:
+            cambio = (
+                f'El importe cambió de ${resultado["monto_anterior"]} a ${resultado["monto_nuevo"]}.'
+                if resultado['cambio_economico']
+                else f'El importe se conserva en ${resultado["monto_nuevo"]}.'
+            )
+            messages.success(
+                request,
+                'Caso resuelto con EGES canónico y trazabilidad guardada. ' + cambio,
+            )
+        return redirect(destino)
+
     def get(self, request, *args, **kwargs):
         sesion = get_object_or_404(SesionContable, pk=self.kwargs['pk'])
         registro = get_object_or_404(
@@ -2161,6 +2200,9 @@ class RevisionRespaldoFuentesView(LoginRequiredMixin, UserPassesTestMixin, Templ
                 if self.request.user.is_superuser else ''
             ),
             importar_eges_url=reverse('eges_import:lista_batches') if self.request.user.is_superuser else '',
+            puede_resolver_respaldo=(
+                self.request.user.is_superuser or self.request.user.rol == 'jefe_servicio'
+            ),
         )
         return context
 

@@ -202,7 +202,7 @@ class CircuitoConsolidadoTest(FuentesSinteticasMixin, TestCase):
         )
 
         self.assertEqual(respuesta.status_code, 200)
-        self.assertContains(respuesta, 'Diagnóstico de respaldo')
+        self.assertContains(respuesta, 'Diagnóstico y resolución auditada')
         self.assertContains(respuesta, 'Revisar caso #')
 
     def test_pantalla_economica_y_post_del_lote(self):

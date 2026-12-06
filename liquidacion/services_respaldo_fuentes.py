@@ -423,6 +423,53 @@ def construir_preview_respaldo_fuentes(
         ok = sum(linea['estado'].startswith('OK_') for linea in lineas)
         resultado['estado_respaldo'] = ('OK_RESPALDO' if lineas and ok == len(lineas) else 'PARCIAL' if ok
             else 'REVISAR' if any(linea['estado'] == 'REVISAR' for linea in lineas) else 'SIN_RESPALDO')
+    if produccion_validada:
+        from .services_revision_respaldo import resolucion_respaldo_vigente
+        from .models import ResolucionRespaldoRegistro
+        relaciones = {
+            relacion.pk: relacion
+            for resultado in resultados
+            for relacion in resultado['registro'].registroestudio_set.all()
+        }
+        resoluciones = ResolucionRespaldoRegistro.objects.filter(
+            linea_estudio_id__in=relaciones,
+            produccion=produccion_validada,
+        ).select_related('resolvio_por').order_by('-fecha_resolucion', '-pk')
+        resolucion_por_linea = {}
+        for resolucion in resoluciones:
+            resolucion_por_linea.setdefault(resolucion.linea_estudio_id, resolucion)
+        for resultado in resultados:
+            for linea in resultado['lineas']:
+                resolucion = resolucion_por_linea.get(linea['relacion_id'])
+                relacion = relaciones.get(linea['relacion_id'])
+                if not resolucion or not resolucion_respaldo_vigente(
+                        resolucion, resultado['registro'], relacion):
+                    continue
+                linea.update(
+                    estado='OK_EGES',
+                    fuente='EGES',
+                    evidencia=[{
+                        'origen': 'EGES',
+                        'fila_id': resolucion.fila_id,
+                        'metodo': 'RESOLUCION_JEFATURA_CONSOLIDADA',
+                    }],
+                    motivos=[
+                        'Resuelto por jefatura con una fila EGES incluida en la consolidación.'
+                    ],
+                    resolucion_jefatura=resolucion,
+                    validacion_persistida={
+                        'fecha_validacion': resolucion.fecha_resolucion,
+                        'validado_por': resolucion.resolvio_por,
+                    },
+                )
+            lineas = resultado['lineas']
+            ok = sum(linea['estado'].startswith('OK_') for linea in lineas)
+            resultado['estado_respaldo'] = (
+                'OK_RESPALDO' if lineas and ok == len(lineas)
+                else 'PARCIAL' if ok
+                else 'REVISAR' if any(linea['estado'] == 'REVISAR' for linea in lineas)
+                else 'SIN_RESPALDO'
+            )
     filtros = filtros or {}
     # Estos filtros afectan solo la presentacion, nunca la unicidad de la evidencia.
     if filtros.get('profesional'):

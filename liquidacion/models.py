@@ -2069,6 +2069,53 @@ class ValidacionRespaldoFuenteRegistro(models.Model):
     def delete(self, *args, **kwargs):
         raise ValidationError('Las validaciones de respaldo no se eliminan.')
 
+
+class ResolucionRespaldoRegistro(models.Model):
+    """Decisión de jefatura apoyada en una fuente canónica ya consolidada."""
+
+    registro = models.ForeignKey(
+        'RegistroEstudiosPorMedico',
+        on_delete=models.PROTECT,
+        related_name='resoluciones_respaldo',
+    )
+    linea_estudio = models.ForeignKey(
+        'RegistroEstudio',
+        on_delete=models.PROTECT,
+        related_name='resoluciones_respaldo',
+    )
+    produccion = models.ForeignKey(
+        'eges_import.ProduccionValidada',
+        on_delete=models.PROTECT,
+        related_name='resoluciones_respaldo',
+    )
+    fuente = models.CharField(max_length=12)
+    fila_id = models.PositiveBigIntegerField()
+    antes_json = models.JSONField(default=dict)
+    despues_json = models.JSONField(default=dict)
+    evidencia_json = models.JSONField(default=dict)
+    motivo = models.TextField()
+    resolvio_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='resoluciones_respaldo_realizadas',
+    )
+    fecha_resolucion = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ['-fecha_resolucion', '-pk']
+        indexes = [
+            models.Index(fields=['linea_estudio', 'produccion', '-fecha_resolucion']),
+            models.Index(fields=['registro', '-fecha_resolucion']),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError('Las resoluciones de respaldo son inmutables.')
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError('Las resoluciones de respaldo no se eliminan.')
+
     def __str__(self):
         return f"OK de respaldo linea #{self.linea_estudio_id}"
 

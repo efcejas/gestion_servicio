@@ -8,9 +8,9 @@
     {% endif %}
 
     <div class="mt-4 rounded-2xl bg-gradient-to-r from-slate-800 to-indigo-950 p-6 text-white shadow-lg">
-        <p class="text-xs font-bold uppercase tracking-widest text-indigo-200">Diagnóstico de respaldo · solo lectura</p>
+        <p class="text-xs font-bold uppercase tracking-widest text-indigo-200">Diagnóstico y resolución auditada</p>
         <h1 class="mt-2 text-2xl font-bold">Revisar caso #{{ registro.pk }}</h1>
-        <p class="mt-2 max-w-3xl text-sm leading-6 text-slate-200">Compara lo declarado con candidatos EGES y Netterm cercanos. Esta pantalla no acredita evidencia, no confirma respaldo y no modifica montos, horarios ni el registro.</p>
+        <p class="mt-2 max-w-3xl text-sm leading-6 text-slate-200">Compara lo declarado con candidatos EGES y Netterm. La consulta es read-only; jefatura o superusuario puede confirmar o corregir únicamente una fila EGES incluida en la consolidación, dejando trazabilidad completa.</p>
     </div>
 
     <div class="mt-5 grid gap-4 xl:grid-cols-3">
@@ -32,9 +32,9 @@
         <aside class="rounded-xl border border-amber-200 bg-amber-50 p-5 shadow-sm">
             <h2 class="font-bold text-amber-950">Qué hacer según el hallazgo</h2>
             <ul class="mt-3 list-disc space-y-2 pl-5 text-sm text-amber-900">
-                <li>Si hay evidencia válida, resolver su asociación en una nueva consolidación.</li>
-                <li>Si falta una fuente, incorporarla o actualizarla antes de volver al circuito.</li>
-                <li>Si la declaración es incorrecta o duplicada, anular/corregir el registro con motivo.</li>
+                <li>Si EGES ya coincide, confirmar el respaldo con motivo.</li>
+                <li>Si sólo difieren fecha/práctica, corregir desde la fila EGES canónica con motivo.</li>
+                <li>Si falta la fuente o la identidad no coincide, incorporar evidencia o mantener pendiente.</li>
                 <li>Si no hay evidencia suficiente, mantener el caso pendiente.</li>
             </ul>
             <div class="mt-4 space-y-2">
@@ -44,6 +44,25 @@
             </div>
         </aside>
     </div>
+
+    {% if revision.resoluciones %}
+    <section class="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-5 shadow-sm">
+        <h2 class="font-bold text-emerald-950">Resoluciones guardadas</h2>
+        <div class="mt-3 space-y-3">
+            {% for resolucion in revision.resoluciones %}
+            <article class="rounded-lg border border-emerald-200 bg-white p-4 text-sm">
+                <p class="font-bold text-slate-950">EGES fila #{{ resolucion.fila_id }} · {{ resolucion.fecha_resolucion|date:'d/m/Y H:i' }}</p>
+                <p class="mt-1 text-slate-600">{{ resolucion.resolvio_por.get_full_name|default:resolucion.resolvio_por.username }} · {{ resolucion.motivo }}</p>
+                <div class="mt-3 grid gap-2 sm:grid-cols-2">
+                    <p><span class="font-semibold">Antes:</span> {{ resolucion.antes_json.fecha }} · {{ resolucion.antes_json.estudio_nombre }} · ${{ resolucion.antes_json.monto }}</p>
+                    <p><span class="font-semibold">Después:</span> {{ resolucion.despues_json.fecha }} · {{ resolucion.despues_json.estudio_nombre }} · ${{ resolucion.despues_json.monto }}</p>
+                </div>
+                <p class="mt-2 text-xs font-semibold {% if resolucion.antes_json.monto == resolucion.despues_json.monto %}text-emerald-800{% else %}text-amber-800{% endif %}">{% if resolucion.antes_json.monto == resolucion.despues_json.monto %}El importe no cambió.{% else %}El importe cambió y fue recalculado.{% endif %}</p>
+            </article>
+            {% endfor %}
+        </div>
+    </section>
+    {% endif %}
 
     <section class="mt-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div class="flex flex-wrap items-end justify-between gap-3">
@@ -81,6 +100,32 @@
                             </div>
                             {% if candidato.diferencias %}
                             <ul class="mt-3 list-disc space-y-1 pl-5 text-sm text-amber-800">{% for diferencia in candidato.diferencias %}<li>{{ diferencia }}</li>{% endfor %}</ul>
+                            {% endif %}
+                            {% if candidato.puede_resolver_jefatura and puede_resolver_respaldo %}
+                            <details class="mt-3 rounded-lg border border-emerald-300 bg-emerald-50 p-3">
+                                <summary class="cursor-pointer text-sm font-bold text-emerald-900">{% if candidato.requiere_correccion %}Corregir y usar EGES canónico{% else %}Confirmar respaldo con EGES canónico{% endif %}</summary>
+                                <p class="mt-2 text-xs leading-5 text-emerald-900">
+                                    EGES coincide en paciente, profesional, estado y cantidad y está incluido en la consolidación.
+                                    {% if candidato.requiere_correccion %}Se actualizarán únicamente la fecha y/o práctica para coincidir con esta fila. {% endif %}
+                                    El monto se recalculará; el cambio, si existe, quedará registrado.
+                                </p>
+                                <form method="post" class="mt-3 space-y-2">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="relacion_id" value="{{ practica.relacion.pk }}">
+                                    <input type="hidden" name="fila_id" value="{{ candidato.fila_id }}">
+                                    <input type="hidden" name="produccion_validada" value="{{ revision.produccion.pk }}">
+                                    {% for lote_id in revision.produccion.lotes_eges_ids %}<input type="hidden" name="lotes_eges" value="{{ lote_id }}">{% endfor %}
+                                    {% for lote_id in revision.produccion.lotes_netterm_ids %}<input type="hidden" name="lotes_netterm" value="{{ lote_id }}">{% endfor %}
+                                    <input type="hidden" name="page" value="{{ request.GET.page|default:'1' }}">
+                                    <input type="hidden" name="estado_respaldo" value="{{ request.GET.estado_respaldo|default:'' }}">
+                                    <input type="hidden" name="confirmacion" value="{{ request.GET.confirmacion|default:'pendientes' }}">
+                                    <input type="hidden" name="profesional" value="{{ request.GET.profesional|default:'' }}">
+                                    <input type="hidden" name="q" value="{{ request.GET.q|default:'' }}">
+                                    <label for="motivo-respaldo-{{ practica.relacion.pk }}-{{ candidato.fila_id }}" class="block text-xs font-bold text-emerald-950">Motivo de resolución obligatorio</label>
+                                    <textarea id="motivo-respaldo-{{ practica.relacion.pk }}-{{ candidato.fila_id }}" name="motivo" rows="3" required minlength="5" maxlength="2000" class="w-full rounded-lg border border-emerald-300 bg-white p-2 text-sm" placeholder="Ej.: fecha corregida según EGES/Netterm; la residente declaró el día anterior."></textarea>
+                                    <button type="submit" class="inline-flex min-h-10 items-center rounded-lg bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800" onclick="return confirm('{% if candidato.requiere_correccion %}¿Corregir el registro y confirmar este respaldo con EGES?{% else %}¿Confirmar el respaldo con esta fila EGES?{% endif %} Quedará trazabilidad completa.');">{% if candidato.requiere_correccion %}Aplicar corrección y confirmar{% else %}Confirmar respaldo EGES{% endif %}</button>
+                                </form>
+                            </details>
                             {% endif %}
                         </article>
                         {% empty %}

@@ -13,7 +13,7 @@ from eges_import.services_conciliacion import _datos_eges, _paciente_clave
 from eges_import.tests_produccion import FuentesSinteticasMixin
 from .models import (Estudios, RegistroEstudio, RegistroEstudiosPorMedico, SesionContable,
                      ResultadoControlEgesRegistro, RevisionCruceEgesRegistro,
-                     ValidacionRespaldoFuenteRegistro)
+                     ValidacionRespaldoFuenteRegistro, ResolucionRespaldoRegistro)
 from .services_respaldo_fuentes import construir_preview_respaldo_fuentes
 
 
@@ -546,7 +546,7 @@ class RespaldoFuentesTest(FuentesSinteticasMixin, TestCase):
         respuesta = self.client.get(url, self.parametros_preview())
 
         self.assertEqual(respuesta.status_code, 200)
-        self.assertContains(respuesta, 'Diagnóstico de respaldo')
+        self.assertContains(respuesta, 'Diagnóstico y resolución auditada')
         self.assertContains(respuesta, f'Fila #{origen.pk}')
         self.assertContains(respuesta, 'Práctica, código o modalidad no coinciden')
         self.assertContains(respuesta, 'El parecido del nombre no acredita identidad')
@@ -587,6 +587,178 @@ class RespaldoFuentesTest(FuentesSinteticasMixin, TestCase):
         )
         self.assertEqual(respuesta.status_code, 302)
         self.assertRedirects(respuesta, reverse('home'))
+
+    def test_jefatura_confirma_respaldo_eges_exacta_con_trazabilidad(self):
+        from eges_import.services_validacion_produccion import (
+            confirmar_produccion,
+            preparar_validacion_produccion,
+        )
+        from .services_revision_respaldo import resolver_respaldo_jefatura
+        from .services_circuito_consolidado import seleccionar_consolidacion
+
+        registro = self.registro()
+        origen = self.eges()
+        self.netterm()
+        seleccion = {
+            'batch_eges_ids': [self.batch.pk],
+            'lote_netterm_ids': [self.lote.pk],
+            'fecha_desde': date(2026, 10, 1),
+            'fecha_hasta': date(2026, 10, 31),
+        }
+        preparada = preparar_validacion_produccion(**seleccion)
+        produccion = confirmar_produccion(
+            usuario=self.usuario,
+            firma_esperada=preparada['firma'],
+            decisiones={},
+            **seleccion,
+        )
+        seleccionar_consolidacion(
+            sesion_id=self.sesion.pk,
+            produccion_id=produccion.pk,
+            firma=produccion.firma,
+            usuario=self.usuario,
+        )
+        relacion = registro.registroestudio_set.get()
+
+        resultado = resolver_respaldo_jefatura(
+            sesion_id=self.sesion.pk,
+            registro_id=registro.pk,
+            relacion_id=relacion.pk,
+            produccion_id=produccion.pk,
+            fila_id=origen.pk,
+            usuario=self.usuario,
+            motivo='Confirmación manual con EGES canónico incluido en la consolidación.',
+        )
+
+        self.assertFalse(resultado['cambio_economico'])
+        evento = ResolucionRespaldoRegistro.objects.get()
+        self.assertEqual(evento.fila_id, origen.pk)
+        self.assertEqual(evento.antes_json, evento.despues_json)
+        self.assertEqual(evento.resolvio_por, self.usuario)
+        preview = construir_preview_respaldo_fuentes(
+            sesion=self.sesion,
+            produccion_validada_id=produccion.pk,
+        )
+        self.assertEqual(preview['resultados'][0]['estado_respaldo'], 'OK_RESPALDO')
+        self.assertIsInstance(
+            preview['resultados'][0]['lineas'][0]['validacion_persistida'],
+            dict,
+        )
+
+    def test_jefatura_corrige_fecha_y_practica_desde_eges_y_recalcula(self):
+        from eges_import.services_validacion_produccion import (
+            confirmar_produccion,
+            preparar_validacion_produccion,
+        )
+        from .services_revision_respaldo import resolver_respaldo_jefatura
+        from .services_circuito_consolidado import seleccionar_consolidacion
+
+        registro = self.registro()
+        registro.fecha_del_informe = date(2026, 10, 9)
+        registro.save(update_fields=['fecha_del_informe'])
+        renal = Estudios.objects.create(
+            nombre='ECOGRAFIA RENAL',
+            codigo='180113',
+            tipo='ECO',
+            conteo_regiones=1,
+            precio_cober=Decimal('2000'),
+            precio_otras_os=Decimal('2000'),
+        )
+        origen = self.eges(codigo_practica=renal.codigo, practica=renal.nombre)
+        self.netterm(codigo=renal.codigo, practica=renal.nombre)
+        seleccion = {
+            'batch_eges_ids': [self.batch.pk],
+            'lote_netterm_ids': [self.lote.pk],
+            'fecha_desde': date(2026, 10, 1),
+            'fecha_hasta': date(2026, 10, 31),
+        }
+        preparada = preparar_validacion_produccion(**seleccion)
+        produccion = confirmar_produccion(
+            usuario=self.usuario,
+            firma_esperada=preparada['firma'],
+            decisiones={},
+            **seleccion,
+        )
+        seleccionar_consolidacion(
+            sesion_id=self.sesion.pk,
+            produccion_id=produccion.pk,
+            firma=produccion.firma,
+            usuario=self.usuario,
+        )
+        relacion = registro.registroestudio_set.get()
+
+        resultado = resolver_respaldo_jefatura(
+            sesion_id=self.sesion.pk,
+            registro_id=registro.pk,
+            relacion_id=relacion.pk,
+            produccion_id=produccion.pk,
+            fila_id=origen.pk,
+            usuario=self.usuario,
+            motivo='Fecha y práctica corregidas según EGES/Netterm.',
+        )
+
+        registro.refresh_from_db()
+        relacion.refresh_from_db()
+        self.assertEqual(registro.fecha_del_informe, date(2026, 10, 10))
+        self.assertEqual(relacion.estudio, renal)
+        self.assertTrue(resultado['cambio_economico'])
+        evento = ResolucionRespaldoRegistro.objects.get()
+        self.assertEqual(evento.antes_json['estudio_codigo'], '180112')
+        self.assertEqual(evento.despues_json['estudio_codigo'], '180113')
+        self.assertNotEqual(evento.antes_json['monto'], evento.despues_json['monto'])
+        preview = construir_preview_respaldo_fuentes(
+            sesion=self.sesion,
+            produccion_validada_id=produccion.pk,
+        )
+        self.assertEqual(preview['resultados'][0]['estado_respaldo'], 'OK_RESPALDO')
+
+        self.client.force_login(self.usuario)
+        ficha = self.client.get(
+            reverse(
+                'liquidacion:respaldo_fuentes_revisar',
+                kwargs={'pk': self.sesion.pk, 'registro_pk': registro.pk},
+            ),
+            {'produccion_validada': produccion.pk},
+        )
+        self.assertContains(ficha, 'Resoluciones guardadas')
+        self.assertContains(ficha, 'El importe cambió y fue recalculado')
+        self.assertNotContains(ficha, 'Aplicar corrección y confirmar')
+
+    def test_residente_no_puede_resolver_respaldo_con_eges(self):
+        from eges_import.services_validacion_produccion import (
+            confirmar_produccion,
+            preparar_validacion_produccion,
+        )
+        from .services_revision_respaldo import resolver_respaldo_jefatura
+
+        registro = self.registro()
+        origen = self.eges()
+        self.netterm()
+        seleccion = {
+            'batch_eges_ids': [self.batch.pk],
+            'lote_netterm_ids': [self.lote.pk],
+            'fecha_desde': date(2026, 10, 1),
+            'fecha_hasta': date(2026, 10, 31),
+        }
+        preparada = preparar_validacion_produccion(**seleccion)
+        produccion = confirmar_produccion(
+            usuario=self.usuario,
+            firma_esperada=preparada['firma'],
+            decisiones={},
+            **seleccion,
+        )
+
+        with self.assertRaises(ValidationError):
+            resolver_respaldo_jefatura(
+                sesion_id=self.sesion.pk,
+                registro_id=registro.pk,
+                relacion_id=registro.registroestudio_set.get().pk,
+                produccion_id=produccion.pk,
+                fila_id=origen.pk,
+                usuario=self.medico,
+                motivo='Intento no autorizado.',
+            )
+        self.assertFalse(ResolucionRespaldoRegistro.objects.exists())
 
     def test_nombre_exacto_o_alias_explicitado_sirve_si_no_hay_codigo_numerico(self):
         self.estudio.codigo = None

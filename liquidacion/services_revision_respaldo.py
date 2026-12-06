@@ -2,14 +2,26 @@
 from calendar import monthrange
 from datetime import date
 from decimal import Decimal, InvalidOperation
+import hashlib
+import json
+import re
 
+from django.core.exceptions import ObjectDoesNotExist, ValidationError
+from django.db import transaction
 from django.db.models import Case, CharField, IntegerField, Q, Value, When
 from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Cast, Replace
+from django.utils import timezone
 
-from eges_import.models import EgesRow, NettermFila
+from eges_import.models import EgesRow, NettermFila, ProduccionValidada
 from eges_import.services_conciliacion import _datos_eges, _datos_netterm, _dni, _paciente_clave
 from eges_import.services_evidencia_presentacion import detalle_eges, detalle_netterm
+from .models import (
+    Estudios,
+    RegistroEstudiosPorMedico,
+    ResolucionRespaldoRegistro,
+    SesionContable,
+)
 from .services_respaldo_fuentes import _compatible, _medico_coincide
 
 LIMITE_CANDIDATOS = 40
@@ -133,16 +145,39 @@ def construir_revision_respaldo(*, relacion, produccion=None, eges_ids=(), nette
                 diferencias.append('Netterm está anulado o no tiene informe definitivo.')
             if not es_eges and fila.normalizados_json.get('estado_realizacion') == 'PENDIENTE':
                 diferencias.append('La realización figura pendiente en Netterm.')
+            diferencias_elegibles = [
+                'Fecha de turno distinta de la fecha declarada.',
+                'Práctica, código o modalidad no coinciden con lo declarado.',
+            ]
+            puede_resolver = (
+                es_eges and produccion
+                and fila.pk in incluidas['EGES']
+                and fila.pk not in excluidas['EGES']
+                and coincide_documento
+                and _medico_coincide(registro.medico, nombres)
+                and not fila.es_insumo
+                and str(fila.estado_turno or '').strip().casefold() == 'informado'
+                and all(diferencia in diferencias_elegibles for diferencia in diferencias)
+            )
+            try:
+                cantidad_valida = fila.cantidad.is_finite() and fila.cantidad > 0 and (
+                    fila.cantidad == Decimal(str(relacion.cantidad))
+                )
+            except (AttributeError, InvalidOperation, ValueError):
+                cantidad_valida = False
+            puede_resolver = bool(puede_resolver and cantidad_valida)
             candidatos.append(dict(fuente=fuente, fila_id=fila.pk, lote_id=lote_id,
                 archivo=(fila.batch if es_eges else fila.lote).archivo_nombre,
                 paciente=fila.apellido_nombre if es_eges else fila.normalizados_json.get('paciente'),
                 documento=fila.dni_paciente if es_eges else fila.normalizados_json.get('documento'),
-                practica=datos['practica'], codigo=datos['codigo'],
+                practica=datos['practica'], codigo=datos['codigo'], modalidad=datos['modalidad'],
                 cantidad=fila.cantidad if es_eges else None,
                 pedido='' if es_eges else fila.normalizados_json.get('pedido'),
                 informante=nombres[0], otro_profesional=nombres[1], detalle=detalle,
                 pertenencia=pertenencia, en_seleccion=en_seleccion,
                 diferencias=diferencias, coincide_documento=coincide_documento,
+                puede_resolver_jefatura=puede_resolver,
+                requiere_correccion=bool(diferencias),
                 observacion='' if es_eges else fila.get_clase_observacion_display()))
         resultados.append(dict(fuente=fuente, candidatos=candidatos, truncado=len(filas) > LIMITE_CANDIDATOS))
     return dict(
@@ -172,6 +207,33 @@ def construir_revision_respaldo_registro(*, registro, produccion=None, eges_ids=
         for practica in practicas
         for grupo in practica['grupos']
     )
+    resoluciones = []
+    if produccion:
+        resoluciones = list(
+            ResolucionRespaldoRegistro.objects.filter(
+                registro=registro,
+                produccion=produccion,
+            ).select_related('linea_estudio__estudio', 'resolvio_por')
+        )
+        relaciones_por_id = {
+            practica['relacion'].pk: practica['relacion']
+            for practica in practicas
+        }
+        resueltas = {
+            evento.linea_estudio_id
+            for evento in resoluciones
+            if resolucion_respaldo_vigente(
+                evento,
+                registro,
+                relaciones_por_id.get(evento.linea_estudio_id),
+            )
+        }
+        for practica in practicas:
+            if practica['relacion'].pk not in resueltas:
+                continue
+            for grupo in practica['grupos']:
+                for candidato in grupo['candidatos']:
+                    candidato['puede_resolver_jefatura'] = False
     return {
         'registro': registro,
         'practicas': practicas,
@@ -180,4 +242,188 @@ def construir_revision_respaldo_registro(*, registro, produccion=None, eges_ids=
         'hasta': practicas[0]['hasta'] if practicas else None,
         'limite': LIMITE_CANDIDATOS,
         'produccion': produccion,
+        'resoluciones': resoluciones,
+    }
+
+
+def _codigo_normalizado(valor):
+    coincidencia = re.fullmatch(r'([0-9]+)(?:/0)?', str(valor or '').strip())
+    return coincidencia.group(1) if coincidencia else str(valor or '').strip()
+
+
+def _snapshot_resolucion(registro, relacion):
+    return {
+        'registro_id': registro.pk,
+        'fecha': registro.fecha_del_informe.isoformat(),
+        'estudio_id': relacion.estudio_id,
+        'estudio_codigo': relacion.estudio.codigo,
+        'estudio_nombre': relacion.estudio.nombre,
+        'cantidad': relacion.cantidad,
+        'horario': registro.horario,
+        'monto': str(Decimal(str(registro.monto_calculado)).quantize(Decimal('0.00'))),
+    }
+
+
+def resolucion_respaldo_vigente(evento, registro, relacion):
+    if not relacion:
+        return False
+    despues = evento.despues_json
+    return (
+        registro.fecha_del_informe.isoformat() == despues.get('fecha')
+        and relacion.estudio_id == despues.get('estudio_id')
+        and relacion.cantidad == despues.get('cantidad')
+        and registro.horario == despues.get('horario')
+        and str(registro.monto_calculado) == str(despues.get('monto'))
+    )
+
+
+def preparar_resolucion_respaldo(*, registro, relacion_id, produccion, fila_id):
+    revision = construir_revision_respaldo_registro(registro=registro, produccion=produccion)
+    for practica in revision['practicas']:
+        if practica['relacion'].pk != int(relacion_id):
+            continue
+        for grupo in practica['grupos']:
+            for candidato in grupo['candidatos']:
+                if candidato['fuente'] == 'EGES' and candidato['fila_id'] == int(fila_id):
+                    if not candidato['puede_resolver_jefatura']:
+                        raise ValidationError(
+                            'Este candidato no permite corrección administrativa por jefatura.'
+                        )
+                    codigo = _codigo_normalizado(candidato['codigo'])
+                    estudios = list(Estudios.objects.filter(
+                        Q(codigo=codigo) | Q(codigo=codigo + '/0'),
+                        activo=True,
+                    ).order_by('pk'))
+                    if len(estudios) != 1:
+                        raise ValidationError(
+                            'No existe un único estudio activo que corresponda al código EGES.'
+                        )
+                    coincidentes = []
+                    fecha_candidata = candidato['detalle']['fecha_turno']
+                    for otro_registro in registro.sesion_contable.practicas.filter(
+                            anulado=False,
+                            fecha_del_informe=fecha_candidata,
+                    ).select_related('medico').prefetch_related(
+                            'registroestudio_set__estudio'):
+                        if _dni(otro_registro.dni_paciente) != _dni(candidato['documento']):
+                            continue
+                        for otra_relacion in otro_registro.registroestudio_set.all():
+                            if _compatible(otra_relacion, candidato):
+                                coincidentes.append(otra_relacion.pk)
+                    if coincidentes and coincidentes != [practica['relacion'].pk]:
+                        raise ValidationError(
+                            'La fila EGES también puede corresponder a otra línea declarada; '
+                            'no se puede resolver de forma automática.'
+                        )
+                    return practica['relacion'], candidato, estudios[0]
+        break
+    raise ValidationError('El candidato EGES seleccionado ya no está disponible.')
+
+
+def resolver_respaldo_jefatura(*, sesion_id, registro_id, relacion_id, produccion_id,
+                               fila_id, usuario, motivo):
+    if not usuario.is_authenticated or not (
+            usuario.is_superuser or usuario.rol == 'jefe_servicio'):
+        raise ValidationError('Solo jefatura o superusuario puede resolver respaldos.')
+    if sesion_id is None:
+        raise ValidationError('La sesión no es válida.')
+    motivo = str(motivo or '').strip()
+    if len(motivo) < 5 or len(motivo) > 2000:
+        raise ValidationError('Indica un motivo entre 5 y 2000 caracteres.')
+    try:
+        sesion_id = int(sesion_id)
+        registro_id = int(registro_id)
+        relacion_id = int(relacion_id)
+        produccion_id = int(produccion_id)
+        fila_id = int(fila_id)
+    except (TypeError, ValueError):
+        raise ValidationError('La solicitud de resolución no es válida.') from None
+    with transaction.atomic():
+        try:
+            sesion = SesionContable.objects.select_for_update().get(pk=sesion_id)
+        except SesionContable.DoesNotExist:
+            raise ValidationError('La sesión indicada ya no existe.') from None
+        if sesion.estado not in {'ABIERTA', 'REVISION'}:
+            raise ValidationError('La sesión debe estar ABIERTA o REVISION.')
+        from .services_circuito_consolidado import seleccion_vigente
+        seleccion = seleccion_vigente(sesion)
+        if not seleccion or seleccion.produccion_id != produccion_id:
+            raise ValidationError(
+                'La producción ya no es la consolidación vigente de la sesión.'
+            )
+        try:
+            registro = RegistroEstudiosPorMedico.objects.select_for_update().select_related(
+                'medico', 'sesion_contable',
+            ).get(pk=registro_id, sesion_contable_id=sesion_id, anulado=False)
+            relacion = registro.registroestudio_set.select_for_update().select_related(
+                'estudio',
+            ).get(pk=relacion_id)
+            produccion = ProduccionValidada.objects.get(pk=produccion_id)
+        except ObjectDoesNotExist:
+            raise ValidationError('El registro o la consolidación ya no están disponibles.') from None
+        relacion, candidato, estudio = preparar_resolucion_respaldo(
+            registro=registro,
+            relacion_id=relacion.pk,
+            produccion=produccion,
+            fila_id=fila_id,
+        )
+        antes = _snapshot_resolucion(registro, relacion)
+        fecha_candidata = candidato['detalle']['fecha_turno']
+        if fecha_candidata.month != sesion.mes or fecha_candidata.year != sesion.año:
+            raise ValidationError('El candidato no pertenece al mes de la sesión.')
+        registro.fecha_del_informe = fecha_candidata
+        relacion.estudio = estudio
+        campos_relacion = ['estudio'] if relacion.estudio_id != antes['estudio_id'] else []
+        if campos_relacion:
+            relacion.save(update_fields=campos_relacion)
+        monto_anterior = registro.monto_calculado
+        monto_nuevo = registro.calcular_monto()
+        registro.monto_calculado = monto_nuevo
+        registro.modificado_por = usuario
+        registro.fecha_modificacion = timezone.now()
+        registro.motivo_modificacion = (
+            'Resolución de respaldo desde producción consolidada #'
+            f'{produccion.pk}, EGES #{candidato["fila_id"]}: {motivo}'
+        )
+        registro.save(update_fields=[
+            'fecha_del_informe',
+            'monto_calculado',
+            'modificado_por',
+            'fecha_modificacion',
+            'motivo_modificacion',
+        ])
+        despues = _snapshot_resolucion(registro, relacion)
+        evidencia = {
+            'fuente': 'EGES',
+            'fila_id': candidato['fila_id'],
+            'codigo': candidato['codigo'],
+            'practica': candidato['practica'],
+            'fecha_turno': candidato['detalle']['fecha_turno'].isoformat(),
+            'lote_id': candidato['lote_id'],
+            'archivo': str(candidato['archivo']),
+            'produccion_id': produccion.pk,
+            'firma_produccion': produccion.firma,
+            'huella': hashlib.sha256(json.dumps(
+                [antes, despues, candidato['fuente'], candidato['fila_id']],
+                sort_keys=True,
+            ).encode()).hexdigest(),
+        }
+        resolucion = ResolucionRespaldoRegistro.objects.create(
+            registro=registro,
+            linea_estudio=relacion,
+            produccion=produccion,
+            fuente='EGES',
+            fila_id=candidato['fila_id'],
+            antes_json=antes,
+            despues_json=despues,
+            evidencia_json=evidencia,
+            motivo=motivo,
+            resolvio_por=usuario,
+        )
+    return {
+        'resolucion': resolucion,
+        'registro': registro,
+        'monto_anterior': Decimal(monto_anterior).quantize(Decimal('0.00')),
+        'monto_nuevo': Decimal(monto_nuevo).quantize(Decimal('0.00')),
+        'cambio_economico': monto_anterior != monto_nuevo,
     }

@@ -75,6 +75,17 @@ Si no hay candidatos o evidencia suficiente, el caso permanece pendiente. La res
 
 La búsqueda diagnóstica se limita estrictamente al mes de la sesión: no se amplía con días anteriores o posteriores. En la lista de Respaldos, el badge de estado y la acción «Revisar este caso» forman un grupo vertical para evitar que se mezclen visualmente.
 
+### Resolución de respaldo por jefatura (implementado en esta rama)
+
+Desde la ficha, jefatura o superusuario puede usar una fila EGES incluida en una producción consolidada para:
+
+- confirmar un respaldo exacto sin reescribir los datos;
+- corregir únicamente fecha y/o práctica cuando esas son las diferencias;
+- recalcular el monto con `RegistroEstudiosPorMedico.calcular_monto()`;
+- conservar antes/después, fuente, fila, motivo, usuario y fecha.
+
+No permite corregir identidad, cantidad, profesional, estado/anulación ni usar una fuente excluida o fuera de los lotes. Si la fila EGES también podría pertenecer a otra declaración, se bloquea la resolución. El evento es inmutable y el caso pasa a OK de respaldo mientras el registro conserve el estado corregido. La revisión posterior de Horario e importes sigue siendo obligatoria.
+
 Validación local: 80 pruebas Django de circuito/respaldo y 3 pruebas de interfaz.
 
 ### Coherencia visual del circuito (2026-12-06)
