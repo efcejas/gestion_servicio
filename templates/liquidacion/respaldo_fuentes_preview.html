@@ -110,22 +110,36 @@
             </fieldset>
         </div>
         </details>
-        <div class="flex flex-wrap items-end justify-between gap-3 border-t border-slate-200 pt-4">
-            <div class="w-full max-w-xs">
-                <label for="estado-respaldo" class="mb-1 block text-xs font-semibold uppercase text-slate-600">Filtrar por estado</label>
-                <select id="estado-respaldo" name="estado_respaldo" class="h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm focus:border-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-100">
-                    <option value="">Todos</option><option value="OK_RESPALDO" {% if estado_respaldo == 'OK_RESPALDO' %}selected{% endif %}>OK de respaldo</option><option value="PARCIAL" {% if estado_respaldo == 'PARCIAL' %}selected{% endif %}>Parcial</option><option value="REVISAR" {% if estado_respaldo == 'REVISAR' %}selected{% endif %}>Revisar</option><option value="SIN_RESPALDO" {% if estado_respaldo == 'SIN_RESPALDO' %}selected{% endif %}>Sin respaldo</option>
+        <div class="grid items-end gap-3 border-t border-slate-200 pt-4 md:grid-cols-2 xl:grid-cols-[minmax(13rem,1fr)_minmax(13rem,1fr)_minmax(13rem,1fr)_minmax(16rem,2fr)_auto]">
+            <div>
+                <label for="estado-respaldo" class="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-600">Estado</label>
+                <select id="estado-respaldo" name="estado_respaldo" class="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-100">
+                    <option value="">Todos los estados</option><option value="OK_RESPALDO" {% if estado_respaldo == 'OK_RESPALDO' %}selected{% endif %}>Con respaldo completo</option><option value="PARCIAL" {% if estado_respaldo == 'PARCIAL' %}selected{% endif %}>Con respaldo parcial</option><option value="REVISAR" {% if estado_respaldo == 'REVISAR' %}selected{% endif %}>Revisar evidencia</option><option value="SIN_RESPALDO" {% if estado_respaldo == 'SIN_RESPALDO' %}selected{% endif %}>Sin respaldo</option>
                 </select>
             </div>
-            <div class="w-full max-w-xs">
-                <label for="confirmacion-respaldo" class="mb-1 block text-xs font-semibold uppercase text-slate-600">Mostrar revisiones</label>
-                <select id="confirmacion-respaldo" name="confirmacion" class="h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm">
-                    <option value="pendientes" {% if confirmacion == 'pendientes' %}selected{% endif %}>Por confirmar</option>
-                    <option value="confirmadas" {% if confirmacion == 'confirmadas' %}selected{% endif %}>Confirmadas</option>
-                    <option value="todas" {% if confirmacion == 'todas' %}selected{% endif %}>Todas</option>
+            <div>
+                <label for="confirmacion-respaldo" class="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-600">Confirmación</label>
+                <select id="confirmacion-respaldo" name="confirmacion" class="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-100">
+                    <option value="pendientes" {% if confirmacion == 'pendientes' %}selected{% endif %}>Respaldos por confirmar</option>
+                    <option value="confirmadas" {% if confirmacion == 'confirmadas' %}selected{% endif %}>Respaldos confirmados</option>
+                    <option value="todas" {% if confirmacion == 'todas' %}selected{% endif %}>Todos los respaldos</option>
                 </select>
             </div>
-            <button class="inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-indigo-700 px-6 text-sm font-bold text-white shadow-sm hover:bg-indigo-800 focus:outline-none focus:ring-2 focus:ring-indigo-300 sm:w-auto" type="submit">Consultar respaldo →</button>
+            <div>
+                <label for="profesional-respaldo" class="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-600">Profesional</label>
+                <select id="profesional-respaldo" name="profesional" class="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-100">
+                    <option value="">Todos los profesionales</option>
+                    {% for profesional in profesionales %}<option value="{{ profesional.medico_id }}" {% if profesional_id|stringformat:'s' == profesional.medico_id|stringformat:'s' %}selected{% endif %}>{{ profesional.medico__last_name }} {{ profesional.medico__first_name }}{% if not profesional.medico__last_name and not profesional.medico__first_name %}{{ profesional.medico__username }}{% endif %}</option>{% endfor %}
+                </select>
+            </div>
+            <div>
+                <label for="buscar-respaldo" class="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-600">Paciente, DNI o práctica</label>
+                <input id="buscar-respaldo" type="search" name="q" value="{{ busqueda }}" maxlength="150" placeholder="Buscar paciente, DNI, profesional o práctica" class="h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-100">
+            </div>
+            <div class="flex flex-col gap-2 sm:flex-row md:col-span-2 xl:col-span-1">
+                <button class="inline-flex min-h-11 flex-1 items-center justify-center whitespace-nowrap rounded-lg bg-indigo-700 px-5 text-sm font-bold text-white shadow-sm hover:bg-indigo-800 focus:outline-none focus:ring-2 focus:ring-indigo-300" type="submit">Aplicar filtros</button>
+                <a class="inline-flex min-h-11 flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50" href="{% url 'liquidacion:respaldo_fuentes_preview' sesion.pk %}">Limpiar</a>
+            </div>
         </div>
     </form>
     {% if preview %}
@@ -134,11 +148,11 @@
             <div><p class="text-xs font-bold uppercase tracking-wider text-indigo-700">Resultado del cruce</p><h2 class="mt-1 text-xl font-bold text-slate-950">Evidencia encontrada</h2><p class="text-sm text-slate-600">{{ preview.total }} registros · Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</p></div>
             <p class="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">{% if preview.produccion_validada_id %}Consolidación #{{ preview.produccion_validada_id }}{% else %}Lotes seleccionados{% endif %}</p>
         </div>
-        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div class="rounded-xl border border-emerald-200 bg-white p-4 shadow-sm"><p class="text-xs font-bold uppercase text-emerald-700">OK completo</p><p class="mt-1 text-2xl font-bold text-slate-950">{{ preview.resumen.OK_RESPALDO|default:0 }}</p></div>
-            <div class="rounded-xl border border-amber-200 bg-white p-4 shadow-sm"><p class="text-xs font-bold uppercase text-amber-700">Parcial</p><p class="mt-1 text-2xl font-bold text-slate-950">{{ preview.resumen.PARCIAL|default:0 }}</p></div>
-            <div class="rounded-xl border border-orange-200 bg-white p-4 shadow-sm"><p class="text-xs font-bold uppercase text-orange-700">Revisar</p><p class="mt-1 text-2xl font-bold text-slate-950">{{ preview.resumen.REVISAR|default:0 }}</p></div>
-            <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><p class="text-xs font-bold uppercase text-slate-500">Sin respaldo</p><p class="mt-1 text-2xl font-bold text-slate-950">{{ preview.resumen.SIN_RESPALDO|default:0 }}</p></div>
+        <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div class="rounded-xl border border-emerald-200 bg-white p-4 shadow-sm"><p class="text-xs font-bold uppercase tracking-wide text-emerald-700">Respaldo completo</p><p class="mt-2 text-3xl font-bold text-slate-950">{{ preview.resumen.OK_RESPALDO|default:0 }}</p><p class="mt-1 text-xs text-slate-500">Todas las líneas tienen evidencia</p></div>
+            <div class="rounded-xl border border-amber-200 bg-white p-4 shadow-sm"><p class="text-xs font-bold uppercase tracking-wide text-amber-700">Respaldo parcial</p><p class="mt-2 text-3xl font-bold text-slate-950">{{ preview.resumen.PARCIAL|default:0 }}</p><p class="mt-1 text-xs text-slate-500">Faltan resolver algunas líneas</p></div>
+            <div class="rounded-xl border border-orange-200 bg-white p-4 shadow-sm"><p class="text-xs font-bold uppercase tracking-wide text-orange-700">Revisar evidencia</p><p class="mt-2 text-3xl font-bold text-slate-950">{{ preview.resumen.REVISAR|default:0 }}</p><p class="mt-1 text-xs text-slate-500">Hay diferencias o ambigüedad</p></div>
+            <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><p class="text-xs font-bold uppercase tracking-wide text-slate-600">Sin respaldo</p><p class="mt-2 text-3xl font-bold text-slate-950">{{ preview.resumen.SIN_RESPALDO|default:0 }}</p><p class="mt-1 text-xs text-slate-500">No se encontró evidencia compatible</p></div>
         </div>
     </div>
     <form id="validar-respaldo-masivo" method="post" action="{% url 'liquidacion:respaldo_fuentes_validar_masivo' sesion.pk %}" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 shadow-sm">
@@ -149,6 +163,9 @@
         <input type="hidden" name="estado_respaldo" value="{{ estado_respaldo }}">
         <input type="hidden" name="confirmacion" value="{{ confirmacion }}">
         <input type="hidden" name="produccion_validada_id" value="{{ preview.produccion_validada_id|default:'' }}">
+        <input type="hidden" name="page" value="{{ pagina.number }}">
+        <input type="hidden" name="profesional" value="{{ profesional_id }}">
+        <input type="hidden" name="q" value="{{ busqueda }}">
         <input type="hidden" name="page" value="{{ pagina.number }}">
         <div><p class="text-sm font-semibold text-emerald-950">Confirmación por página</p><p class="text-xs text-emerald-800">Solo líneas verdes inequívocas y seleccionadas; no modifica montos ni horarios.</p></div>
         <div class="flex flex-wrap items-center gap-2">
@@ -198,6 +215,8 @@
                                 <input type="hidden" name="produccion_validada_id" value="{{ preview.produccion_validada_id|default:'' }}">
                                 <input type="hidden" name="estado_respaldo" value="{{ estado_respaldo }}">
                                 <input type="hidden" name="confirmacion" value="{{ confirmacion }}">
+                                <input type="hidden" name="profesional" value="{{ profesional_id }}">
+                                <input type="hidden" name="q" value="{{ busqueda }}">
                                 <input type="hidden" name="accion" value="confirmar_autoria_eges">
                                 <label for="motivo-autoria-{{ linea.relacion_id }}" class="block text-sm font-semibold">Cómo verificaste el informe y quién lo realizó</label>
                                 <textarea id="motivo-autoria-{{ linea.relacion_id }}" name="motivo_autoria" required maxlength="2000" rows="3" class="w-full rounded border border-slate-300 p-2 text-sm"></textarea>
@@ -215,10 +234,7 @@
             </tbody>
         </table>
     </div>
-    <nav aria-label="Paginación del respaldo" class="flex flex-wrap items-center justify-between gap-3">
-        <p class="text-sm text-slate-600">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</p>
-        <div class="flex gap-2">{% if pagina.has_previous %}<a class="inline-flex min-h-9 items-center rounded border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50" href="?{{ filtros_query }}&page={{ pagina.previous_page_number }}">Anterior</a>{% endif %}{% if pagina.has_next %}<a class="inline-flex min-h-9 items-center rounded border border-slate-300 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50" href="?{{ filtros_query }}&page={{ pagina.next_page_number }}">Siguiente</a>{% endif %}</div>
-    </nav>
+    {% include 'liquidacion/includes/circuito_paginacion.html' with filtros_paginacion=filtros_query %}
     <p class="break-all text-xs text-slate-500">{{ preview.version_reglas }} · EGES {{ preview.batch_eges_ids|join:", " }} · Netterm {{ preview.lote_netterm_ids|join:", " }} · {{ preview.firma_fuentes }}</p>
     {% endif %}
 </div>

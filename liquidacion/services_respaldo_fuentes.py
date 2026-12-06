@@ -427,6 +427,29 @@ def construir_preview_respaldo_fuentes(
     # Estos filtros afectan solo la presentacion, nunca la unicidad de la evidencia.
     if filtros.get('profesional'):
         resultados = [r for r in resultados if str(r['registro'].medico_id) == str(filtros['profesional'])]
+    busqueda = str(filtros.get('q', '') or '').strip()
+    if busqueda:
+        import unicodedata
+        def normalizar(valor):
+            return ''.join(
+                caracter for caracter in unicodedata.normalize('NFD', str(valor).casefold())
+                if not unicodedata.combining(caracter)
+            )
+        palabras = normalizar(busqueda).split()
+        resultados = [
+            resultado for resultado in resultados
+            if all(
+                palabra in normalizar(' '.join((
+                    str(resultado['registro'].pk),
+                    resultado['registro'].dni_paciente,
+                    resultado['registro'].apellido_paciente,
+                    resultado['registro'].nombre_paciente,
+                    resultado['registro'].medico.get_full_name(),
+                    ' '.join(linea['practica'] for linea in resultado['lineas']),
+                )))
+                for palabra in palabras
+            )
+        ]
     if filtros.get('estado_respaldo'):
         resultados = [r for r in resultados if r['estado_respaldo'] == filtros['estado_respaldo']]
     confirmacion = filtros.get('confirmacion', 'todas')

@@ -2009,7 +2009,13 @@ class RespaldoFuentesPreviewView(LoginRequiredMixin, UserPassesTestMixin, Templa
                 from .presentacion_circuito import agregar_contexto_fuentes
                 agregar_contexto_fuentes(pagina)
                 from .presentacion_circuito import url_revision_respaldo
-                query_revision = filtros_query_para_revision(self.request, pagina.number)
+                query_revision = filtros_query_para_revision(
+                    self.request,
+                    pagina.number,
+                    produccion_validada=produccion_validada,
+                    lotes_eges=lotes_eges_seleccionados,
+                    lotes_netterm=lotes_netterm_seleccionados,
+                )
                 for item in pagina:
                     item['revision_respaldo_url'] = url_revision_respaldo(item['registro'], query_revision)
         filtros = self.request.GET.copy()
@@ -2025,6 +2031,15 @@ class RespaldoFuentesPreviewView(LoginRequiredMixin, UserPassesTestMixin, Templa
                        lotes_eges_seleccionados=lotes_eges_seleccionados,
                        lotes_netterm_seleccionados=lotes_netterm_seleccionados,
                        produccion_validada=produccion_validada,
+                       profesionales=list(
+                           sesion.practicas.filter(anulado=False)
+                           .select_related('medico')
+                           .order_by('medico__first_name', 'medico__last_name', 'medico__username')
+                           .values('medico_id', 'medico__first_name', 'medico__last_name', 'medico__username')
+                           .distinct()
+                       ),
+                       profesional_id=self.request.GET.get('profesional', ''),
+                       busqueda=self.request.GET.get('q', '').strip()[:150],
                        producciones_validadas=ProduccionValidada.objects.filter(
                            fecha_desde__lte=date(sesion.año, sesion.mes, monthrange(sesion.año, sesion.mes)[1]),
                            fecha_hasta__gte=date(sesion.año, sesion.mes, 1),
@@ -2037,10 +2052,17 @@ class RespaldoFuentesPreviewView(LoginRequiredMixin, UserPassesTestMixin, Templa
         return context
 
 
-def filtros_query_para_revision(request, pagina):
+def filtros_query_para_revision(request, pagina, *, produccion_validada=None,
+                                lotes_eges=(), lotes_netterm=()):
     query = request.GET.copy()
     query['page'] = str(pagina)
     query.pop('etapa', None)
+    if produccion_validada:
+        query['produccion_validada'] = str(produccion_validada.pk)
+    if lotes_eges:
+        query.setlist('lotes_eges', [str(pk) for pk in lotes_eges])
+    if lotes_netterm:
+        query.setlist('lotes_netterm', [str(pk) for pk in lotes_netterm])
     return query.urlencode()
 
 
@@ -2054,8 +2076,7 @@ class RevisionRespaldoFuentesView(LoginRequiredMixin, UserPassesTestMixin, Templ
         messages.error(self.request, 'No tienes permisos para revisar respaldos de liquidacion.')
         return redirect('home')
 
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
+    def get(self, request, *args, **kwargs):
         sesion = get_object_or_404(SesionContable, pk=self.kwargs['pk'])
         registro = get_object_or_404(
             RegistroEstudiosPorMedico.objects.select_related('medico', 'sesion_contable').prefetch_related(
@@ -2064,20 +2085,52 @@ class RevisionRespaldoFuentesView(LoginRequiredMixin, UserPassesTestMixin, Templ
             pk=self.kwargs['registro_pk'],
             sesion_contable=sesion,
         )
-        datos = self.request.GET.copy()
+        datos = request.GET.copy()
         produccion = None
         if datos.get('produccion_validada'):
-            produccion = get_object_or_404(ProduccionValidada, pk=datos['produccion_validada'])
+            try:
+                produccion = ProduccionValidada.objects.get(pk=datos['produccion_validada'])
+            except (ProduccionValidada.DoesNotExist, TypeError, ValueError):
+                messages.error(request, 'La consolidación seleccionada ya no está disponible.')
+                return redirect('liquidacion:respaldo_fuentes_preview', pk=sesion.pk)
+        elif not datos.getlist('lotes_eges') and not datos.getlist('lotes_netterm'):
+            from .services_circuito_consolidado import seleccion_vigente
+            seleccion = seleccion_vigente(sesion)
+            if seleccion:
+                try:
+                    produccion = ProduccionValidada.objects.get(pk=seleccion.produccion_id)
+                except ProduccionValidada.DoesNotExist:
+                    produccion = None
+        if produccion:
             if produccion.fecha_hasta < date(sesion.año, sesion.mes, 1) or (
                     produccion.fecha_desde > date(sesion.año, sesion.mes, monthrange(sesion.año, sesion.mes)[1])):
-                from django.http import Http404
-                raise Http404('La consolidación no corresponde al período de la sesión.')
+                messages.error(request, 'La consolidación no corresponde al período de la sesión.')
+                return redirect('liquidacion:respaldo_fuentes_preview', pk=sesion.pk)
+            datos['produccion_validada'] = str(produccion.pk)
             datos.setlist('lotes_eges', [str(pk) for pk in produccion.lotes_eges_ids])
             datos.setlist('lotes_netterm', [str(pk) for pk in produccion.lotes_netterm_ids])
         form = PreviewConciliacionForm(datos)
-        if not form.is_valid():
-            messages.error(self.request, 'La selección de fuentes ya no está disponible. Volvé al respaldo y actualizá la consulta.')
-            return context
+        if not form.is_valid() or not (
+                form.cleaned_data['lotes_eges'] or form.cleaned_data['lotes_netterm']):
+            messages.error(
+                request,
+                'La selección de fuentes no está disponible. Volvé a Respaldos y elegí una consolidación o al menos un lote.',
+            )
+            return redirect('liquidacion:respaldo_fuentes_preview', pk=sesion.pk)
+        self._sesion_revision = sesion
+        self._registro_revision = registro
+        self._datos_revision = datos
+        self._produccion_revision = produccion
+        self._form_revision = form
+        return super().get(request, *args, **kwargs)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        sesion = self._sesion_revision
+        registro = self._registro_revision
+        datos = self._datos_revision
+        produccion = self._produccion_revision
+        form = self._form_revision
         from .services_revision_respaldo import construir_revision_respaldo_registro
         revision = construir_revision_respaldo_registro(
             registro=registro,
@@ -2095,7 +2148,7 @@ class RevisionRespaldoFuentesView(LoginRequiredMixin, UserPassesTestMixin, Templ
         query_consolidacion['fecha_hasta'] = produccion.fecha_hasta.isoformat() if produccion else (
             date(sesion.año, sesion.mes, monthrange(sesion.año, sesion.mes)[1]).isoformat())
         from .presentacion_circuito import retorno_respaldo
-        contexto_registro = self.request.GET.copy()
+        contexto_registro = datos.copy()
         contexto_registro['desde'] = 'respaldo'
         context.update(
             sesion=sesion,
@@ -2135,6 +2188,15 @@ class ValidarRespaldoFuentesView(LoginRequiredMixin, UserPassesTestMixin, View):
         estado = request.POST.get('estado_respaldo', '')
         if estado in {'', 'OK_RESPALDO', 'PARCIAL', 'REVISAR', 'SIN_RESPALDO'}:
             query['estado_respaldo'] = estado
+        profesional = request.POST.get('profesional', '')
+        if profesional.isdigit() and len(profesional) <= 12:
+            query['profesional'] = profesional
+        busqueda = request.POST.get('q', '').strip()[:150]
+        if busqueda:
+            query['q'] = busqueda
+        pagina = request.POST.get('page', '1')
+        if pagina.isdigit() and 1 <= int(pagina) <= 999999:
+            query['page'] = pagina
         if query:
             destino = f'{destino}?{query.urlencode()}'
         if not form.is_valid():
@@ -2184,6 +2246,12 @@ class ValidarRespaldoFuentesMasivoView(LoginRequiredMixin, UserPassesTestMixin, 
         estado = request.POST.get('estado_respaldo', '')
         if estado in {'', 'OK_RESPALDO', 'PARCIAL', 'REVISAR', 'SIN_RESPALDO'}:
             query['estado_respaldo'] = estado
+        profesional = request.POST.get('profesional', '')
+        if profesional.isdigit() and len(profesional) <= 12:
+            query['profesional'] = profesional
+        busqueda = request.POST.get('q', '').strip()[:150]
+        if busqueda:
+            query['q'] = busqueda
         pagina = request.POST.get('page', '1')
         if pagina.isdigit() and int(pagina) > 1:
             query['page'] = pagina
@@ -2201,7 +2269,12 @@ class ValidarRespaldoFuentesMasivoView(LoginRequiredMixin, UserPassesTestMixin, 
                 lote_netterm_ids=[l.pk for l in form.cleaned_data['lotes_netterm']],
                 firma_fuentes_esperada=request.POST.get('firma_fuentes'),
                 pagina=pagina,
-                filtros={'estado_respaldo': estado, 'confirmacion': confirmacion},
+                filtros={
+                    'estado_respaldo': estado,
+                    'confirmacion': confirmacion,
+                    'profesional': profesional,
+                    'q': busqueda,
+                },
                 usuario=request.user,
                 produccion_validada_id=request.POST.get('produccion_validada_id') or None,
             )

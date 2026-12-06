@@ -56,10 +56,10 @@ def retorno_respaldo(request, registro):
     pagina = request.GET.get('page', '1')
     if pagina.isdigit() and int(pagina) > 0 and len(pagina) < 8:
         parametros['page'] = pagina
-    for clave in ('confirmacion', 'estado_respaldo', 'profesional', 'produccion_validada'):
+    for clave in ('confirmacion', 'estado_respaldo', 'profesional', 'produccion_validada', 'q'):
         valor = request.GET.get(clave, '')
         if valor:
-            parametros[clave] = valor
+            parametros[clave] = valor[:150] if clave == 'q' else valor
     if not parametros.get('produccion_validada', '').isdigit():
         parametros.pop('produccion_validada', None)
     if request.GET.get('confirmacion') not in {'pendientes', 'confirmadas', 'todas'}:
@@ -86,6 +86,17 @@ def url_revision_respaldo(registro, parametros):
         reverse('liquidacion:respaldo_fuentes_revisar', args=[registro.sesion_contable_id, registro.pk])
         + '?' + parametros
     )
+
+
+def query_paginacion(request, **cambios):
+    query = request.GET.copy()
+    for clave, valor in cambios.items():
+        if valor in (None, ''):
+            query.pop(clave, None)
+        else:
+            query[clave] = str(valor)
+    query.pop('page', None)
+    return query.urlencode()
 
 
 FILTROS_ECONOMIA = {

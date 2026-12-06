@@ -109,4 +109,8 @@ Pruebas focales: `liquidacion.tests_circuito_consolidado`, `liquidacion.tests_re
 
 Última validación de ficha de respaldo: 80 pruebas Django de circuito/respaldo y 3 de interfaz. Son comprobaciones locales; no sustituyen la prueba del usuario en Heroku ni certifican PostgreSQL/concurrencia.
 
+Última validación de coherencia visual: 83 pruebas Django de circuito/respaldo, 3 de interfaz y revisión visual sintética en escritorio/móvil. Se unificaron encabezados, navegación, contadores, filtros, botones y paginación; Respaldos incorporó búsqueda por paciente/DNI/profesional/práctica y filtro por profesional.
+
+Incidente Heroku `VariableDoesNotExist` al abrir la ficha con una URL antigua que sólo conservaba `?page=1`: corregido recuperando la consolidación vigente antes de construir el formulario y redirigiendo con mensaje si no existe ninguna fuente válida. Los enlaces nuevos incluyen explícitamente consolidación y lotes efectivos.
+
 Al terminar cada intervención, actualizar esta guía y el documento funcional con qué quedó implementado, qué sigue pendiente, pruebas ejecutadas, commit/push y despliegue realmente realizado. No guardar pacientes, documentos personales ni secretos en documentación o pruebas.

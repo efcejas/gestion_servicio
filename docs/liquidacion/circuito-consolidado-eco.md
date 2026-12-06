@@ -75,6 +75,18 @@ Si no hay candidatos o evidencia suficiente, el caso permanece pendiente. La res
 
 Validación local: 80 pruebas Django de circuito/respaldo y 3 pruebas de interfaz.
 
+### Coherencia visual del circuito (2026-12-06)
+
+Las tres etapas comparten encabezado, navegación activa, tarjetas de contadores, controles de filtro, botones primarios/secundarios y paginación:
+
+- Respaldos busca por paciente, DNI, profesional o práctica y filtra por estado, confirmación y profesional.
+- Horario e importes conserva los mismos criterios visuales y mantiene búsqueda/profesional en paginación y enlaces.
+- Los contadores explican qué representa cada etapa y usan la misma jerarquía tipográfica, bordes y espaciado.
+- La paginación conserva filtros y muestra Anterior/Siguiente de forma consistente, incluso sin páginas disponibles.
+- En móvil, navegación, filtros y acciones se apilan sin desbordamiento horizontal.
+
+Validación local posterior: 83 pruebas Django de circuito/respaldo, 3 pruebas de interfaz y revisión visual aislada en escritorio/móvil.
+
 ### Revisión por profesional
 
 Horario e importes incorpora selector por profesional, combinable con estado y búsqueda. Su resumen cuenta todos los registros ECO del profesional en la sesión, no sólo la página o resultados de búsqueda. «Revisión ECO completa» sólo aparece cuando todos tienen revisión económica vigente; no equivale a sesión cerrada, autorización de envío o pago. El filtro se mantiene al confirmar propuestas, paginar y regresar de los detalles. Las demás modalidades y controles de cierre mantienen su circuito.

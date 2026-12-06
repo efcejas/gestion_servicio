@@ -96,6 +96,7 @@ def economia_circuito(request, pk):
         total_actual = total_propuesto = Decimal('0')
     from .services_cierre import construir_checklist_cierre_sesion
     checklist = construir_checklist_cierre_sesion(sesion, user=request.user) if etapa == 'cierre' else None
+    from .presentacion_circuito import query_paginacion
     return render(request, 'liquidacion/circuito_consolidado.html', {
         'sesion': sesion, 'seleccion_circuito': seleccion, 'produccion_validada': seleccion.produccion,
         'circuito': contexto, 'error': error, 'pagina': pagina, 'firmas': firmas,
@@ -105,4 +106,5 @@ def economia_circuito(request, pk):
         'total_actual': total_actual, 'total_propuesto': total_propuesto,
         'puede_confirmar': (request.user.is_superuser or request.user.rol == 'jefe_servicio')
             and sesion.estado in {'ABIERTA', 'REVISION'},
+        'filtros_paginacion': query_paginacion(request),
     })

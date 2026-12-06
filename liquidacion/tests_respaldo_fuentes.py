@@ -490,6 +490,46 @@ class RespaldoFuentesTest(FuentesSinteticasMixin, TestCase):
         self.assertContains(ficha, f'#registro-{registro.pk}')
         self.assertContains(ficha, 'Volver a Respaldos conservando el filtro')
 
+    def test_filtros_respaldo_buscan_paciente_dni_practica_y_profesional(self):
+        incluido = self.registro(documento='12345678')
+        otro = get_user_model().objects.create_user(
+            username='medico_respaldo_otro',
+            first_name='Maria',
+            last_name='Sosa',
+            rol='medico_residente',
+            perfil_completo=True,
+        )
+        excluido = self.registro(medico=otro, documento='87654321')
+        self.netterm(documento='87654321')
+
+        por_dni = self.respaldo(q='12345678')
+        self.assertEqual([item['registro'].pk for item in por_dni['resultados']], [incluido.pk])
+        por_practica = self.respaldo(q='completa abdomen')
+        self.assertCountEqual(
+            [item['registro'].pk for item in por_practica['resultados']],
+            [incluido.pk, excluido.pk],
+        )
+        por_profesional = self.respaldo(profesional=otro.pk)
+        self.assertEqual([item['registro'].pk for item in por_profesional['resultados']], [excluido.pk])
+
+    def test_paginacion_respaldo_conserva_busqueda_y_profesional(self):
+        self.registro()
+        self.netterm()
+        self.client.force_login(self.usuario)
+        respuesta = self.client.get(
+            reverse('liquidacion:respaldo_fuentes_preview', kwargs={'pk': self.sesion.pk}),
+            {
+                **self.parametros_preview(),
+                'profesional': self.medico.pk,
+                'q': 'sintetico',
+                'confirmacion': 'todas',
+            },
+        )
+        self.assertContains(respuesta, 'name="profesional"')
+        self.assertContains(respuesta, 'name="q"')
+        self.assertContains(respuesta, 'Paciente, DNI o práctica')
+        self.assertContains(respuesta, 'Puente Carlos')
+
     def test_ficha_muestra_candidato_incompatible_sin_escribir_datos(self):
         registro = self.registro()
         origen = self.netterm(codigo='999', practica='ESTUDIO DISTINTO')

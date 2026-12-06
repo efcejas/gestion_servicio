@@ -180,6 +180,31 @@ class CircuitoConsolidadoTest(FuentesSinteticasMixin, TestCase):
         self.assertEqual(pagina.context['produccion_validada'].pk, self.produccion.pk)
         self.assertContains(pagina, '2 · Horario e importes')
 
+    def test_ficha_respaldo_recupera_consolidacion_vigente_desde_enlace_minimo(self):
+        registros = self.preparar(confirmar_respaldo=False)
+        self.client.force_login(self.usuario)
+        respaldo = self.client.get(
+            reverse('liquidacion:respaldo_fuentes_preview', args=[self.sesion.pk]),
+            {'confirmacion': 'pendientes'},
+        )
+        ficha_url = respaldo.context['pagina'][0]['revision_respaldo_url']
+        self.assertIn('produccion_validada=', ficha_url)
+
+        respuesta = self.client.get(
+            reverse(
+                'liquidacion:respaldo_fuentes_revisar',
+                kwargs={
+                    'pk': self.sesion.pk,
+                    'registro_pk': registros[0].pk,
+                },
+            ),
+            {'page': '1'},
+        )
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertContains(respuesta, 'Diagnóstico de respaldo')
+        self.assertContains(respuesta, 'Revisar caso #')
+
     def test_pantalla_economica_y_post_del_lote(self):
         self.preparar()
         self.client.force_login(self.usuario)

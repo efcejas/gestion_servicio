@@ -1,0 +1,7 @@
+<nav aria-label="Paginación del circuito" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+    <p class="text-sm font-medium text-slate-600">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }} · {{ pagina.paginator.count }} resultado{{ pagina.paginator.count|pluralize }}</p>
+    <div class="flex items-center gap-2">
+        {% if pagina.has_previous %}<a rel="prev" class="inline-flex min-h-10 items-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50" href="?{% if filtros_paginacion %}{{ filtros_paginacion }}&{% endif %}page={{ pagina.previous_page_number }}">← Anterior</a>{% else %}<span aria-disabled="true" class="inline-flex min-h-10 items-center rounded-lg border border-slate-200 px-3 text-sm text-slate-400">← Anterior</span>{% endif %}
+        {% if pagina.has_next %}<a rel="next" class="inline-flex min-h-10 items-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50" href="?{% if filtros_paginacion %}{{ filtros_paginacion }}&{% endif %}page={{ pagina.next_page_number }}">Siguiente →</a>{% else %}<span aria-disabled="true" class="inline-flex min-h-10 items-center rounded-lg border border-slate-200 px-3 text-sm text-slate-400">Siguiente →</span>{% endif %}
+    </div>
+</nav>
