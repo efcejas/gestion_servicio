@@ -1987,6 +1987,9 @@ class RespaldoFuentesPreviewView(LoginRequiredMixin, UserPassesTestMixin, Templa
         filtros.pop('page', None)
         filtros['confirmacion'] = self.request.GET.get('confirmacion', 'pendientes')
         context.update(sesion=sesion, form=form, preview=preview, pagina=pagina,
+                       puede_confirmar_autoria_eges=(self.request.user.is_active
+                           and (self.request.user.is_superuser or self.request.user.rol == 'jefe_servicio')
+                           and sesion.estado in {'ABIERTA', 'REVISION'}),
                        confirmacion=self.request.GET.get('confirmacion', 'pendientes'),
                        filtros_query=filtros.urlencode(), estado_respaldo=self.request.GET.get('estado_respaldo', ''),
                        lotes_eges_seleccionados=lotes_eges_seleccionados,
@@ -2041,6 +2044,8 @@ class ValidarRespaldoFuentesView(LoginRequiredMixin, UserPassesTestMixin, View):
                 firma_esperada=request.POST.get('firma_validacion'),
                 usuario=request.user,
                 produccion_validada_id=request.POST.get('produccion_validada_id') or None,
+                motivo_autoria=(request.POST.get('motivo_autoria', '')
+                    if request.POST.get('accion') == 'confirmar_autoria_eges' else None),
             )
         except ValidationError as error:
             messages.error(request, error.messages[0])

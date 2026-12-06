@@ -2,6 +2,7 @@
 from collections import Counter, defaultdict
 from calendar import monthrange
 from datetime import date
+from decimal import Decimal, InvalidOperation
 import hashlib
 import json
 
@@ -16,7 +17,7 @@ from eges_import.services_conciliacion import (
 from eges_import.services_produccion import realizada_eges, realizada_netterm
 from eges_import.services_validacion_produccion import leer_produccion_validada
 from .services_eges import _tokens_nombre_medico
-from .models import RegistroEstudio, ValidacionRespaldoFuenteRegistro
+from .models import RegistroEstudio, SesionContable, ValidacionRespaldoFuenteRegistro
 
 
 MAX_REGISTROS_RESPALDO = 10000
@@ -87,6 +88,14 @@ def _medico_coincide(medico, nombres):
     return len(esperado) >= 2 and all((medico.last_name, medico.first_name)) and any(
         esperado.issubset(_tokens_nombre_medico(nombre)) for nombre in nombres
     )
+
+
+def _cantidad_positiva(valor):
+    try:
+        cantidad = Decimal(str(valor))
+        return cantidad.is_finite() and cantidad > 0
+    except (InvalidOperation, TypeError, ValueError):
+        return False
 
 
 def _snapshot_linea_respaldo(
@@ -281,6 +290,7 @@ def construir_preview_respaldo_fuentes(
                         preferidos = complemento
             estado, fuente, motivos, evidencia = 'SIN_RESPALDO', None, [], []
             reafirmado = False
+            puede_confirmar_autoria_eges = False
             if preferidos:
                 estado = 'REVISAR'
                 if len(preferidos) != 1:
@@ -310,6 +320,8 @@ def construir_preview_respaldo_fuentes(
                             if any(not _medico_coincide(registro.medico, f['nombres']) for f in complementos):
                                 estado, fuente, reafirmado = 'REVISAR', None, False
                                 motivos.append('Netterm difiere en informante; revisá la autoría antes de confirmar el respaldo.')
+                                puede_confirmar_autoria_eges = (relacion.estudio.tipo in {'ECO', 'DOP', 'ECOCAR'}
+                                    and len(complementos) == 1 and _cantidad_positiva(fila.get('cantidad')))
             else:
                 motivos.append('Sin correspondencia inequívoca por DNI, fecha y código o nombre equivalente.')
             # La firma incluye también la autoría observada. Una consolidación
@@ -325,6 +337,7 @@ def construir_preview_respaldo_fuentes(
                 'cantidad_declarada': relacion.cantidad, 'estado': estado, 'fuente': fuente,
                 'reafirmado_netterm': reafirmado, 'motivos': motivos, 'evidencia': evidencia,
                 'autoria_fuentes': autoria_fuentes,
+                'puede_confirmar_autoria_eges': puede_confirmar_autoria_eges,
                 'cantidad_economica_validada': False, 'horario_economico_validado': False,
             })
             firma_validacion, snapshot_validacion = _snapshot_linea_respaldo(
@@ -349,9 +362,26 @@ def construir_preview_respaldo_fuentes(
         for validacion in validaciones:
             linea = lineas_por_clave.get((validacion.linea_estudio_id, validacion.firma_snapshot))
             if linea:
+                resolucion = validacion.snapshot_json.get('resolucion_autoria', {})
+                if resolucion and not linea['puede_confirmar_autoria_eges']:
+                    continue
                 linea['validacion_persistida'] = validacion
+                if (linea['puede_confirmar_autoria_eges']
+                        and resolucion.get('tipo') == 'EGES_VERIFICADO_DISCREPANCIA_NETTERM'
+                        and resolucion.get('motivo')):
+                    # La firma sigue siendo la de la evidencia original en
+                    # conflicto. Nunca se reescribe el informante de la fuente.
+                    linea.update(estado='OK_EGES', fuente='EGES', reafirmado_netterm=False,
+                                 resolucion_autoria=resolucion,
+                                 evidencia=validacion.evidencia_json,
+                                 motivos=['La diferencia de informante en Netterm fue revisada; se conserva en el historial.'])
     for linea in lineas_por_clave.values():
         linea.setdefault('validacion_persistida', None)
+    for resultado in resultados:
+        lineas = resultado['lineas']
+        ok = sum(linea['estado'].startswith('OK_') for linea in lineas)
+        resultado['estado_respaldo'] = ('OK_RESPALDO' if lineas and ok == len(lineas) else 'PARCIAL' if ok
+            else 'REVISAR' if any(linea['estado'] == 'REVISAR' for linea in lineas) else 'SIN_RESPALDO')
     filtros = filtros or {}
     # Estos filtros afectan solo la presentacion, nunca la unicidad de la evidencia.
     if filtros.get('profesional'):
@@ -380,8 +410,14 @@ def construir_preview_respaldo_fuentes(
 
 def registrar_validacion_respaldo_fuente(
     *, sesion, linea_id, batch_eges_ids, lote_netterm_ids, firma_esperada, usuario,
-    produccion_validada_id=None,
+    produccion_validada_id=None, motivo_autoria=None,
 ):
+    if motivo_autoria is not None:
+        if not usuario.is_active or not (usuario.is_superuser or usuario.rol == 'jefe_servicio'):
+            raise ValidationError('La confirmación de autoría requiere jefatura o superusuario.')
+        motivo_autoria = str(motivo_autoria).strip()
+        if not motivo_autoria or len(motivo_autoria) > 2000:
+            raise ValidationError('Indicá cómo verificaste el informe y la autoría, hasta 2000 caracteres.')
     try:
         linea_id = int(linea_id)
     except (TypeError, ValueError):
@@ -391,6 +427,10 @@ def registrar_validacion_respaldo_fuente(
 
     try:
         with transaction.atomic():
+            if motivo_autoria is not None:
+                sesion_actual = SesionContable.objects.select_for_update().get(pk=sesion.pk)
+                if sesion_actual.estado not in {'ABIERTA', 'REVISION'}:
+                    raise ValidationError('La sesión debe estar abierta o en revisión para confirmar esta autoría.')
             relacion = RegistroEstudio.objects.select_for_update().filter(
                 pk=linea_id,
                 registro__sesion_contable=sesion,
@@ -410,10 +450,21 @@ def registrar_validacion_respaldo_fuente(
                 for linea in resultado['lineas']
                 if linea['relacion_id'] == relacion.pk
             ), None)
-            if linea is None or linea['estado'] not in {'OK_EGES', 'OK_NETTERM'}:
+            if linea is None:
                 raise ValidationError('La línea ya no tiene respaldo inequívoco para validar.')
             if linea['firma_validacion'] != firma_esperada:
                 raise ValidationError('Las fuentes o el registro cambiaron; vuelve a cargar el preview.')
+            if motivo_autoria is not None:
+                if not linea['puede_confirmar_autoria_eges']:
+                    raise ValidationError('Este caso no permite confirmar autoría con EGES; revisá las otras discrepancias.')
+                linea = {**linea, 'evidencia': [item for item in linea['evidencia'] if item['origen'] == 'EGES'],
+                         'snapshot_validacion': {**linea['snapshot_validacion'], 'resolucion_autoria': {
+                             'tipo': 'EGES_VERIFICADO_DISCREPANCIA_NETTERM', 'motivo': motivo_autoria,
+                             'estado_original': 'REVISAR',
+                             'motivos_originales': linea['motivos'],
+                         }}}
+            elif linea['estado'] not in {'OK_EGES', 'OK_NETTERM'}:
+                raise ValidationError('La línea ya no tiene respaldo inequívoco para validar.')
             validacion, creada = _persistir_validacion_respaldo(relacion, linea, preview, usuario)
             return validacion, creada
     except IntegrityError:

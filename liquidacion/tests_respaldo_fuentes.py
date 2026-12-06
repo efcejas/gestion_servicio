@@ -706,3 +706,139 @@ class RespaldoFuentesTest(FuentesSinteticasMixin, TestCase):
         historial = self.client.get(url, {**self.parametros_preview(), 'confirmacion': 'confirmadas'})
         self.assertContains(historial, 'OK definitivo de respaldo')
         self.assertEqual(ValidacionRespaldoFuenteRegistro.objects.count(), 1)
+
+    def caso_autoria_manual(self):
+        registro = self.registro()
+        eges = self.eges(cantidad=1)
+        netterm = self.netterm(informante='OTRO PROFESIONAL')
+        linea = self.respaldo()['resultados'][0]['lineas'][0]
+        self.assertEqual(linea['estado'], 'REVISAR')
+        self.assertTrue(linea['puede_confirmar_autoria_eges'])
+        return registro, eges, netterm, linea
+
+    def confirmar_autoria_manual(self, linea, **cambios):
+        from .services_respaldo_fuentes import registrar_validacion_respaldo_fuente
+        datos = dict(sesion=self.sesion, linea_id=linea['relacion_id'],
+            batch_eges_ids=[self.batch.pk], lote_netterm_ids=[self.lote.pk],
+            firma_esperada=linea['firma_validacion'], usuario=self.usuario,
+            motivo_autoria='Informe verificado: EGES acredita al profesional; informante Netterm incorrecto.')
+        return registrar_validacion_respaldo_fuente(**{**datos, **cambios})
+
+    def test_autoria_manual_conserva_fuentes_montos_y_firma_original_y_libera_respaldo(self):
+        from .services_respaldo_fuentes import registros_con_respaldo_vigente
+        registro, eges, netterm, linea = self.caso_autoria_manual()
+        registro.refresh_from_db()
+        antes = (registro.monto_calculado, registro.horario)
+        originales = (dict(netterm.normalizados_json), eges.medico_informante)
+        validacion, creada = self.confirmar_autoria_manual(linea)
+        self.assertTrue(creada)
+        self.assertEqual(validacion.firma_snapshot, linea['firma_validacion'])
+        self.assertEqual(validacion.snapshot_json['estado_respaldo'], 'REVISAR')
+        self.assertEqual(validacion.snapshot_json['autoria_fuentes'], linea['autoria_fuentes'])
+        self.assertTrue(validacion.snapshot_json['resolucion_autoria']['motivo'])
+        self.assertEqual([e['origen'] for e in validacion.evidencia_json], ['EGES'])
+        actual = self.respaldo()['resultados'][0]
+        self.assertEqual(actual['estado_respaldo'], 'OK_RESPALDO')
+        self.assertEqual(actual['lineas'][0]['estado'], 'OK_EGES')
+        self.assertEqual(actual['lineas'][0]['validacion_persistida'].pk, validacion.pk)
+        self.assertFalse(actual['lineas'][0]['reafirmado_netterm'])
+        self.assertEqual(self.respaldo(confirmacion='pendientes')['total'], 0)
+        self.assertEqual(self.respaldo(confirmacion='confirmadas')['total'], 1)
+        self.assertIn(registro.pk, registros_con_respaldo_vigente(self.sesion))
+        self.assertFalse(self.confirmar_autoria_manual(linea)[1])
+        registro.refresh_from_db(); eges.refresh_from_db(); netterm.refresh_from_db()
+        self.assertEqual((registro.monto_calculado, registro.horario), antes)
+        self.assertEqual((netterm.normalizados_json, eges.medico_informante), originales)
+
+    def test_autoria_manual_exige_motivo_permiso_y_sesion_abierta(self):
+        registro, eges, netterm, linea = self.caso_autoria_manual()
+        administrativo = get_user_model().objects.create_user(username='admin_sintetico', rol='administrativo')
+        for datos in ({'motivo_autoria': ''}, {'motivo_autoria': ' '}, {'motivo_autoria': 'x' * 2001},
+                      {'usuario': self.medico}, {'usuario': administrativo}):
+            with self.subTest(datos=datos), self.assertRaises(ValidationError):
+                self.confirmar_autoria_manual(linea, **datos)
+        for estado in ['CERRADA', 'FACTURADA', 'PAGADA']:
+            SesionContable.objects.filter(pk=self.sesion.pk).update(estado=estado)
+            with self.subTest(estado=estado), self.assertRaises(ValidationError):
+                self.confirmar_autoria_manual(linea)
+        self.assertFalse(ValidacionRespaldoFuenteRegistro.objects.exists())
+
+    def test_autoria_manual_no_desbloquea_evidencia_compartida_o_eges_no_confiable(self):
+        registro, eges, netterm, linea = self.caso_autoria_manual()
+        duplicado = self.registro()
+        with self.assertRaises(ValidationError):
+            self.confirmar_autoria_manual(linea)
+        RegistroEstudiosPorMedico.objects.filter(pk=duplicado.pk).update(anulado=True)
+        for cambios in [{'cantidad': 0}, {'estado_turno': 'Cancelado'}, {'medico_informante': 'OTRO PROFESIONAL'}]:
+            eges.cantidad, eges.estado_turno, eges.medico_informante = 1, 'Informado', 'PUENTE CARLOS'
+            for campo, valor in cambios.items():
+                setattr(eges, campo, valor)
+            eges.save()
+            actual = self.respaldo()['resultados'][0]['lineas'][0]
+            with self.subTest(cambios=cambios), self.assertRaises(ValidationError):
+                self.confirmar_autoria_manual(actual)
+        self.assertFalse(ValidacionRespaldoFuenteRegistro.objects.exists())
+
+    def test_autoria_manual_no_se_reutiliza_si_cambia_el_informante_o_el_registro(self):
+        registro, eges, netterm, linea = self.caso_autoria_manual()
+        self.confirmar_autoria_manual(linea)
+        netterm.normalizados_json = {**netterm.normalizados_json, 'informante': 'TERCER PROFESIONAL'}
+        # Simula una alteracion externa del origen, fuera de las rutas de escritura de la app.
+        type(netterm).objects.filter(pk=netterm.pk).update(normalizados_json=netterm.normalizados_json)
+        nueva = self.respaldo()['resultados'][0]['lineas'][0]
+        self.assertEqual(nueva['estado'], 'REVISAR')
+        self.assertFalse(nueva['validacion_persistida'])
+        self.assertNotEqual(nueva['firma_validacion'], linea['firma_validacion'])
+        with self.assertRaises(ValidationError):
+            self.confirmar_autoria_manual(linea)
+        self.assertEqual(ValidacionRespaldoFuenteRegistro.objects.count(), 1)
+
+    @override_settings(SECURE_SSL_REDIRECT=False, SESSION_ENGINE='django.contrib.sessions.backends.signed_cookies')
+    def test_pantalla_confirma_autoria_con_motivo_y_recupera_historial(self):
+        registro, eges, netterm, linea = self.caso_autoria_manual()
+        self.client.force_login(self.usuario)
+        url = reverse('liquidacion:respaldo_fuentes_preview', kwargs={'pk': self.sesion.pk})
+        pagina = self.client.get(url, self.parametros_preview())
+        self.assertContains(pagina, 'Confirmar autoría con EGES')
+        self.assertContains(pagina, 'OTRO PROFESIONAL')
+        datos = {**self.parametros_preview(), 'relacion_id': linea['relacion_id'],
+            'firma_validacion': linea['firma_validacion'], 'accion': 'confirmar_autoria_eges',
+            'motivo_autoria': 'Verificado en el informe original.', 'confirmacion': 'pendientes'}
+        respuesta = self.client.post(reverse('liquidacion:respaldo_fuentes_validar', kwargs={'pk': self.sesion.pk}), datos)
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertEqual(ValidacionRespaldoFuenteRegistro.objects.count(), 1)
+        historial = self.client.get(url, {**self.parametros_preview(), 'confirmacion': 'confirmadas'})
+        self.assertContains(historial, 'Autoría confirmada con EGES.')
+        self.assertContains(historial, 'Verificado en el informe original.')
+        self.assertNotContains(historial, 'name="motivo_autoria"')
+        self.assertEqual(self.client.get(url, self.parametros_preview()).context['preview']['total'], 0)
+
+    def test_autoria_manual_funciona_con_produccion_consolidada_y_conserva_su_firma(self):
+        from eges_import.services_validacion_produccion import preparar_validacion_produccion, confirmar_produccion
+        from .services_respaldo_fuentes import registros_con_respaldo_vigente
+        registro = self.registro()
+        eges = self.eges(cantidad=1)
+        netterm = self.netterm()
+        seleccion = dict(batch_eges_ids=[self.batch.pk], lote_netterm_ids=[self.lote.pk],
+            fecha_desde=date(2026, 10, 1), fecha_hasta=date(2026, 10, 31))
+        preparacion = preparar_validacion_produccion(**seleccion)
+        decisiones = {item['id']: {'accion': f'VINCULAR:{eges.pk}', 'modalidad': 'ECO'}
+                      for item in preparacion['excepciones']}
+        consolidacion = confirmar_produccion(usuario=self.usuario, firma_esperada=preparacion['firma'],
+            decisiones=decisiones, **seleccion)
+        firma_original = consolidacion.firma
+        netterm.normalizados_json = {**netterm.normalizados_json,
+            'informante': 'OTRO PROFESIONAL', 'tecnico': 'PUENTE CARLOS'}
+        # Simula una alteracion externa del origen, fuera de las rutas de escritura de la app.
+        type(netterm).objects.filter(pk=netterm.pk).update(normalizados_json=netterm.normalizados_json)
+        preview = construir_preview_respaldo_fuentes(sesion=self.sesion, produccion_validada_id=consolidacion.pk)
+        linea = preview['resultados'][0]['lineas'][0]
+        self.assertTrue(linea['puede_confirmar_autoria_eges'])
+        validacion, creada = self.confirmar_autoria_manual(linea, produccion_validada_id=consolidacion.pk)
+        self.assertTrue(creada)
+        self.assertEqual(validacion.snapshot_json['produccion_validada_id'], consolidacion.pk)
+        actual = construir_preview_respaldo_fuentes(sesion=self.sesion, produccion_validada_id=consolidacion.pk)
+        self.assertEqual(actual['resultados'][0]['lineas'][0]['estado'], 'OK_EGES')
+        self.assertIn(registro.pk, registros_con_respaldo_vigente(self.sesion))
+        consolidacion.refresh_from_db()
+        self.assertEqual(consolidacion.firma, firma_original)
