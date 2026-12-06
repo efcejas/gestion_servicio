@@ -59,3 +59,7 @@ La resolución totalmente centralizada sigue pendiente: las diferencias de evide
 ### Revisión por profesional
 
 Horario e importes incorpora selector por profesional, combinable con estado y búsqueda. Su resumen cuenta todos los registros ECO del profesional en la sesión, no sólo la página o resultados de búsqueda. «Revisión ECO completa» sólo aparece cuando todos tienen revisión económica vigente; no equivale a sesión cerrada, autorización de envío o pago. El filtro se mantiene al confirmar propuestas, paginar y regresar de los detalles. Las demás modalidades y controles de cierre mantienen su circuito.
+
+### Señal visual de propuestas listas
+
+Las tarjetas con propuesta económica disponible aparecen con fondo y borde verdes y la etiqueta «Lista para confirmar · falta tu OK». Incluyen instrucciones para comparar importes, seleccionar y confirmar; si cambia el horario/importe se advierte expresamente. Las revisiones ya confirmadas conservan tarjeta neutra, etiqueta de confirmación e indicación de que no necesitan seleccionarse otra vez. El verde no confirma nada automáticamente ni reemplaza la revisión del importe propuesto.
