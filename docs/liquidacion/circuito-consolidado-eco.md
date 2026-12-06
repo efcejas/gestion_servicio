@@ -46,11 +46,15 @@ Implementado y publicado en `feature/liquidacion-copilot-specialization`, commit
 
 Validación: 73 pruebas Django de circuito/respaldo y 3 pruebas de interfaz; fuentes sintéticas en base temporal.
 
-## Trabajo siguiente: recarga incremental
+## Continuidad y prioridades
+
+Antes de retomar, leer [Continuidad para Copilot: cerrar primero el circuito ECO](continuidad-copilot-eco.md). La prioridad actual es probar un profesional de punta a punta y resolver el cierre/exportación; después, centralizar alertas y abordar la recarga incremental.
+
+## Recarga incremental pendiente
 
 Ver [Recarga incremental de fuentes EGES y Netterm](recarga-incremental-fuentes.md). Es una propuesta pendiente de implementación; no atribuir al importador actual las garantías allí previstas.
 
-## Filtros y alertas de Horario e importes (trabajo local posterior a 398ba97a)
+## Filtros y alertas de Horario e importes (publicado en 9e2c76dc)
 
 Un OK de respaldo no confirma el importe. El registro continúa en pendientes económicas hasta su confirmación económica. El filtro «Con respaldo confirmado» permite verlo también si ya se confirmó económicamente. Se agregaron filtros por etapa (respaldo con diferencias, respaldo encontrado sin confirmar, revisión económica e individual), búsqueda por paciente/DNI/profesional/práctica y estado de respaldo por línea en la tarjeta económica. La búsqueda se conserva en paginación y al volver del detalle.
 
@@ -60,6 +64,6 @@ La resolución totalmente centralizada sigue pendiente: las diferencias de evide
 
 Horario e importes incorpora selector por profesional, combinable con estado y búsqueda. Su resumen cuenta todos los registros ECO del profesional en la sesión, no sólo la página o resultados de búsqueda. «Revisión ECO completa» sólo aparece cuando todos tienen revisión económica vigente; no equivale a sesión cerrada, autorización de envío o pago. El filtro se mantiene al confirmar propuestas, paginar y regresar de los detalles. Las demás modalidades y controles de cierre mantienen su circuito.
 
-### Señal visual de propuestas listas
+### Señal visual de propuestas listas (publicado en ed7ff000)
 
 Las tarjetas con propuesta económica disponible aparecen con fondo y borde verdes y la etiqueta «Lista para confirmar · falta tu OK». Incluyen instrucciones para comparar importes, seleccionar y confirmar; si cambia el horario/importe se advierte expresamente. Las revisiones ya confirmadas conservan tarjeta neutra, etiqueta de confirmación e indicación de que no necesitan seleccionarse otra vez. El verde no confirma nada automáticamente ni reemplaza la revisión del importe propuesto.

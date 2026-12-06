@@ -218,4 +218,6 @@ applyTo: "liquidacion/**/*.py"
 
 ## Contexto compartido del circuito consolidado
 
+Para retomar el trabajo actual y conservar prioridades/estilos, leer primero `docs/liquidacion/continuidad-copilot-eco.md`. Priorizar completar un profesional del circuito ECO antes de recargas de Excel o TC. Actualizar esa guía al terminar cada intervención.
+
 Antes de modificar Respaldos, Horario e importes o Resumen y cierre, consultar `docs/liquidacion/circuito-consolidado-eco.md` (implementación vigente). Para recargas de Excel, consultar `docs/liquidacion/recarga-incremental-fuentes.md`: es una propuesta pendiente, no una funcionalidad ya implementada. Registrar allí los avances y mantener explícita la distinción entre comportamiento actual y planificado.

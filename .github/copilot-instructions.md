@@ -52,6 +52,8 @@ python manage.py test dictado_informes.tests.test_utils
 
 ## Modulos criticos y fuentes
 
+Continuidad vigente de Liquidación ECO (estado, prioridades, estilos y pendientes): `docs/liquidacion/continuidad-copilot-eco.md`. Consultarla al retomar ese circuito; distinguir funcionalidades implementadas de propuestas.
+
 Leer la fuente especifica antes de tocar cada modulo:
 
 - `liquidacion/`: `.github/instructions/liquidacion.instructions.md` y `.github/skills/liquidacion-operativo/SKILL.md`.

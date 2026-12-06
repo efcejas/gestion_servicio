@@ -1,0 +1,111 @@
+# Continuidad para Copilot: cerrar primero el circuito ECO
+
+Actualizado: 2026-12-06. Esta guía separa lo implementado de lo pendiente. Verificar el repositorio antes de actuar: no asumir que un commit publicado ya está desplegado en Heroku.
+
+## Objetivo inmediato acordado
+
+Completar y probar un circuito real de ecografía por profesional: producción consolidada → respaldo de lo declarado → revisión económica → resumen y acciones de cierre. El usuario está probando los filtros y las tarjetas en Heroku. Evitar abrir más frentes antes de comprobar este recorrido completo. TC y recarga incremental quedan después.
+
+## Dónde retomar
+
+- Rama operativa: `feature/liquidacion-copilot-specialization` (el usuario la usa para desplegar en Heroku como principal). No sustituirla por `main` ni trabajar automáticamente en `feature/eges-netterm`.
+- Checkout usado en esta sesión: `C:/Dev/GitHub/gestion_servicio/tmp/reversion-evaluaciones`. Confirmar ubicación y rama con Git; el checkout raíz puede tener otra rama.
+- Antes de editar: revisar estado, diferencias, commits y destino remoto. Preservar trabajo de Copilot/usuario. No incorporar archivos ajenos con `git add .`.
+- No borrar bases, lotes o revisiones para reiniciar una prueba. No ejecutar acciones reales sobre pacientes/importes para validar código.
+- Publicar en GitHub y desplegar en Heroku son operaciones distintas. Informar por separado commit, push, migraciones necesarias y despliegue realmente observado.
+
+## Cambios publicados
+
+| Commit | Resultado |
+| --- | --- |
+| `1210f10d` | Circuito ECO en tres etapas, consolidación elegida por sesión, revisión económica en lote y controles de cierre. |
+| `398ba97a` | Tarjetas y navegación unificadas; contexto de paciente/fuentes; actual vs propuesto; retorno desde detalles. |
+| `9e2c76dc` | Filtros por etapa y profesional, búsqueda, avance ECO por profesional y documentación de recarga pendiente. |
+| `ed7ff000` | Tarjeta verde para propuesta lista, instrucciones de confirmación y distinción respecto de una revisión ya confirmada. |
+
+Estos commits se subieron a `origin/feature/liquidacion-copilot-specialization`. El último push verificado es `ed7ff000`. Consultar Git si hubo cambios posteriores.
+
+## Funcionamiento actual que hay que conservar
+
+1. Se selecciona una producción confirmada que cubra el mes y se pulsa explícitamente «Usar esta consolidación para la sesión».
+2. **Respaldos** compara las prácticas declaradas por el profesional con esa fuente. Confirmar respaldo acredita evidencia/autoría; no confirma importes ni horarios.
+3. **Horario e importes** muestra también los registros con respaldo confirmado cuyo importe sigue pendiente. Se pueden filtrar por profesional y estado y buscar por paciente, DNI o práctica.
+4. «Respaldo confirmado · por revisar importe» separa los candidatos económicos. «Con respaldo confirmado» incluye también revisiones económicas ya confirmadas. «Pendientes» incluye diferencias y otras tareas aún abiertas.
+5. Las propuestas seleccionables se confirman con motivo obligatorio. El total seleccionado se calcula sólo sobre la selección visible. Hay hasta 20 registros por página: seleccionar visibles no selecciona todas las páginas.
+6. Confirmar retiene profesional, búsqueda y filtro, y vuelve al inicio de la lista filtrada. Los detalles permiten regresar conservando la página.
+7. El avance del profesional cuenta todos sus registros ECO de la sesión, independientemente de búsqueda, página o estado mostrado. No confundir «0 resultados» con «revisión completa».
+8. **Resumen y cierre** reúne controles y orienta al siguiente paso. Cerrar, preparar RRHH, facturar y pagar se hace desde las acciones de la sesión según permisos y requisitos existentes.
+9. «Revisión ECO completa» NO acredita por sí sola cierre, habilitación de descarga/envío del Excel ni pago. La disponibilidad real de exportación debe comprobarse en su vista y permisos.
+
+Se aplica a ECO/DOP/ECOCAR; registros mixtos y otras modalidades requieren su revisión específica. No extender automáticamente el conteo por filas a TC.
+
+## Lenguaje visual y navegación acordados
+
+Usar como referencia `templates/liquidacion/respaldo_fuentes_preview.html` y `templates/liquidacion/circuito_consolidado.html`. No rehacer la estética ni crear un circuito alternativo.
+
+- Encabezado oscuro con degradado slate/indigo, bordes redondeados, período y estado de sesión; enlace claro para volver.
+- Tres pasos siempre reconocibles: Respaldos → Horario e importes → Resumen y cierre, con etapa activa y descripción breve.
+- Filtros en una tarjeta compacta: profesional, estado, búsqueda, aplicar y limpiar. Conservar contexto al navegar; evitar enlaces con destinos genéricos o ambiguos.
+- Tarjetas de registros con paciente, DNI, profesional, tipo de cobertura y fecha declarada. Tipo de cobertura no equivale al nombre de la obra social; el nombre disponible se muestra desde EGES.
+- Tres paneles internos: prácticas/respaldo, importe actual guardado y propuesta. Mostrar diferencias y advertir cuando se aplicarán cambios.
+- **Verde claro + «Lista para confirmar · falta tu OK»** sólo si existe propuesta disponible. No aplicar el verde por tener un respaldo parcial o sólo encontrado.
+- **Confirmado:** tarjeta neutra, etiqueta «Importe confirmado» y texto que indica que no necesita seleccionarse otra vez. El color no sustituye la etiqueta.
+- Pendientes con texto concreto y evidencia por práctica. No mostrar sólo «Revisar» sin explicar el motivo.
+- Contexto de fuentes en un desplegable: fecha/hora de turno EGES; pedido, realización e informe Netterm por separado; profesional, sector y estado. Datos faltantes explícitos; no inventarlos.
+- Enlaces con verbo/destino («Abrir detalle del registro / anular», «Abrir historial del ajuste / revertir») y regreso al mismo circuito.
+- Mantener accesibilidad, etiquetas, selección por teclado, lectura móvil y botones de confirmación separados de navegación.
+- Mantener IDs y atributos del controlador de selección económica. Ver `liquidacion/tests_ui_circuito.cjs` antes de cambiarlos.
+- Tailwind compilado: `theme/static/css/tailwind.css`. Revisar el diff al compilar: no eliminar estilos globales por dependencias de Flowbite ausentes en un checkout. Evitar duplicar toda la hoja generada.
+
+## Próximos pasos en orden
+
+### 1. Validar un profesional de punta a punta (prioridad actual)
+
+- Elegir un profesional y el filtro de respaldo confirmado por revisar importe.
+- Comprobar que sólo se seleccionan propuestas válidas de ese profesional y página, que se explican las diferencias y que las confirmaciones persisten.
+- Revisar todas las páginas hasta dejar sin pendientes ECO a ese profesional; no considerar un filtro vacío como prueba suficiente.
+- Abrir Resumen y cierre y comprobar qué bloquea realmente cerrar/facturar y dónde debe actuar el usuario.
+- Verificar el circuito existente de exportación/descarga del Excel y sus permisos. Definir con evidencia qué necesita para que el profesional pueda descargar y enviar; no prometer que el filtro o el verde lo habilitan.
+- Corregir los problemas concretos de esta prueba sin cambiar reglas de dinero ni saltar RRHH/cierre. Si la sesión es compartida por varios profesionales, no crear un cierre individual contable sin revisar su modelo.
+
+### 2. Resolver alertas con menos saltos
+
+Actualmente las diferencias de evidencia se resuelven en Respaldos; registros incorrectos se inspeccionan/anulan con historial desde el detalle. La resolución totalmente centralizada sigue pendiente.
+
+- Diseñar una ficha de caso con todas las prácticas, fuentes y decisiones vigentes para conservar contexto, sin pedir dos veces la misma resolución.
+- Reutilizar las acciones existentes, permisos y servicios; mostrar la acción adecuada al motivo de la alerta y devolver al mismo filtro.
+- En «Sin respaldo», distinguir archivo/período incompleto, diferencia de identidad/código y declaración incorrecta. No aprobar evidencia inexistente para hacer desaparecer una alerta.
+- Para declaraciones duplicadas o erróneas, conservar el registro válido y anular/corregir el otro con motivo e historial. No borrar directamente.
+- Para autoría, conservar prioridad EGES y coincidencia válida de Netterm por informante o técnico; no equiparar técnico e informante como roles universales ni aprobar por nombre parecido.
+- Evidencia externa/manual general con adjunto es una posibilidad pendiente de diseño, NO una funcionalidad existente. Definir permisos, motivo y trazabilidad antes de implementarla.
+
+### 3. Recarga incremental de fuentes (después del circuito ECO)
+
+Seguir [recarga-incremental-fuentes.md](recarga-incremental-fuentes.md). Estado: propuesta, no implementada. Prioridad técnica: EGES puede omitir cambios pendiente → informado en filas conocidas. Comparar versiones, mostrar diferencias, conservar historia, evitar duplicar vigentes y recuperar selectivamente decisiones no afectadas. Una recarga no modifica importes ni pagos automáticamente. Una fila ausente de un Excel filtrado no equivale a anulación.
+
+### 4. Tomografía y configuración de Copilot
+
+TC queda fuera del alcance inmediato. Pendiente definir e implementar regiones, realizaciones, contrastes/técnicas como atributos y exclusión de materiales, con sus alertas y pruebas; no trasladar sin revisión las reglas ECO.
+
+Hay siete carpetas `.github/skills/` sin seguimiento: `colegiales-arranque-sesion`, `colegiales-review-critico`, `guardias-arquitecto-ux`, `liquidacion-decision-funcional`, `liquidacion-retoma-grupos-tarifarios`, `roadmap-ia-clinica-residentes`, `stitch-home-cardiologo`. Son trabajo ajeno conservado; no forman parte de los commits listados ni fueron revisadas integralmente. Revisarlas por separado antes de integrar; no eliminarlas ni publicarlas incidentalmente.
+
+## Mapa de implementación
+
+- `liquidacion/services_circuito_consolidado.py`: clasificación de etapas, vigencia, propuesta y confirmación económica transaccional.
+- `liquidacion/views_circuito_consolidado.py`: filtros/profesionales, resumen y página económica.
+- `liquidacion/presentacion_circuito.py`: presentación de fuentes, filtros y retorno interno seguro.
+- `liquidacion/views.py`: Respaldos, confirmación individual/masiva y detalle de registro.
+- `liquidacion/views_horario_consolidado.py`: aplicación/reversión individual ya existente.
+- `liquidacion/services_cierre.py`, `services_auditoria.py`, `services_rrhh.py`: controles operativos del cierre. No sustituirlos por contadores visuales.
+- `templates/liquidacion/includes/`: navegación, contexto de registro y fuentes compartidos.
+- `docs/liquidacion/circuito-consolidado-eco.md`: comportamiento implementado del circuito.
+
+## Límites y verificación
+
+Leer `.github/instructions/liquidacion.instructions.md` y `.github/skills/liquidacion-operativo/SKILL.md`. El único motor económico es `RegistroEstudiosPorMedico.calcular_monto()`. Consultar no debe escribir. Mantener aprobaciones históricas, firmas, reversibilidad, permisos y bloqueos de sesiones cerradas/pagadas. No modificar producción real para probar.
+
+Pruebas focales: `liquidacion.tests_circuito_consolidado`, `liquidacion.tests_respaldo_fuentes`, `node --test liquidacion/tests_ui_circuito.cjs`. Usar datos sintéticos y base temporal explícita; no apuntar las pruebas a Heroku. Ampliar a horario/cierre/RRHH si se modifican esos servicios. Si cambian modelos, verificar migraciones y compatibilidad con datos existentes.
+
+Última validación de filtros: 77 pruebas Django de circuito/respaldo y 3 de interfaz. Tras el cambio visual posterior: 29 del circuito y 3 de interfaz. Son comprobaciones locales; no sustituyen la prueba del usuario en Heroku ni certifican PostgreSQL/concurrencia.
+
+Al terminar cada intervención, actualizar esta guía y el documento funcional con qué quedó implementado, qué sigue pendiente, pruebas ejecutadas, commit/push y despliegue realmente realizado. No guardar pacientes, documentos personales ni secretos en documentación o pruebas.
