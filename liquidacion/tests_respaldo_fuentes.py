@@ -828,7 +828,7 @@ class RespaldoFuentesTest(FuentesSinteticasMixin, TestCase):
             decisiones=decisiones, **seleccion)
         firma_original = consolidacion.firma
         netterm.normalizados_json = {**netterm.normalizados_json,
-            'informante': 'OTRO PROFESIONAL', 'tecnico': 'PUENTE CARLOS'}
+            'informante': 'OTRO PROFESIONAL', 'tecnico': 'TERCER PROFESIONAL'}
         # Simula una alteracion externa del origen, fuera de las rutas de escritura de la app.
         type(netterm).objects.filter(pk=netterm.pk).update(normalizados_json=netterm.normalizados_json)
         preview = construir_preview_respaldo_fuentes(sesion=self.sesion, produccion_validada_id=consolidacion.pk)
@@ -842,3 +842,104 @@ class RespaldoFuentesTest(FuentesSinteticasMixin, TestCase):
         self.assertIn(registro.pk, registros_con_respaldo_vigente(self.sesion))
         consolidacion.refresh_from_db()
         self.assertEqual(consolidacion.firma, firma_original)
+
+    def netterm_tecnico_sintetico(self, tecnico='PUENTE CARLOS', **datos):
+        fila = self.netterm(informante='OTRO PROFESIONAL', **datos)
+        # Preparacion de fixture: las fuentes no se modifican desde la interfaz.
+        fila.normalizados_json = {**fila.normalizados_json, 'tecnico': tecnico}
+        type(fila).objects.filter(pk=fila.pk).update(normalizados_json=fila.normalizados_json)
+        return fila
+
+    def test_tecnico_netterm_coincidente_reafirma_eges_y_no_requiere_override(self):
+        registro = self.registro()
+        self.eges(cantidad=1)
+        self.netterm_tecnico_sintetico()
+        linea = self.respaldo()['resultados'][0]['lineas'][0]
+        self.assertEqual(linea['estado'], 'OK_EGES')
+        self.assertTrue(linea['reafirmado_netterm'])
+        self.assertFalse(linea['puede_confirmar_autoria_eges'])
+        autoria = next(a for a in linea['snapshot_validacion']['autoria_fuentes'] if a['origen'] == 'NETTERM')
+        self.assertEqual(autoria['rol_coincidente'], 'tecnico')
+        self.assertIn('PUENTE CARLOS', autoria['nombres'])
+
+    def test_tecnico_netterm_sin_eges_respalda_y_su_cambio_invalida_aprobacion(self):
+        registro = self.registro()
+        fila = self.netterm_tecnico_sintetico()
+        linea = self.respaldo()['resultados'][0]['lineas'][0]
+        self.assertEqual(linea['estado'], 'OK_NETTERM')
+        self.client.force_login(self.usuario)
+        self.validar_linea(linea)
+        self.assertTrue(self.respaldo()['resultados'][0]['lineas'][0]['validacion_persistida'])
+        type(fila).objects.filter(pk=fila.pk).update(normalizados_json={**fila.normalizados_json, 'tecnico': 'TERCER PROFESIONAL'})
+        nueva = self.respaldo()['resultados'][0]['lineas'][0]
+        self.assertEqual(nueva['estado'], 'REVISAR')
+        self.assertFalse(nueva['validacion_persistida'])
+        self.assertNotEqual(nueva['firma_validacion'], linea['firma_validacion'])
+
+    def test_tecnico_no_desplaza_eges_de_otro_profesional_ni_acepta_dos_declaraciones(self):
+        registro = self.registro()
+        eges = self.eges(medico_informante='OTRO PROFESIONAL', medico_actuante='')
+        self.netterm_tecnico_sintetico()
+        self.assertEqual(self.respaldo()['resultados'][0]['lineas'][0]['estado'], 'REVISAR')
+        eges.medico_informante = 'PUENTE CARLOS'
+        eges.save(update_fields=['medico_informante'])
+        self.registro()
+        resultado = self.respaldo()
+        self.assertTrue(all(l['estado'] == 'REVISAR' for r in resultado['resultados'] for l in r['lineas']))
+        self.assertTrue(any('más de una línea' in m for r in resultado['resultados'] for l in r['lineas'] for m in l['motivos']))
+
+    def test_operador_y_solicitante_no_sustituyen_informante_o_tecnico(self):
+        self.registro()
+        fila = self.netterm(informante='OTRO PROFESIONAL')
+        type(fila).objects.filter(pk=fila.pk).update(normalizados_json={**fila.normalizados_json,
+            'tecnico': '', 'operador': 'PUENTE CARLOS', 'solicitante': 'PUENTE CARLOS'})
+        self.assertEqual(self.respaldo()['resultados'][0]['lineas'][0]['estado'], 'REVISAR')
+
+    def test_regla_tecnico_conserva_ok_previo_cuando_ya_coincidia_informante(self):
+        from unittest.mock import patch
+        from .services_respaldo_fuentes import registrar_validacion_respaldo_fuente
+        self.registro()
+        self.eges()
+        fila = self.netterm()
+        type(fila).objects.filter(pk=fila.pk).update(normalizados_json={**fila.normalizados_json, 'tecnico': 'TERCER PROFESIONAL'})
+        with patch('liquidacion.services_respaldo_fuentes._nombres_netterm', side_effect=lambda origen: (origen.get('informante'),)):
+            anterior = self.respaldo()['resultados'][0]['lineas'][0]
+            validacion, _ = registrar_validacion_respaldo_fuente(sesion=self.sesion,
+                linea_id=anterior['relacion_id'], batch_eges_ids=[self.batch.pk], lote_netterm_ids=[self.lote.pk],
+                firma_esperada=anterior['firma_validacion'], usuario=self.usuario)
+        nueva = self.respaldo()['resultados'][0]['lineas'][0]
+        self.assertEqual(nueva['firma_validacion'], anterior['firma_validacion'])
+        self.assertEqual(nueva['validacion_persistida'].pk, validacion.pk)
+
+    def test_regla_tecnico_conserva_revision_manual_anterior_sobre_misma_evidencia(self):
+        from unittest.mock import patch
+        from .services_respaldo_fuentes import registros_con_respaldo_vigente
+        registro = self.registro()
+        self.eges(cantidad=1)
+        self.netterm_tecnico_sintetico()
+        with patch('liquidacion.services_respaldo_fuentes._nombres_netterm', side_effect=lambda origen: (origen.get('informante'),)):
+            anterior = self.respaldo()['resultados'][0]['lineas'][0]
+            validacion, _ = self.confirmar_autoria_manual(anterior)
+        nueva = self.respaldo()['resultados'][0]['lineas'][0]
+        self.assertEqual(nueva['estado'], 'OK_EGES')
+        self.assertEqual(nueva['validacion_persistida'].pk, validacion.pk)
+        self.assertEqual(nueva['resolucion_autoria']['motivo'], validacion.snapshot_json['resolucion_autoria']['motivo'])
+        self.assertIn(registro.pk, registros_con_respaldo_vigente(self.sesion))
+        self.assertEqual(ValidacionRespaldoFuenteRegistro.objects.count(), 1)
+
+    def test_tecnico_se_acepta_tambien_desde_consolidacion(self):
+        from eges_import.services_validacion_produccion import preparar_validacion_produccion, confirmar_produccion
+        registro = self.registro()
+        eges = self.eges(cantidad=1)
+        self.netterm_tecnico_sintetico()
+        seleccion = dict(batch_eges_ids=[self.batch.pk], lote_netterm_ids=[self.lote.pk],
+            fecha_desde=date(2026, 10, 1), fecha_hasta=date(2026, 10, 31))
+        p = preparar_validacion_produccion(**seleccion)
+        decisiones = {item['id']: {'accion': f'VINCULAR:{eges.pk}', 'modalidad': 'ECO'} for item in p['excepciones']}
+        consolidacion = confirmar_produccion(usuario=self.usuario, firma_esperada=p['firma'], decisiones=decisiones, **seleccion)
+        resultado = construir_preview_respaldo_fuentes(sesion=self.sesion, produccion_validada_id=consolidacion.pk)
+        self.assertEqual(resultado['resultados'][0]['lineas'][0]['estado'], 'OK_EGES')
+        self.client.force_login(self.usuario)
+        url = reverse('liquidacion:respaldo_fuentes_preview', kwargs={'pk': self.sesion.pk})
+        pagina = self.client.get(url, {'produccion_validada': consolidacion.pk})
+        self.assertContains(pagina, 'campo técnico de Netterm')

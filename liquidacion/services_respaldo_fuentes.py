@@ -84,10 +84,27 @@ def _compatible(relacion, fila):
 
 def _medico_coincide(medico, nombres):
     esperado = _tokens_nombre_medico(f'{medico.last_name} {medico.first_name}')
-    # No atribuir una practica por un nombre solo, solicitante, tecnico u operador.
+    # Exigir nombre y apellido; las columnas admitidas dependen de la fuente.
     return len(esperado) >= 2 and all((medico.last_name, medico.first_name)) and any(
         esperado.issubset(_tokens_nombre_medico(nombre)) for nombre in nombres
     )
+
+
+def _nombres_netterm(origen):
+    informante, tecnico = origen.get('informante'), origen.get('tecnico')
+    return (informante, tecnico) if tecnico else (informante,)
+
+
+def _autoria_observada(medico, fila):
+    nombres = fila['nombres']
+    datos = {'origen': fila['origen'], 'fila_id': fila['id'], 'nombres': list(nombres)}
+    if fila['origen'] == 'NETTERM':
+        # Conservar las firmas previas si la coincidencia ya se acreditaba por
+        # informante. Incluir técnico en la firma sólo cuando lo usamos.
+        datos['nombres'] = list(nombres[:1])
+        if not _medico_coincide(medico, nombres[:1]) and _medico_coincide(medico, nombres[1:]):
+            datos.update(nombres=list(nombres), rol_coincidente='tecnico')
+    return datos
 
 
 def _cantidad_positiva(valor):
@@ -185,7 +202,7 @@ def construir_preview_respaldo_fuentes(
             )
         }
         nt_medicos = {
-            fila.pk: (fila.normalizados_json.get('informante'),)
+            fila.pk: _nombres_netterm(fila.normalizados_json)
             for fila in NettermFila.objects.filter(pk__in=nt_ids).only('pk', 'normalizados_json')
         }
         for item in practicas:
@@ -219,7 +236,7 @@ def construir_preview_respaldo_fuentes(
         nt_casos = {c['netterm']['id']: c for c in preview['resultados'] if c['netterm']}
         eg_medicos = {f.pk: (f.medico_informante, f.medico_actuante)
                       for f in EgesRow.objects.filter(pk__in=eg_datos).only('pk', 'medico_informante', 'medico_actuante')}
-        nt_medicos = {f.pk: (f.normalizados_json.get('informante'),)
+        nt_medicos = {f.pk: _nombres_netterm(f.normalizados_json)
                       for f in NettermFila.objects.filter(pk__in=nt_casos).only('pk', 'normalizados_json')}
         fechas_realizacion = {
             caso['eges'][0]['id']: caso['netterm']['fecha_realizacion']
@@ -304,7 +321,8 @@ def construir_preview_respaldo_fuentes(
                     if fila['bloqueada']:
                         motivos.append('El origen tiene anulación, ambigüedad, vigencia incierta o identidad contradictoria.')
                     if not medico_ok:
-                        motivos.append('El informante/actuante no acredita inequívocamente al profesional.')
+                        motivos.append('El informante o técnico de Netterm no acredita inequívocamente al profesional.'
+                            if fila['origen'] == 'NETTERM' else 'El informante/actuante no acredita inequívocamente al profesional.')
                     if not fila['realizada']:
                         motivos.append('La realización no está confirmada por el origen.')
                     if libre and not fila['bloqueada'] and medico_ok and fila['realizada']:
@@ -319,7 +337,7 @@ def construir_preview_respaldo_fuentes(
                                 evidencia.append({'origen': 'NETTERM', 'fila_id': complementos[0]['id'], 'metodo': 'CORRESPONDENCIA_ORIGEN'})
                             if any(not _medico_coincide(registro.medico, f['nombres']) for f in complementos):
                                 estado, fuente, reafirmado = 'REVISAR', None, False
-                                motivos.append('Netterm difiere en informante; revisá la autoría antes de confirmar el respaldo.')
+                                motivos.append('Netterm no coincide en informante ni en técnico; revisá la autoría antes de confirmar el respaldo.')
                                 puede_confirmar_autoria_eges = (relacion.estudio.tipo in {'ECO', 'DOP', 'ECOCAR'}
                                     and len(complementos) == 1 and _cantidad_positiva(fila.get('cantidad')))
             else:
@@ -328,8 +346,7 @@ def construir_preview_respaldo_fuentes(
             # conserva las prácticas, pero no debe perpetuar un OK si cambia
             # posteriormente el profesional de las fuentes o de la cuenta.
             autoria_fuentes = [
-                {'origen': fila['origen'], 'fila_id': fila['id'],
-                 'nombres': list(fila['nombres'])}
+                _autoria_observada(registro.medico, fila)
                 for fila, _ in sorted(posibles, key=lambda item: (item[0]['origen'], item[0]['id']))
             ]
             lineas.append({
@@ -346,6 +363,20 @@ def construir_preview_respaldo_fuentes(
             )
             lineas[-1]['firma_validacion'] = firma_validacion
             lineas[-1]['snapshot_validacion'] = snapshot_validacion
+            # Una aprobación manual anterior puede seguir siendo válida cuando
+            # esta regla nueva encuentra al registrante en técnico. Revalidar
+            # contra la misma evidencia original, sin reescribir el historial.
+            if (fuente == 'EGES' and reafirmado and len(complementos) == 1
+                    and not _medico_coincide(registro.medico, complementos[0]['nombres'][:1])
+                    and any(a.get('rol_coincidente') == 'tecnico' for a in autoria_fuentes)):
+                autoria_anterior = [{k: v for k, v in a.items() if k != 'rol_coincidente'} for a in autoria_fuentes]
+                for a in autoria_anterior:
+                    if a['origen'] == 'NETTERM':
+                        a['nombres'] = a['nombres'][:1]
+                firma_anterior, _ = _snapshot_linea_respaldo(sesion, registro, relacion,
+                    {**lineas[-1], 'estado': 'REVISAR', 'autoria_fuentes': autoria_anterior},
+                    firma_fuentes, version_reglas, produccion_validada.pk if produccion_validada else None)
+                lineas[-1]['firma_autoria_anterior'] = firma_anterior
         ok = sum(l['estado'].startswith('OK_') for l in lineas)
         estado = ('OK_RESPALDO' if lineas and ok == len(lineas) else 'PARCIAL' if ok
                   else 'REVISAR' if any(l['estado'] == 'REVISAR' for l in lineas) else 'SIN_RESPALDO')
@@ -354,21 +385,31 @@ def construir_preview_respaldo_fuentes(
         (linea['relacion_id'], linea['firma_validacion']): linea
         for resultado in resultados for linea in resultado['lineas']
     }
+    firmas_anteriores = {(linea['relacion_id'], linea['firma_autoria_anterior']): linea
+        for resultado in resultados for linea in resultado['lineas'] if linea.get('firma_autoria_anterior')}
     if lineas_por_clave:
         validaciones = ValidacionRespaldoFuenteRegistro.objects.filter(
             linea_estudio_id__in={linea_id for linea_id, _ in lineas_por_clave},
             firma_fuentes=firma_fuentes,
         ).select_related('validado_por')
         for validacion in validaciones:
-            linea = lineas_por_clave.get((validacion.linea_estudio_id, validacion.firma_snapshot))
+            clave = (validacion.linea_estudio_id, validacion.firma_snapshot)
+            linea = lineas_por_clave.get(clave)
+            anterior = linea is None and clave in firmas_anteriores
+            if anterior:
+                linea = firmas_anteriores[clave]
             if linea:
+                if linea.get('validacion_persistida'):
+                    continue
                 resolucion = validacion.snapshot_json.get('resolucion_autoria', {})
-                if resolucion and not linea['puede_confirmar_autoria_eges']:
+                manual_valida = (resolucion.get('tipo') == 'EGES_VERIFICADO_DISCREPANCIA_NETTERM'
+                                 and bool(resolucion.get('motivo')))
+                if anterior and not manual_valida:
+                    continue
+                if resolucion and not linea['puede_confirmar_autoria_eges'] and not anterior:
                     continue
                 linea['validacion_persistida'] = validacion
-                if (linea['puede_confirmar_autoria_eges']
-                        and resolucion.get('tipo') == 'EGES_VERIFICADO_DISCREPANCIA_NETTERM'
-                        and resolucion.get('motivo')):
+                if (linea['puede_confirmar_autoria_eges'] or anterior) and manual_valida:
                     # La firma sigue siendo la de la evidencia original en
                     # conflicto. Nunca se reescribe el informante de la fuente.
                     linea.update(estado='OK_EGES', fuente='EGES', reafirmado_netterm=False,
