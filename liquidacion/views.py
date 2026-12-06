@@ -1976,7 +1976,7 @@ class RespaldoFuentesPreviewView(LoginRequiredMixin, UserPassesTestMixin, Templa
                     sesion=sesion,
                     batch_eges_ids=lotes_eges_seleccionados,
                     lote_netterm_ids=lotes_netterm_seleccionados,
-                    filtros=self.request.GET,
+                    filtros={**self.request.GET.dict(), 'confirmacion': self.request.GET.get('confirmacion', 'pendientes')},
                     produccion_validada_id=produccion_validada.pk if produccion_validada else None,
                 )
             except ValidationError as error:
@@ -1985,7 +1985,9 @@ class RespaldoFuentesPreviewView(LoginRequiredMixin, UserPassesTestMixin, Templa
                 pagina = Paginator(preview.pop('resultados'), 50).get_page(self.request.GET.get('page'))
         filtros = self.request.GET.copy()
         filtros.pop('page', None)
+        filtros['confirmacion'] = self.request.GET.get('confirmacion', 'pendientes')
         context.update(sesion=sesion, form=form, preview=preview, pagina=pagina,
+                       confirmacion=self.request.GET.get('confirmacion', 'pendientes'),
                        filtros_query=filtros.urlencode(), estado_respaldo=self.request.GET.get('estado_respaldo', ''),
                        lotes_eges_seleccionados=lotes_eges_seleccionados,
                        lotes_netterm_seleccionados=lotes_netterm_seleccionados,
@@ -2018,6 +2020,10 @@ class ValidarRespaldoFuentesView(LoginRequiredMixin, UserPassesTestMixin, View):
         query.setlist('lotes_netterm', request.POST.getlist('lotes_netterm'))
         if request.POST.get('produccion_validada_id'):
             query['produccion_validada'] = request.POST['produccion_validada_id']
+        confirmacion = request.POST.get('confirmacion', 'pendientes')
+        if confirmacion not in {'pendientes', 'confirmadas', 'todas'}:
+            confirmacion = 'pendientes'
+        query['confirmacion'] = confirmacion
         estado = request.POST.get('estado_respaldo', '')
         if estado in {'', 'OK_RESPALDO', 'PARCIAL', 'REVISAR', 'SIN_RESPALDO'}:
             query['estado_respaldo'] = estado
@@ -2061,6 +2067,10 @@ class ValidarRespaldoFuentesMasivoView(LoginRequiredMixin, UserPassesTestMixin, 
         query.setlist('lotes_netterm', request.POST.getlist('lotes_netterm'))
         if request.POST.get('produccion_validada_id'):
             query['produccion_validada'] = request.POST['produccion_validada_id']
+        confirmacion = request.POST.get('confirmacion', 'pendientes')
+        if confirmacion not in {'pendientes', 'confirmadas', 'todas'}:
+            confirmacion = 'pendientes'
+        query['confirmacion'] = confirmacion
         estado = request.POST.get('estado_respaldo', '')
         if estado in {'', 'OK_RESPALDO', 'PARCIAL', 'REVISAR', 'SIN_RESPALDO'}:
             query['estado_respaldo'] = estado
@@ -2081,7 +2091,7 @@ class ValidarRespaldoFuentesMasivoView(LoginRequiredMixin, UserPassesTestMixin, 
                 lote_netterm_ids=[l.pk for l in form.cleaned_data['lotes_netterm']],
                 firma_fuentes_esperada=request.POST.get('firma_fuentes'),
                 pagina=pagina,
-                filtros={'estado_respaldo': estado},
+                filtros={'estado_respaldo': estado, 'confirmacion': confirmacion},
                 usuario=request.user,
                 produccion_validada_id=request.POST.get('produccion_validada_id') or None,
             )

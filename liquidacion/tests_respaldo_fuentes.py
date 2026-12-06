@@ -532,7 +532,7 @@ class RespaldoFuentesTest(FuentesSinteticasMixin, TestCase):
         self.assertFalse(ResultadoControlEgesRegistro.objects.exists())
         self.assertFalse(RevisionCruceEgesRegistro.objects.exists())
 
-        actualizado = self.client.get(url, self.parametros_preview())
+        actualizado = self.client.get(url, {**self.parametros_preview(), 'confirmacion': 'todas'})
         linea_actualizada = actualizado.context['pagina'][0]['lineas'][0]
         self.assertEqual(linea_actualizada['validacion_persistida'].pk, validacion.pk)
         self.assertContains(actualizado, 'OK definitivo de respaldo')
@@ -656,3 +656,53 @@ class RespaldoFuentesTest(FuentesSinteticasMixin, TestCase):
         self.assertEqual(response.context['pagina'][0]['registro'].pk, registro.pk)
         self.assertFalse(any(q['sql'].lstrip().upper().startswith(('INSERT ', 'UPDATE ', 'DELETE ')) for q in consultas))
         self.assertEqual(self.client.post(url).status_code, 405)
+
+    def test_confirma_64_practicas_de_un_registro_sin_limite_erroneo_de_50(self):
+        from .services_respaldo_fuentes import registrar_validaciones_respaldo_fuentes
+        registro = self.registro()
+        self.eges()
+        for indice in range(63):
+            codigo = str(180500 + indice)
+            estudio = Estudios.objects.create(nombre=f'ECO SINTETICA {indice}', codigo=codigo,
+                tipo='ECO', conteo_regiones=1)
+            RegistroEstudio.objects.create(registro=registro, estudio=estudio, cantidad=1)
+            self.eges(codigo_practica=codigo, practica=estudio.nombre)
+        RegistroEstudiosPorMedico.objects.filter(pk=registro.pk).update(monto_calculado=Decimal('1234.56'))
+        antes = list(RegistroEstudio.objects.filter(registro=registro).order_by('pk').values())
+        preview = self.respaldo(confirmacion='pendientes', estado_respaldo='OK_RESPALDO')
+        lineas = preview['resultados'][0]['lineas']
+        self.assertEqual(len(lineas), 64)
+        resultado = registrar_validaciones_respaldo_fuentes(sesion=self.sesion,
+            linea_ids=[linea['relacion_id'] for linea in lineas], batch_eges_ids=[self.batch.pk],
+            lote_netterm_ids=[self.lote.pk], firma_fuentes_esperada=preview['firma_fuentes'],
+            pagina=1, filtros={'confirmacion': 'pendientes', 'estado_respaldo': 'OK_RESPALDO'}, usuario=self.usuario)
+        self.assertEqual(resultado['creadas'], 64)
+        self.assertEqual(self.respaldo(confirmacion='pendientes')['total'], 0)
+        self.assertEqual(len(self.respaldo(confirmacion='confirmadas')['resultados'][0]['lineas']), 64)
+        registro.refresh_from_db()
+        self.assertEqual(registro.monto_calculado, Decimal('1234.56'))
+        self.assertEqual(list(RegistroEstudio.objects.filter(registro=registro).order_by('pk').values()), antes)
+
+    def test_filtro_confirmacion_separa_lineas_de_un_mismo_registro_sin_borrar_historial(self):
+        registro = self.registro()
+        renal = Estudios.objects.create(nombre='ECOGRAFIA RENAL', codigo='180113', tipo='ECO', conteo_regiones=1)
+        RegistroEstudio.objects.create(registro=registro, estudio=renal, cantidad=1)
+        self.eges()
+        self.netterm(codigo='180113', practica='ECOGRAFIA RENAL')
+        self.client.force_login(self.usuario)
+        preview = self.respaldo()
+        linea = preview['resultados'][0]['lineas'][0]
+        self.validar_linea(linea)
+        pendientes = self.respaldo(confirmacion='pendientes')['resultados'][0]['lineas']
+        confirmadas = self.respaldo(confirmacion='confirmadas')['resultados'][0]['lineas']
+        self.assertEqual(len(pendientes), 1)
+        self.assertNotEqual(pendientes[0]['relacion_id'], linea['relacion_id'])
+        self.assertEqual([l['relacion_id'] for l in confirmadas], [linea['relacion_id']])
+        self.assertEqual(len(self.respaldo(confirmacion='todas')['resultados'][0]['lineas']), 2)
+        url = reverse('liquidacion:respaldo_fuentes_preview', kwargs={'pk': self.sesion.pk})
+        pagina = self.client.get(url, self.parametros_preview())
+        self.assertEqual(pagina.context['confirmacion'], 'pendientes')
+        self.assertEqual(len(pagina.context['pagina'][0]['lineas']), 1)
+        historial = self.client.get(url, {**self.parametros_preview(), 'confirmacion': 'confirmadas'})
+        self.assertContains(historial, 'OK definitivo de respaldo')
+        self.assertEqual(ValidacionRespaldoFuenteRegistro.objects.count(), 1)

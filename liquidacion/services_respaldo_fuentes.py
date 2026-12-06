@@ -358,6 +358,15 @@ def construir_preview_respaldo_fuentes(
         resultados = [r for r in resultados if str(r['registro'].medico_id) == str(filtros['profesional'])]
     if filtros.get('estado_respaldo'):
         resultados = [r for r in resultados if r['estado_respaldo'] == filtros['estado_respaldo']]
+    confirmacion = filtros.get('confirmacion', 'todas')
+    if confirmacion in {'pendientes', 'confirmadas'}:
+        filtrados = []
+        for resultado in resultados:
+            lineas = [linea for linea in resultado['lineas']
+                      if bool(linea['validacion_persistida']) == (confirmacion == 'confirmadas')]
+            if lineas:
+                filtrados.append({**resultado, 'lineas': lineas})
+        resultados = filtrados
     resumen = Counter(r['estado_respaldo'] for r in resultados)
     return {
         'version_reglas': version_reglas, 'sesion': sesion, 'resultados': resultados,
@@ -442,8 +451,8 @@ def registrar_validaciones_respaldo_fuentes(
         pagina = int(pagina)
     except (TypeError, ValueError):
         raise ValidationError('La selección de líneas no es válida.') from None
-    if not ids or len(ids) > 50 or len(ids) != len(set(ids)):
-        raise ValidationError('Selecciona entre 1 y 50 líneas distintas de esta página.')
+    if not ids or len(ids) != len(set(ids)):
+        raise ValidationError('Selecciona al menos una línea, sin repetir, de esta página.')
     if pagina < 1:
         raise ValidationError('La página seleccionada no es válida.')
 

@@ -109,6 +109,14 @@
                     <option value="">Todos</option><option value="OK_RESPALDO" {% if estado_respaldo == 'OK_RESPALDO' %}selected{% endif %}>OK de respaldo</option><option value="PARCIAL" {% if estado_respaldo == 'PARCIAL' %}selected{% endif %}>Parcial</option><option value="REVISAR" {% if estado_respaldo == 'REVISAR' %}selected{% endif %}>Revisar</option><option value="SIN_RESPALDO" {% if estado_respaldo == 'SIN_RESPALDO' %}selected{% endif %}>Sin respaldo</option>
                 </select>
             </div>
+            <div class="w-full max-w-xs">
+                <label for="confirmacion-respaldo" class="mb-1 block text-xs font-semibold uppercase text-slate-600">Mostrar revisiones</label>
+                <select id="confirmacion-respaldo" name="confirmacion" class="h-10 w-full rounded-md border border-slate-300 bg-white px-3 text-sm">
+                    <option value="pendientes" {% if confirmacion == 'pendientes' %}selected{% endif %}>Por confirmar</option>
+                    <option value="confirmadas" {% if confirmacion == 'confirmadas' %}selected{% endif %}>Confirmadas</option>
+                    <option value="todas" {% if confirmacion == 'todas' %}selected{% endif %}>Todas</option>
+                </select>
+            </div>
             <button class="inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-indigo-700 px-6 text-sm font-bold text-white shadow-sm hover:bg-indigo-800 focus:outline-none focus:ring-2 focus:ring-indigo-300 sm:w-auto" type="submit">Consultar respaldo →</button>
         </div>
     </form>
@@ -131,6 +139,7 @@
         {% for lote_id in lotes_netterm_seleccionados %}<input type="hidden" name="lotes_netterm" value="{{ lote_id }}">{% endfor %}
         <input type="hidden" name="firma_fuentes" value="{{ preview.firma_fuentes }}">
         <input type="hidden" name="estado_respaldo" value="{{ estado_respaldo }}">
+        <input type="hidden" name="confirmacion" value="{{ confirmacion }}">
         <input type="hidden" name="produccion_validada_id" value="{{ preview.produccion_validada_id|default:'' }}">
         <input type="hidden" name="page" value="{{ pagina.number }}">
         <div><p class="text-sm font-semibold text-emerald-950">Confirmación por página</p><p class="text-xs text-emerald-800">Solo líneas verdes inequívocas y seleccionadas; no modifica montos ni horarios.</p></div>
