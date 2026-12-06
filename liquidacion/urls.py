@@ -1,5 +1,6 @@
 from django.urls import path
 from .views_horario_consolidado import horario_consolidado
+from .views_circuito_consolidado import activar_circuito, economia_circuito
 from .views_jornadas import JornadasContractualesView, JornadaContractualCreateView
 from .views import (
     EstudiosCreateView,
@@ -75,6 +76,8 @@ app_name = 'liquidacion'
 
 urlpatterns = [
     path('horario-consolidado/<int:registro_id>/<int:produccion_id>/', horario_consolidado, name='horario_consolidado'),
+    path('sesiones/<int:pk>/circuito/seleccionar/', activar_circuito, name='circuito_seleccionar'),
+    path('sesiones/<int:pk>/circuito/economia/', economia_circuito, name='circuito_economia'),
     path('jornadas-contractuales/', JornadasContractualesView.as_view(), name='jornadas_contractuales'),
     path('jornadas-contractuales/nueva/', JornadaContractualCreateView.as_view(), name='jornada_contractual_nueva'),
 

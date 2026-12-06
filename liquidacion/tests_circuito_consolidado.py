@@ -1,0 +1,341 @@
+from datetime import date
+from decimal import Decimal
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.db import connection
+from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+
+from eges_import.models import ProduccionValidada
+from eges_import.services_validacion_produccion import preparar_validacion_produccion, confirmar_produccion
+from eges_import.tests_produccion import FuentesSinteticasMixin
+from .models import (Estudios, RegistroEstudio, RegistroEstudiosPorMedico, SesionContable,
+    AjusteHorarioConsolidado, RevisionEconomicaConsolidada, SeleccionLiquidacionConsolidada,
+    ControlEgesSesion, ResultadoControlEgesRegistro)
+from .services_respaldo_fuentes import construir_preview_respaldo_fuentes, registrar_validacion_respaldo_fuente
+from .services_circuito_consolidado import (seleccionar_consolidacion, preparar_circuito, proponer_economia,
+    confirmar_economia, seleccion_vigente)
+from .services_eges import resumir_control_eges_sesion
+from .services_auditoria import evaluar_gate_consistencia_sesion
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, SESSION_ENGINE='django.contrib.sessions.backends.signed_cookies')
+class CircuitoConsolidadoTest(FuentesSinteticasMixin, TestCase):
+    def setUp(self):
+        super().setUp()
+        self.medico = get_user_model().objects.create_user(username='residente_circuito', first_name='Carlos',
+            last_name='Puente', rol='medico_residente', perfil_completo=True)
+        self.sesion = SesionContable.objects.create(mes=10, año=2026, estado='REVISION')
+        self.estudio = Estudios.objects.create(nombre='ECOGRAFIA COMPLETA DE ABDOMEN', codigo='180112',
+            tipo='ECO', conteo_regiones=1, precio_cober=1000, precio_otras_os=1000)
+
+    def preparar(self, numero=1, confirmar_respaldo=True, seleccionar=True):
+        registros = []
+        for indice in range(numero):
+            documento = str(12345000 + indice)
+            self.netterm(pedido=str(indice), documento=documento, fecha_pedido=date(2026, 10, 8),
+                fecha_realizacion=date(2026, 10, 9), hora_realizacion='10:00:00')
+            registro = RegistroEstudiosPorMedico.objects.create(sesion_contable=self.sesion, medico=self.medico,
+                nombre_paciente='SINTETICO', apellido_paciente='QA', dni_paciente=documento,
+                fecha_del_informe=date(2026, 10, 9), horario='EXTRA', monto_calculado=1000)
+            RegistroEstudio.objects.create(registro=registro, estudio=self.estudio, cantidad=1)
+            RegistroEstudiosPorMedico.objects.filter(pk=registro.pk).update(monto_calculado=registro.calcular_monto())
+            registros.append(registro)
+        seleccion = dict(batch_eges_ids=[self.batch.pk], lote_netterm_ids=[self.lote.pk],
+            fecha_desde=date(2026, 10, 1), fecha_hasta=date(2026, 10, 31))
+        p = preparar_validacion_produccion(**seleccion)
+        self.produccion = confirmar_produccion(usuario=self.usuario, firma_esperada=p['firma'], decisiones={}, **seleccion)
+        if seleccionar:
+            self.activar()
+        if confirmar_respaldo:
+            preview = construir_preview_respaldo_fuentes(sesion=self.sesion, produccion_validada_id=self.produccion.pk)
+            for item in preview['resultados']:
+                for linea in item['lineas']:
+                    registrar_validacion_respaldo_fuente(sesion=self.sesion, linea_id=linea['relacion_id'],
+                        batch_eges_ids=[self.batch.pk], lote_netterm_ids=[self.lote.pk],
+                        firma_esperada=linea['firma_validacion'], usuario=self.usuario, produccion_validada_id=self.produccion.pk)
+        return registros
+
+    def activar(self):
+        return seleccionar_consolidacion(sesion_id=self.sesion.pk, produccion_id=self.produccion.pk,
+            firma=self.produccion.firma, usuario=self.usuario)
+
+    def propuestas(self):
+        contexto = preparar_circuito(self.sesion, self.produccion.pk)
+        return {str(item['registro'].pk): proponer_economia(contexto, item, self.usuario)['firma']
+                for item in contexto['filas']}
+
+    def confirmar(self, firmas=None, **datos):
+        return confirmar_economia(sesion_id=self.sesion.pk, produccion_id=self.produccion.pk,
+            firmas=firmas or self.propuestas(), usuario=datos.pop('usuario', self.usuario),
+            motivo=datos.pop('motivo', 'Revisión económica de prueba'), **datos)
+
+    def test_previews_no_escriben_y_conservan_respaldo_separado_de_economia(self):
+        self.preparar()
+        antes = list(RegistroEstudiosPorMedico.objects.values())
+        with CaptureQueriesContext(connection) as consultas:
+            contexto = preparar_circuito(self.sesion, self.produccion.pk)
+            propuesta = proponer_economia(contexto, contexto['filas'][0], self.usuario)
+        self.assertEqual(propuesta['datos']['monto_anterior'], '1000.00')
+        self.assertEqual(propuesta['datos']['monto_nuevo'], '500.00')
+        self.assertEqual(propuesta['datos']['horario_nuevo'], 'INTRA')
+        self.assertFalse(any(q['sql'].lstrip().upper().startswith(('INSERT ', 'UPDATE ', 'DELETE ')) for q in consultas))
+        self.assertEqual(antes, list(RegistroEstudiosPorMedico.objects.values()))
+        self.assertFalse(RevisionEconomicaConsolidada.objects.exists())
+
+    def test_lote_aplica_importes_y_historial_y_cierre_usa_revisiones(self):
+        registros = self.preparar(numero=2)
+        self.assertEqual(resumir_control_eges_sesion(self.sesion)['pendientes'], 2)
+        resultado = self.confirmar()
+        self.assertEqual(resultado, {'confirmadas': 2, 'ajustes': 2, 'total': 2})
+        self.assertEqual(AjusteHorarioConsolidado.objects.count(), 2)
+        self.assertEqual(RevisionEconomicaConsolidada.objects.count(), 2)
+        for registro in registros:
+            registro.refresh_from_db()
+            self.assertEqual(registro.monto_calculado, Decimal('500'))
+            self.assertEqual(registro.horario, 'INTRA')
+        resumen = resumir_control_eges_sesion(self.sesion)
+        self.assertEqual(resumen['pendientes'], 0)
+        self.assertEqual(resumen['origen'], 'CONSOLIDADO')
+        self.assertFalse(any('Circuito consolidado ECO' in m for m in evaluar_gate_consistencia_sesion(self.sesion, 'CERRADA')['bloqueantes']))
+
+    def test_staff_confirma_sin_modificar_monto_ni_crear_ajuste(self):
+        self.medico.rol = 'medico_staff'
+        self.medico.save(update_fields=['rol'])
+        registros = self.preparar()
+        antes = list(RegistroEstudiosPorMedico.objects.values())
+        resultado = self.confirmar()
+        self.assertEqual(resultado['ajustes'], 0)
+        self.assertEqual(antes, list(RegistroEstudiosPorMedico.objects.values()))
+        self.assertEqual(RevisionEconomicaConsolidada.objects.count(), 1)
+
+    def test_sin_respaldo_confirmado_no_propone_importe(self):
+        self.preparar(confirmar_respaldo=False)
+        contexto = preparar_circuito(self.sesion, self.produccion.pk)
+        self.assertEqual(contexto['filas'][0]['etapa'], 'confirmar_respaldo')
+        with self.assertRaises(ValidationError):
+            proponer_economia(contexto, contexto['filas'][0], self.usuario)
+
+    def test_lote_obsoleto_no_escribe_ningun_ajuste(self):
+        registros = self.preparar(numero=2)
+        firmas = self.propuestas()
+        RegistroEstudiosPorMedico.objects.filter(pk=registros[1].pk).update(monto_calculado=1234)
+        with self.assertRaises(ValidationError):
+            self.confirmar(firmas)
+        self.assertFalse(AjusteHorarioConsolidado.objects.exists())
+        self.assertFalse(RevisionEconomicaConsolidada.objects.exists())
+        registros[0].refresh_from_db()
+        self.assertEqual(registros[0].monto_calculado, Decimal('1000'))
+
+    def test_falla_durante_lote_revierte_todo(self):
+        from .services_horario_consolidado import aplicar_horario_consolidado
+        self.preparar(numero=2)
+        firmas = self.propuestas()
+        llamadas = []
+        def aplicar(**datos):
+            llamadas.append(datos['registro_id'])
+            if len(llamadas) == 2:
+                raise ValidationError('Falla sintética')
+            return aplicar_horario_consolidado(**datos)
+        with patch('liquidacion.services_circuito_consolidado.aplicar_horario_consolidado', side_effect=aplicar):
+            with self.assertRaises(ValidationError):
+                self.confirmar(firmas)
+        self.assertFalse(AjusteHorarioConsolidado.objects.exists())
+        self.assertFalse(RevisionEconomicaConsolidada.objects.exists())
+        self.assertTrue(all(r.monto_calculado == Decimal('1000') for r in RegistroEstudiosPorMedico.objects.all()))
+
+    def test_cambio_registro_tarifa_o_fuente_reabre_revision_sin_borrar_eventos(self):
+        registros = self.preparar()
+        self.confirmar()
+        self.estudio.precio_cober = 1200
+        self.estudio.save(update_fields=['precio_cober'])
+        self.assertEqual(preparar_circuito(self.sesion, self.produccion.pk)['filas'][0]['etapa'], 'economia')
+        self.assertEqual(RevisionEconomicaConsolidada.objects.count(), 1)
+        self.assertGreater(resumir_control_eges_sesion(self.sesion)['pendientes'], 0)
+
+    def test_permisos_motivo_y_sesion_pagada(self):
+        self.preparar()
+        firmas = self.propuestas()
+        with self.assertRaises(ValidationError):
+            self.confirmar(firmas, motivo='')
+        with self.assertRaises(ValidationError):
+            self.confirmar(firmas, usuario=self.medico)
+        SesionContable.objects.filter(pk=self.sesion.pk).update(estado='PAGADA')
+        with self.assertRaises(ValidationError):
+            self.confirmar(firmas)
+        self.assertFalse(RevisionEconomicaConsolidada.objects.exists())
+
+    def test_seleccion_y_eventos_no_se_borran_y_consulta_recupera_fuente(self):
+        self.preparar()
+        evento = seleccion_vigente(self.sesion)
+        self.assertEqual(self.activar().pk, evento.pk)
+        with self.assertRaises(ValidationError):
+            evento.delete()
+        self.client.force_login(self.usuario)
+        pagina = self.client.get(reverse('liquidacion:respaldo_fuentes_preview', args=[self.sesion.pk]))
+        self.assertEqual(pagina.status_code, 200)
+        self.assertEqual(pagina.context['produccion_validada'].pk, self.produccion.pk)
+        self.assertContains(pagina, '2 · Horario e importes')
+
+    def test_pantalla_economica_y_post_del_lote(self):
+        self.preparar()
+        self.client.force_login(self.usuario)
+        url = reverse('liquidacion:respaldo_fuentes_preview', args=[self.sesion.pk])
+        pagina = self.client.get(url, {'etapa': 'economia'})
+        self.assertEqual(pagina.status_code, 200)
+        self.assertContains(pagina, '1000.00')
+        self.assertContains(pagina, '500.00')
+        self.assertFalse(AjusteHorarioConsolidado.objects.exists())
+        import json
+        respuesta = self.client.post(reverse('liquidacion:circuito_economia', args=[self.sesion.pk]), {
+            'firmas': json.dumps(pagina.context['firmas']), 'registros': list(pagina.context['firmas']),
+            'motivo': 'Revisión conjunta sintética'})
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertEqual(RevisionEconomicaConsolidada.objects.count(), 1)
+        cierre = self.client.get(url, {'etapa': 'cierre'})
+        self.assertEqual(cierre.status_code, 200)
+        self.assertContains(cierre, 'Resumen y cierre')
+
+    def test_control_anterior_no_duplica_pendientes_resueltos_por_consolidacion(self):
+        registros = self.preparar()
+        control = ControlEgesSesion.objects.create(sesion_contable=self.sesion, batch_eges=self.batch,
+            version=1, procesado_por=self.usuario)
+        ResultadoControlEgesRegistro.objects.create(control=control, registro=registros[0], estado='MANUAL',
+            motivos_json=['Hay prácticas con cantidad distinta entre liquidación y EGES.'])
+        self.confirmar()
+        resumen = resumir_control_eges_sesion(self.sesion)
+        self.assertEqual(resumen['pendientes'], 0)
+        self.assertTrue(ResultadoControlEgesRegistro.objects.filter(control=control).exists())
+
+    def test_consolidacion_retirada_bloquea_cierre_sin_reusar_otra_fuente(self):
+        self.preparar()
+        self.confirmar()
+        ProduccionValidada.all_objects.filter(pk=self.produccion.pk).update(retirado=True)
+        resumen = resumir_control_eges_sesion(self.sesion)
+        self.assertGreater(resumen['pendientes'], 0)
+        self.assertEqual(resumen['origen'], 'CONSOLIDADO')
+        self.assertTrue(evaluar_gate_consistencia_sesion(self.sesion, 'CERRADA')['bloqueantes'])
+
+    def test_tarifa_posterior_no_reabre_importes_de_periodo_cerrado(self):
+        self.preparar()
+        self.confirmar()
+        SesionContable.objects.filter(pk=self.sesion.pk).update(estado='CERRADA')
+        self.sesion.refresh_from_db()
+        self.estudio.precio_cober = 1400
+        self.estudio.save(update_fields=['precio_cober'])
+        antes = list(RegistroEstudiosPorMedico.objects.values())
+        self.assertEqual(preparar_circuito(self.sesion, self.produccion.pk)['filas'][0]['etapa'], 'confirmada')
+        self.assertEqual(antes, list(RegistroEstudiosPorMedico.objects.values()))
+
+    def test_cantidad_incompatible_no_se_convierte_en_importe_seguro(self):
+        registros = self.preparar()
+        RegistroEstudio.objects.filter(registro=registros[0]).update(cantidad=2)
+        preview = construir_preview_respaldo_fuentes(sesion=self.sesion, produccion_validada_id=self.produccion.pk)
+        linea = preview['resultados'][0]['lineas'][0]
+        registrar_validacion_respaldo_fuente(sesion=self.sesion, linea_id=linea['relacion_id'],
+            batch_eges_ids=[self.batch.pk], lote_netterm_ids=[self.lote.pk],
+            firma_esperada=linea['firma_validacion'], usuario=self.usuario, produccion_validada_id=self.produccion.pk)
+        contexto = preparar_circuito(self.sesion, self.produccion.pk)
+        self.assertEqual(contexto['filas'][0]['etapa'], 'revisar')
+        self.assertIn('cantidad liquidable', contexto['filas'][0]['motivos_circuito'][0])
+        with self.assertRaises(ValidationError):
+            proponer_economia(contexto, contexto['filas'][0], self.usuario)
+
+    def test_administrativo_puede_consultar_pero_no_aplicar(self):
+        self.preparar()
+        admin = get_user_model().objects.create_user(username='admin_circuito', rol='administrativo', perfil_completo=True)
+        self.client.force_login(admin)
+        url = reverse('liquidacion:respaldo_fuentes_preview', args=[self.sesion.pk])
+        pagina = self.client.get(url, {'etapa': 'economia'})
+        self.assertEqual(pagina.status_code, 200)
+        self.assertContains(pagina, '500.00')
+        self.assertNotContains(pagina, 'id="aplicar-economia"')
+        with self.assertRaises(ValidationError):
+            self.confirmar(usuario=admin)
+
+    def test_seleccion_explicita_no_se_crea_al_consultar_una_consolidacion(self):
+        self.preparar(seleccionar=False)
+        self.client.force_login(self.usuario)
+        url = reverse('liquidacion:respaldo_fuentes_preview', args=[self.sesion.pk])
+        self.client.get(url, {'produccion_validada': self.produccion.pk})
+        self.assertFalse(SeleccionLiquidacionConsolidada.objects.exists())
+        self.assertFalse(RevisionEconomicaConsolidada.objects.exists())
+
+    def test_una_firma_alterada_o_registro_de_otra_sesion_no_permite_aplicar(self):
+        self.preparar()
+        firmas = self.propuestas()
+        firmas[next(iter(firmas))] = '0' * 64
+        with self.assertRaises(ValidationError):
+            self.confirmar(firmas)
+        with self.assertRaises(ValidationError):
+            self.confirmar({'999999': '0' * 64})
+        self.assertFalse(RevisionEconomicaConsolidada.objects.exists())
+
+    def test_solicitud_horaria_pendiente_no_se_pisa_con_el_lote(self):
+        from .models import SolicitudRevisionHorarioRegistro
+        from django.utils import timezone
+        registros = self.preparar()
+        SolicitudRevisionHorarioRegistro.objects.create(registro=registros[0], solicitado_por=self.medico,
+            motivo_solicitud='Revisión sintética pendiente', horario_solicitado='EXTRA',
+            fecha_hora_real_declarada=timezone.now())
+        contexto = preparar_circuito(self.sesion, self.produccion.pk)
+        self.assertEqual(contexto['filas'][0]['etapa'], 'revisar')
+        self.assertTrue(any('solicitud horaria' in m for m in contexto['filas'][0]['motivos_circuito']))
+
+    def test_revertir_ajuste_reabre_revision_y_conserva_confirmacion_historica(self):
+        from .services_horario_consolidado import revertir_horario_consolidado
+        self.preparar()
+        self.confirmar()
+        evento = AjusteHorarioConsolidado.objects.get()
+        revertir_horario_consolidado(evento_id=evento.pk, usuario=self.usuario, motivo='Prueba de reversión')
+        self.assertEqual(preparar_circuito(self.sesion, self.produccion.pk)['filas'][0]['etapa'], 'economia')
+        self.assertEqual(RevisionEconomicaConsolidada.objects.count(), 1)
+
+    def test_confirma_toda_la_pagina_y_deja_el_siguiente_registro_pendiente(self):
+        import json
+        self.preparar(numero=21)
+        self.client.force_login(self.usuario)
+        url = reverse('liquidacion:respaldo_fuentes_preview', args=[self.sesion.pk])
+        pagina = self.client.get(url, {'etapa': 'economia'})
+        self.assertEqual(len(pagina.context['pagina']), 20)
+        firmas = pagina.context['firmas']
+        self.assertEqual(len(firmas), 20)
+        respuesta = self.client.post(reverse('liquidacion:circuito_economia', args=[self.sesion.pk]), {
+            'firmas': json.dumps(firmas), 'registros': list(firmas), 'motivo': 'Toda la página de prueba'})
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertEqual(RevisionEconomicaConsolidada.objects.count(), 20)
+        self.assertEqual(AjusteHorarioConsolidado.objects.count(), 20)
+        self.assertEqual(resumir_control_eges_sesion(self.sesion)['pendientes'], 1)
+
+    def test_cambio_de_tarifa_durante_aplicacion_revierte_el_lote(self):
+        self.preparar()
+        firmas = self.propuestas()
+        llamadas = []
+        def construir(*args, **kwargs):
+            llamadas.append(1)
+            if len(llamadas) == 3:
+                Estudios.objects.filter(pk=self.estudio.pk).update(precio_cober=1300, precio_otras_os=1300)
+            return preparar_circuito(*args, **kwargs)
+        with patch('liquidacion.services_circuito_consolidado.preparar_circuito', side_effect=construir):
+            with self.assertRaises(ValidationError):
+                self.confirmar(firmas)
+        self.assertFalse(RevisionEconomicaConsolidada.objects.exists())
+        self.assertFalse(AjusteHorarioConsolidado.objects.exists())
+
+    def test_correccion_explicita_se_exige_solo_para_fuentes_vigentes_elegidas(self):
+        from eges_import.models import ImportBatch
+        from .models import RevisionCruceEgesRegistro
+        registros = self.preparar()
+        otro = ImportBatch.objects.create(usuario=self.usuario, archivo_nombre='otra_fuente_sintetica.xlsx')
+        datos = dict(sesion_contable=self.sesion, registro=registros[0],
+            estado=RevisionCruceEgesRegistro.ESTADO_REQUIERE_CORRECCION,
+            observacion='Revisión sintética', revisado_por=self.usuario)
+        RevisionCruceEgesRegistro.objects.create(batch_eges=otro, **datos)
+        self.assertEqual(preparar_circuito(self.sesion, self.produccion.pk)['filas'][0]['etapa'], 'economia')
+        RevisionCruceEgesRegistro.objects.create(batch_eges=self.batch, **datos)
+        contexto = preparar_circuito(self.sesion, self.produccion.pk)
+        self.assertEqual(contexto['filas'][0]['etapa'], 'revisar')
+        self.assertTrue(any('corrección solicitada' in m for m in contexto['filas'][0]['motivos_circuito']))

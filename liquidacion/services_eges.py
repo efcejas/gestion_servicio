@@ -1571,6 +1571,8 @@ def adjuntar_comparacion_reanalisis_jornadas(preview, sesion, batch, control_act
 def resumir_control_eges_sesion(sesion):
     """Combina el control ECO persistido con el respaldo vigente de tomografia."""
     from .services_respaldo_fuentes import registros_con_respaldo_vigente
+    from .services_circuito_consolidado import seleccion_vigente
+    seleccion = seleccion_vigente(sesion)
 
     control = (
         ControlEgesSesion.objects
@@ -1584,7 +1586,7 @@ def resumir_control_eges_sesion(sesion):
             anulado=False, registroestudio__estudio__tipo='TOM',
         ).values_list('pk', flat=True)
     )
-    respaldados = registros_con_respaldo_vigente(sesion) if control or tomografia_ids else set()
+    respaldados = registros_con_respaldo_vigente(sesion) if tomografia_ids or (control and not seleccion) else set()
     resultados = list(
         control.resultados
         .filter(registro__anulado=False)
@@ -1657,7 +1659,7 @@ def resumir_control_eges_sesion(sesion):
             requieren_correccion += 1
 
     total_actual = _queryset_registros_cruce_eges(sesion).count()
-    return {
+    resumen = {
         'estado': 'COMPLETADO' if control or (tomografia_ids and not total_actual) else 'NO_REALIZADO',
         'control': control,
         'total': len(resultados) + len(tomografia_adicional),
@@ -1679,3 +1681,5 @@ def resumir_control_eges_sesion(sesion):
         'resueltos_tomografia': len(tomografia_ids - tomografia_pendiente),
         'desactualizado': bool(control and total_actual != len(resultados)),
     }
+    from .services_circuito_consolidado import integrar_cierre
+    return integrar_cierre(sesion, resumen, tomografia_ids, tomografia_pendiente, tomografia_correccion)

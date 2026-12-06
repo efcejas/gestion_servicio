@@ -417,11 +417,11 @@
                                     <div class="flex flex-col gap-2 text-xs">
                                         <div class="flex flex-wrap items-center justify-between gap-2">
                                             <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Control EGES + Netterm</span>
-                                            <a href="{% url 'liquidacion:respaldo_fuentes_preview' dato.sesion.pk %}" class="text-xs font-semibold text-indigo-700 underline">Respaldo EGES + Netterm</a>
-                                            <a href="{% if not dato.control_eges.control and dato.control_eges.total_tomografia and dato.control_eges.estado != 'NO_REALIZADO' %}{% url 'liquidacion:respaldo_fuentes_preview' dato.sesion.pk %}{% else %}{% url 'liquidacion:cruce_eges_liquidacion_preview' dato.sesion.pk %}{% endif %}"
+                                            <a href="{% url 'liquidacion:respaldo_fuentes_preview' dato.sesion.pk %}" class="text-xs font-semibold text-indigo-700 underline">Liquidación ECO: respaldo e importes</a>
+                                            {% if dato.control_eges.origen != 'CONSOLIDADO' %}<a href="{% if not dato.control_eges.control and dato.control_eges.total_tomografia and dato.control_eges.estado != 'NO_REALIZADO' %}{% url 'liquidacion:respaldo_fuentes_preview' dato.sesion.pk %}{% else %}{% url 'liquidacion:cruce_eges_liquidacion_preview' dato.sesion.pk %}{% endif %}"
                                                class="inline-flex items-center rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-semibold text-sky-800 hover:bg-sky-200">
-                                                Abrir control
-                                            </a>
+                                                Control anterior
+                                            </a>{% endif %}
                                         </div>
                                         {% if dato.control_eges.estado == 'NO_REALIZADO' %}
                                         <p class="text-slate-600">Control no realizado. Las alertas se generan recien al consolidar el cruce del periodo.</p>

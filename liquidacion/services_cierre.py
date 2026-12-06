@@ -104,6 +104,10 @@ def construir_checklist_cierre_sesion(
             detalle_control_eges += f"; {control_eges['resueltos_respaldo']} respaldado(s) por fuentes complementarias"
         pendientes_control_eges = 0
 
+    if control_eges.get('origen') == 'CONSOLIDADO':
+        detalle_control_eges = (control_eges.get('error_consolidado') or
+            f"Circuito consolidado: {control_eges['resueltos']} resuelto(s); {control_eges['pendientes']} pendiente(s)")
+
     if requisito_rrhh is None:
         requisito_rrhh = evaluar_requisito_rrhh_para_facturar(sesion)
     ultima_preparacion = requisito_rrhh['ultima_preparacion']
@@ -163,7 +167,7 @@ def construir_checklist_cierre_sesion(
         ),
         _item(
             'control_eges',
-            'Control EGES + respaldo de fuentes',
+            'Liquidación ECO: respaldos e importes' if control_eges.get('origen') == 'CONSOLIDADO' else 'Control EGES + respaldo de fuentes',
             estado_control_eges,
             detalle_control_eges,
             pendientes_control_eges,
@@ -184,4 +188,5 @@ def construir_checklist_cierre_sesion(
         'estado_global': _estado_global(items),
         'items': items,
         'proximo_paso': _proximo_paso(items),
+        'circuito_consolidado': control_eges.get('origen') == 'CONSOLIDADO',
     }

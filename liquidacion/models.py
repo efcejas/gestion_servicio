@@ -2073,6 +2073,44 @@ class ValidacionRespaldoFuenteRegistro(models.Model):
         return f"OK de respaldo linea #{self.linea_estudio_id}"
 
 
+class EventoCircuitoConsolidado(models.Model):
+    """Decisiones explícitas del circuito; las consultas nunca crean eventos."""
+    creado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    fecha = models.DateTimeField(default=timezone.now)
+    objects = ValidacionRespaldoFuenteQuerySet.as_manager()
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError('Las decisiones del circuito consolidado son inmutables.')
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError('Las decisiones del circuito consolidado conservan su historial.')
+
+
+class SeleccionLiquidacionConsolidada(EventoCircuitoConsolidado):
+    sesion = models.ForeignKey('SesionContable', on_delete=models.PROTECT, related_name='selecciones_consolidacion')
+    produccion = models.ForeignKey('eges_import.ProduccionValidada', on_delete=models.PROTECT)
+
+
+class RevisionEconomicaConsolidada(EventoCircuitoConsolidado):
+    registro = models.ForeignKey('RegistroEstudiosPorMedico', on_delete=models.PROTECT,
+                                related_name='revisiones_economicas_consolidadas')
+    produccion = models.ForeignKey('eges_import.ProduccionValidada', on_delete=models.PROTECT)
+    firma = models.CharField(max_length=64)
+    vigencia = models.CharField(max_length=64)
+    snapshot_json = models.JSONField(default=dict)
+    motivo = models.TextField()
+    ajuste = models.ForeignKey('AjusteHorarioConsolidado', on_delete=models.PROTECT, null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['registro', 'produccion', 'vigencia'],
+                                               name='liq_revision_economica_vigente_uniq')]
+
+
 class ControlEgesSesion(models.Model):
     objects = ControlesEgesVigentesManager()
     all_objects = models.Manager()

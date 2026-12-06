@@ -23,13 +23,20 @@
             </div>
             <a class="respaldo-volver inline-flex min-h-10 items-center rounded-lg border px-3 text-sm font-semibold text-white" href="{% url 'liquidacion:sesiones_list' %}">← Volver a sesiones</a>
         </div>
-        <div class="mt-6 grid gap-2 sm:grid-cols-3" aria-label="Recorrido del control">
-            <div class="respaldo-paso rounded-xl border p-3"><span class="text-xs font-bold text-indigo-200">1 · Fuentes</span><p class="mt-1 text-sm font-semibold text-white">Elegí EGES, Netterm o una consolidación</p></div>
-            <div class="respaldo-paso rounded-xl border p-3"><span class="text-xs font-bold text-indigo-200">2 · Evidencia</span><p class="mt-1 text-sm font-semibold text-white">Cruce por paciente, fecha, práctica y profesional</p></div>
-            <div class="respaldo-paso rounded-xl border p-3"><span class="text-xs font-bold text-indigo-200">3 · Confirmación</span><p class="mt-1 text-sm font-semibold text-white">Guardá sólo respaldos inequívocos</p></div>
-        </div>
     </header>
 
+    {% include 'liquidacion/includes/circuito_nav.html' %}
+    {% if produccion_validada and puede_confirmar_autoria_eges %}
+        {% if seleccion_circuito.produccion_id == produccion_validada.pk %}
+        <p class="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">Consolidación #{{ produccion_validada.pk }} elegida para esta sesión. Se recupera al volver y se usa en los tres pasos.</p>
+        {% else %}
+        <form method="post" action="{% url 'liquidacion:circuito_seleccionar' sesion.pk %}" class="rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm">
+            {% csrf_token %}<input type="hidden" name="produccion_id" value="{{ produccion_validada.pk }}"><input type="hidden" name="firma" value="{{ produccion_validada.firma }}">
+            <p>Podés usar esta consolidación como fuente del circuito mensual de ecografía. Se conservarán las revisiones y los controles anteriores como historial.</p>
+            <button type="submit" class="mt-2 rounded bg-indigo-700 px-3 py-2 font-semibold text-white" onclick="return confirm('¿Usar esta consolidación para los respaldos, la propuesta económica y el cierre de ecografía de esta sesión? No cambia importes.');">Usar esta consolidación para la sesión</button>
+        </form>
+        {% endif %}
+    {% endif %}
     <div role="note" class="grid gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 sm:grid-cols-[auto_1fr]">
         <span class="flex h-8 w-8 items-center justify-center rounded-full bg-amber-200 font-bold" aria-hidden="true">i</span>
         <p><strong>Este control acredita existencia y autoría.</strong> Puede resolver respaldo de tomografía y ausencia de EGES, pero no certifica cantidades ni horarios económicos ni modifica montos. Las diferencias siguen abiertas en su circuito específico.</p>
@@ -56,7 +63,7 @@
             <p class="mt-2 text-xs font-medium text-amber-800">No hay una consolidación compatible con el período de esta sesión. Podés consultar los lotes manualmente.</p>
             {% endif %}
         </div>
-        <div class="flex items-center gap-3 text-xs font-semibold uppercase tracking-wider text-slate-400"><span class="h-px flex-1 bg-slate-200"></span>Selección manual de lotes<span class="h-px flex-1 bg-slate-200"></span></div>
+        <details {% if not produccion_validada %}open{% endif %}><summary class="cursor-pointer text-sm font-semibold text-slate-700">Lotes de origen y selección manual</summary>
         <div class="grid gap-4 lg:grid-cols-2">
             <fieldset data-lote-picker="eges" class="min-w-0 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
                 <legend class="px-1 text-sm font-bold text-slate-900">1 · Lotes EGES</legend>
@@ -102,6 +109,7 @@
                 </div>
             </fieldset>
         </div>
+        </details>
         <div class="flex flex-wrap items-end justify-between gap-3 border-t border-slate-200 pt-4">
             <div class="w-full max-w-xs">
                 <label for="estado-respaldo" class="mb-1 block text-xs font-semibold uppercase text-slate-600">Filtrar por estado</label>

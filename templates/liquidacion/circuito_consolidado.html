@@ -1,0 +1,102 @@
+{% extends 'layouts/base_portal_liquidacion.html' %}
+{% block title %}Liquidación desde consolidación{% endblock %}
+{% block content %}
+<div class="mx-auto max-w-7xl space-y-5 p-5 text-slate-800">
+    <header class="rounded-2xl bg-slate-900 p-6 text-white">
+        <p class="text-sm">Liquidación · {{ sesion.mes }}/{{ sesion.año }} · {{ sesion.get_estado_display }}</p>
+        <h1 class="mt-2 text-2xl font-bold">{% if etapa == 'cierre' %}Resumen y cierre{% else %}Propuesta económica de ecografía{% endif %}</h1>
+        <p class="mt-2 text-sm">Consolidación #{{ seleccion_circuito.produccion_id }}. Las decisiones guardadas se conservan. Consultar no modifica registros ni importes.</p>
+    </header>
+    {% include 'liquidacion/includes/circuito_nav.html' %}
+    {% if error %}<p role="alert" class="rounded bg-amber-100 p-4 text-amber-950">{{ error }}</p>{% endif %}
+    {% if circuito %}
+    <div class="flex flex-wrap gap-4 rounded-xl border border-slate-200 bg-white p-4 text-sm">
+        <span>Con diferencias de respaldo: <strong>{{ circuito.resumen.respaldo|default:0 }}</strong></span>
+        <span>Respaldos por confirmar: <strong>{{ circuito.resumen.confirmar_respaldo|default:0 }}</strong></span>
+        <span>Importes por revisar: <strong>{{ circuito.resumen.economia|default:0 }}</strong></span>
+        <span>Revisión individual: <strong>{{ circuito.resumen.revisar|default:0 }}</strong></span>
+        <span>Revisiones económicas confirmadas: <strong>{{ circuito.resumen.confirmada|default:0 }}</strong></span>
+    </div>
+    {% endif %}
+    {% if etapa == 'cierre' %}
+        <p>Este resumen conserva los controles de solicitudes, consistencia y RRHH. La fuente elegida reemplaza la revisión repetida de ecografía del control anterior.</p>
+        {% if checklist %}<ul class="space-y-2">{% for item in checklist.items %}<li class="rounded border border-slate-200 bg-white p-3"><strong>{{ item.label }}</strong> · {{ item.estado }} · {{ item.detalle }}</li>{% endfor %}</ul>{% endif %}
+        <a class="inline-block rounded bg-indigo-700 px-4 py-2 text-white" href="{% url 'liquidacion:sesiones_list' %}#sesion-card-{{ sesion.pk }}">Volver a la sesión para cerrar, preparar RRHH o facturar</a>
+    {% else %}
+        <form method="get" class="flex flex-wrap items-end gap-3">
+            <input type="hidden" name="etapa" value="economia">
+            <label>Mostrar <select name="mostrar" class="ml-2 rounded border p-2"><option value="pendientes" {% if mostrar == 'pendientes' %}selected{% endif %}>Pendientes</option><option value="confirmadas" {% if mostrar == 'confirmadas' %}selected{% endif %}>Confirmadas</option><option value="todas" {% if mostrar == 'todas' %}selected{% endif %}>Todas</option></select></label>
+            <button class="rounded border px-3 py-2">Consultar propuesta</button>
+        </form>
+        {% if pagina %}
+        <p class="text-sm">{{ pagina.paginator.count }} registros · Página {{ pagina.number }} de {{ pagina.paginator.num_pages }} · Hasta 20 registros por página.</p>
+        <form method="post" action="{% url 'liquidacion:circuito_economia' sesion.pk %}" id="confirmar-economia" class="space-y-4">
+            {% csrf_token %}<input type="hidden" name="firmas" id="firmas-economia">
+            <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                <table class="w-full text-left text-sm"><thead><tr><th class="p-3">Seleccionar / registro</th><th class="p-3">Respaldo y estado</th><th class="p-3">Horario</th><th class="p-3">Importe actual → propuesto</th></tr></thead>
+                <tbody>{% for item in pagina %}<tr class="border-t border-slate-200">
+                    <td class="p-3">{% if item.propuesta and puede_confirmar %}<input type="checkbox" name="registros" value="{{ item.registro.pk }}" aria-label="Confirmar registro {{ item.registro.pk }}" data-economia-seleccionar data-actual="{{ item.propuesta.datos.monto_anterior }}" data-propuesto="{{ item.propuesta.datos.monto_nuevo }}">{% endif %}
+                        <strong>#{{ item.registro.pk }} · {{ item.registro.medico.get_full_name }}</strong><p>{{ item.registro.apellido_paciente }}, {{ item.registro.nombre_paciente }} · {{ item.registro.fecha_del_informe|date:'d/m/Y' }}</p>
+                        {% for linea in item.lineas %}<p>{{ linea.practica }}</p>{% endfor %}
+                        <a class="text-indigo-700 underline" href="{% url 'liquidacion:registroestudios_admin_detalle' item.registro.pk %}">Inspeccionar / anular</a>
+                    </td>
+                    <td class="p-3">{% if item.revision_economica %}<strong>Confirmada</strong><p>{{ item.revision_economica.motivo }}</p><small>{{ item.revision_economica.fecha|date:'d/m/Y H:i' }} · {{ item.revision_economica.creado_por.get_username }}</small>
+                        {% if item.revision_economica.ajuste_id %}<p><a class="text-indigo-700 underline" href="{% url 'liquidacion:horario_consolidado' item.registro.pk produccion_validada.pk %}">Ver ajuste / revertir</a></p>{% endif %}
+                        {% elif item.propuesta %}<strong>Lista para confirmar</strong><p>{% if item.propuesta.cambia %}Ajuste propuesto con historial.{% else %}Importe y horario sin cambios.{% endif %}</p>
+                        {% else %}<strong>Pendiente</strong><p>{{ item.error_economico }}</p>{% for motivo in item.motivos_circuito %}<p>{{ motivo }}</p>{% endfor %}
+                        {% if item.etapa == 'respaldo' or item.etapa == 'confirmar_respaldo' %}<a class="text-indigo-700 underline" href="{% url 'liquidacion:respaldo_fuentes_preview' sesion.pk %}">Resolver o confirmar respaldo</a>{% endif %}{% endif %}
+                    </td>
+                    <td class="p-3">{% if item.propuesta %}{{ item.propuesta.datos.horario_anterior }} → {{ item.propuesta.datos.horario_nuevo }}{% elif item.revision_economica %}{{ item.registro.horario }}{% else %}Por revisar{% endif %}</td>
+                    <td class="p-3">{% if item.propuesta %}${{ item.propuesta.datos.monto_anterior }} → ${{ item.propuesta.datos.monto_nuevo }}<p>Diferencia: ${{ item.propuesta.diferencia }}</p>
+                        {% for fuente in item.propuesta.datos.evidencia_horario.fuentes %}<small>{{ fuente.origen }} · {{ fuente.fecha }} · {{ fuente.hora }}</small>{% endfor %}
+                        {% elif item.revision_economica %}${{ item.registro.monto_calculado }}{% else %}No hay propuesta segura{% endif %}</td>
+                </tr>{% empty %}<tr><td colspan="4" class="p-5">No hay registros en esta vista.</td></tr>{% endfor %}</tbody></table>
+            </div>
+            {% if puede_confirmar %}<div class="rounded-xl border border-indigo-200 bg-indigo-50 p-4">
+                <p>Totales de las propuestas visibles: ${{ total_actual }} → ${{ total_propuesto }}. Sólo se aplicarán los registros seleccionados.</p>
+                <div class="my-3 flex flex-wrap gap-3"><button type="button" id="seleccionar-economia" class="rounded border bg-white px-3 py-2">Seleccionar propuestas visibles</button><span id="contador-economia" role="status">0 seleccionados</span><span id="total-seleccion-economia" role="status"></span></div>
+                <label for="motivo-economia" class="block font-semibold">Motivo de la confirmación económica</label><textarea name="motivo" id="motivo-economia" maxlength="2000" required class="my-2 block w-full rounded border p-2" rows="2"></textarea>
+                <button id="aplicar-economia" disabled class="rounded bg-indigo-700 px-4 py-2 font-semibold text-white disabled:opacity-50">Confirmar propuestas seleccionadas</button>
+                <p class="mt-2 text-sm">Los ajustes se aplican con historial y posibilidad de reversión. Confirmar importes no cierra ni paga la sesión.</p>
+            </div>{% endif %}
+        </form>
+        <nav class="flex gap-4 text-sm">{% if pagina.has_previous %}<a class="underline" href="?etapa=economia&mostrar={{ mostrar }}&page={{ pagina.previous_page_number }}">Anterior</a>{% endif %}{% if pagina.has_next %}<a class="underline" href="?etapa=economia&mostrar={{ mostrar }}&page={{ pagina.next_page_number }}">Siguiente</a>{% endif %}</nav>
+        {% endif %}
+    {% endif %}
+</div>
+{{ firmas|json_script:'datos-firmas-economia' }}
+<script>
+const formEconomia = document.getElementById('confirmar-economia');
+if (formEconomia) {
+    document.getElementById('firmas-economia').value = document.getElementById('datos-firmas-economia').textContent;
+    const controles = Array.from(formEconomia.querySelectorAll('[data-economia-seleccionar]'));
+    const boton = document.getElementById('aplicar-economia');
+    const dinero = centavos => (centavos / 100).toLocaleString('es-AR', {style: 'currency', currency: 'ARS'});
+    const totales = () => controles.filter(control => control.checked).reduce((suma, control) => ({
+        actual: suma.actual + Math.round(Number(control.dataset.actual) * 100),
+        nuevo: suma.nuevo + Math.round(Number(control.dataset.propuesto) * 100),
+    }), {actual: 0, nuevo: 0});
+    const actualizar = () => {
+        const seleccionados = controles.filter(control => control.checked).length;
+        const contador = document.getElementById('contador-economia');
+        if (contador) contador.textContent = `${seleccionados} seleccionados`;
+        if (boton) boton.disabled = seleccionados === 0;
+        const total = document.getElementById('total-seleccion-economia');
+        const montos = totales();
+        if (total) total.textContent = `${dinero(montos.actual)} → ${dinero(montos.nuevo)}`;
+    };
+    controles.forEach(control => control.addEventListener('change', actualizar));
+    document.getElementById('seleccionar-economia')?.addEventListener('click', () => {
+        const marcar = controles.some(control => !control.checked);
+        controles.forEach(control => control.checked = marcar);
+        actualizar();
+    });
+    formEconomia.addEventListener('submit', evento => {
+        const n = controles.filter(control => control.checked).length;
+        const montos = totales();
+        if (!n || !window.confirm(`¿Confirmar ${n} registros: ${dinero(montos.actual)} → ${dinero(montos.nuevo)}? Puede cambiar horario e importe; quedará historial.`)) evento.preventDefault();
+    });
+    actualizar();
+}
+</script>
+{% endblock %}

@@ -1,0 +1,11 @@
+<nav aria-label="Pasos de liquidación" class="flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-3 text-sm">
+    <a class="rounded px-3 py-2 {% if etapa == 'respaldo' %}bg-indigo-700 text-white{% else %}text-indigo-800{% endif %}" href="{% url 'liquidacion:respaldo_fuentes_preview' sesion.pk %}">1 · Respaldos</a>
+    {% if seleccion_circuito %}
+        <a class="rounded px-3 py-2 {% if etapa == 'economia' %}bg-indigo-700 text-white{% else %}text-indigo-800{% endif %}" href="{% url 'liquidacion:respaldo_fuentes_preview' sesion.pk %}?etapa=economia">2 · Horario e importes</a>
+        <a class="rounded px-3 py-2 {% if etapa == 'cierre' %}bg-indigo-700 text-white{% else %}text-indigo-800{% endif %}" href="{% url 'liquidacion:respaldo_fuentes_preview' sesion.pk %}?etapa=cierre">3 · Resumen y cierre</a>
+    {% else %}
+        <span aria-disabled="true" class="rounded px-3 py-2 text-slate-500">2 · Horario e importes</span>
+        <span aria-disabled="true" class="rounded px-3 py-2 text-slate-500">3 · Resumen y cierre</span>
+        <span class="px-3 py-2 text-slate-600">Elegí una consolidación y pulsá «Usar esta consolidación para la sesión».</span>
+    {% endif %}
+</nav>

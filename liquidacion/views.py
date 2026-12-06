@@ -210,6 +210,11 @@ def _enriquecer_checklist_cierre_visual(checklist, sesion):
         'lista_para_facturar': 'Completar pasos previos y ejecutar la transicion correspondiente.',
         'sesion_pagada': 'Confirmar pago cuando la sesion este FACTURADA.',
     }
+    if checklist.get('circuito_consolidado'):
+        urls_por_item['control_eges'] = reverse('liquidacion:respaldo_fuentes_preview', args=[sesion_pk]) + '?etapa=cierre'
+        labels_cortos['control_eges'] = 'Liquidación ECO'
+        ayuda_por_item['control_eges'] = 'Resolver los pendientes de respaldo e importes de la consolidación elegida.'
+        resolver_por_item['control_eges'] = 'Continuar el circuito único de liquidación de ecografía.'
 
     for item in checklist.get('items', []):
         key = item.get('key')
@@ -1949,10 +1954,21 @@ class RespaldoFuentesPreviewView(LoginRequiredMixin, UserPassesTestMixin, Templa
     def handle_no_permission(self):
         return redirect('home')
 
+    def get(self, request, *args, **kwargs):
+        if request.GET.get('etapa') in {'economia', 'cierre'}:
+            from .views_circuito_consolidado import economia_circuito
+            return economia_circuito(request, pk=kwargs['pk'])
+        return super().get(request, *args, **kwargs)
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         sesion = get_object_or_404(SesionContable, pk=self.kwargs['pk'])
         datos = self.request.GET.copy() if self.request.GET else None
+        from .services_circuito_consolidado import seleccion_vigente
+        seleccion = seleccion_vigente(sesion)
+        if seleccion and not (datos and (datos.get('produccion_validada') or datos.getlist('lotes_eges') or datos.getlist('lotes_netterm'))):
+            datos = datos or QueryDict('', mutable=True)
+            datos['produccion_validada'] = str(seleccion.produccion_id)
         produccion_validada = None
         error_produccion = ''
         if datos and datos.get('produccion_validada'):
@@ -1987,6 +2003,7 @@ class RespaldoFuentesPreviewView(LoginRequiredMixin, UserPassesTestMixin, Templa
         filtros.pop('page', None)
         filtros['confirmacion'] = self.request.GET.get('confirmacion', 'pendientes')
         context.update(sesion=sesion, form=form, preview=preview, pagina=pagina,
+                       seleccion_circuito=seleccion, etapa='respaldo',
                        puede_confirmar_autoria_eges=(self.request.user.is_active
                            and (self.request.user.is_superuser or self.request.user.rol == 'jefe_servicio')
                            and sesion.estado in {'ABIERTA', 'REVISION'}),

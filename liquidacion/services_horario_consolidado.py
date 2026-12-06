@@ -16,8 +16,9 @@ from .services_eges import horario_residente_por_hora_inicio_eges
 from .services_respaldo_fuentes import construir_preview_respaldo_fuentes
 
 
-def _permiso(usuario):
-    if not usuario.is_authenticated or not (usuario.is_superuser or usuario.rol == 'jefe_servicio'):
+def _permiso(usuario, *, lectura=False):
+    if not usuario.is_authenticated or not (usuario.is_superuser or usuario.rol == 'jefe_servicio'
+                                           or (lectura and usuario.rol == 'administrativo')):
         raise ValidationError('Solo jefatura o superusuario puede aplicar horarios consolidados.')
 
 
@@ -40,13 +41,14 @@ def validar_reversion_consolidada(evento, registro):
         raise ValidationError('El registro o sus prácticas cambiaron, o la sesión está cerrada; requiere revisión manual.')
 
 
-def evidencia_horario(registro, produccion):
+def evidencia_horario(registro, produccion, *, preview=None):
     if registro.anulado or not registro.fecha_del_informe or registro.fecha_del_informe < date(2026, 10, 1):
         raise ValidationError('Registro anulado o anterior a la vigencia del control horario.')
     if registro.medico.rol != 'medico_residente':
         raise ValidationError('Este ajuste horario aplica a residentes; los otros roles conservan sus reglas.')
-    preview = construir_preview_respaldo_fuentes(sesion=registro.sesion_contable,
-                                                 produccion_validada_id=produccion.pk)
+    if preview is None:
+        preview = construir_preview_respaldo_fuentes(sesion=registro.sesion_contable,
+                                                     produccion_validada_id=produccion.pk)
     item = next((item for item in preview['resultados'] if item['registro'].pk == registro.pk), None)
     if not item or item['estado_respaldo'] != 'OK_RESPALDO':
         raise ValidationError('Todas las prácticas deben tener respaldo inequívoco.')
@@ -100,8 +102,8 @@ def evidencia_horario(registro, produccion):
             'produccion_id': produccion.pk, 'registro_id': registro.pk}
 
 
-def construir_plan_horario_consolidado(*, registro_id, produccion_id, usuario):
-    _permiso(usuario)
+def construir_plan_horario_consolidado(*, registro_id, produccion_id, usuario, _preview=None):
+    _permiso(usuario, lectura=True)
     registro = RegistroEstudiosPorMedico.objects.select_related('medico', 'sesion_contable').get(pk=registro_id)
     if registro.sesion_contable.estado not in {'ABIERTA', 'REVISION'}:
         raise ValidationError('La sesión debe estar abierta o en revisión.')
@@ -112,7 +114,7 @@ def construir_plan_horario_consolidado(*, registro_id, produccion_id, usuario):
     produccion = ProduccionValidada.objects.filter(pk=produccion_id).first()
     if not produccion:
         raise ValidationError('La consolidación no existe o fue retirada.')
-    evidencia = evidencia_horario(registro, produccion)
+    evidencia = evidencia_horario(registro, produccion, preview=_preview)
     actual = registro.calcular_monto().quantize(Decimal('.01'))
     if actual != registro.monto_calculado:
         raise ValidationError('El monto guardado difiere del cálculo vigente; revisalo antes de aplicar.')
@@ -130,7 +132,7 @@ def construir_plan_horario_consolidado(*, registro_id, produccion_id, usuario):
 
 
 @transaction.atomic
-def aplicar_horario_consolidado(*, registro_id, produccion_id, firma, usuario, motivo):
+def aplicar_horario_consolidado(*, registro_id, produccion_id, firma, usuario, motivo, _preview=None):
     _permiso(usuario)
     motivo = (motivo or '').strip()
     if not motivo or len(motivo) > 2000:
@@ -142,11 +144,11 @@ def aplicar_horario_consolidado(*, registro_id, produccion_id, firma, usuario, m
     if not produccion or produccion.retirado:
         raise ValidationError('La consolidación fue retirada o ya no está disponible.')
     list(RegistroEstudio.objects.select_for_update().filter(registro_id=registro_id))
-    plan = construir_plan_horario_consolidado(registro_id=registro_id, produccion_id=produccion_id, usuario=usuario)
+    plan = construir_plan_horario_consolidado(registro_id=registro_id, produccion_id=produccion_id, usuario=usuario, _preview=_preview)
     fuentes = plan['datos']['evidencia']['fuentes']
     list(EgesRow.objects.select_for_update().filter(pk__in=[f['fila_id'] for f in fuentes if f['origen'] == 'EGES']))
     list(NettermFila.objects.select_for_update().filter(pk__in=[f['fila_id'] for f in fuentes if f['origen'] == 'NETTERM']))
-    plan = construir_plan_horario_consolidado(registro_id=registro_id, produccion_id=produccion_id, usuario=usuario)
+    plan = construir_plan_horario_consolidado(registro_id=registro_id, produccion_id=produccion_id, usuario=usuario, _preview=_preview)
     if plan['firma'] != firma:
         raise ValidationError('La propuesta cambió. Consultala nuevamente antes de confirmar.')
     datos, registro = plan['datos'], plan['registro']

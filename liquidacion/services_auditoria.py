@@ -1198,6 +1198,16 @@ def evaluar_gate_consistencia_sesion(sesion, estado_destino):
         sesion.practicas.filter(anulado=False).select_related('medico', 'sesion_contable').prefetch_related('registroestudio_set__estudio')
     )
     guardias = list(sesion.guardias_pasivas.all())
+    if estado_destino in {'CERRADA', 'FACTURADA', 'PAGADA'}:
+        from .services_circuito_consolidado import seleccion_vigente, resumen_cierre_consolidado
+        seleccion = seleccion_vigente(sesion)
+        if seleccion:
+            try:
+                resumen = resumen_cierre_consolidado(sesion, seleccion)
+                if resumen['pendientes']:
+                    resultado['bloqueantes'].append(f"Circuito consolidado ECO: {resumen['pendientes']} registro(s) pendientes de respaldo o revisión económica.")
+            except ValidationError as error:
+                resultado['bloqueantes'].append('Circuito consolidado ECO: ' + '; '.join(error.messages))
 
     if estado_destino in {'FACTURADA', 'PAGADA'} and not practicas and not guardias:
         _agregar_issue(
