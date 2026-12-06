@@ -167,6 +167,19 @@ def construir_revision_respaldo(*, relacion, produccion=None, eges_ids=(), nette
             except (AttributeError, InvalidOperation, ValueError):
                 cantidad_valida = False
             puede_resolver = bool(puede_resolver and cantidad_valida)
+            puede_confirmar_autoria_jefatura = bool(
+                es_eges
+                and produccion
+                and fila.pk in incluidas['EGES']
+                and fila.pk not in excluidas['EGES']
+                and coincide_documento
+                and cantidad_valida
+                and not fila.es_insumo
+                and str(fila.estado_turno or '').strip().casefold() == 'informado'
+                and diferencias == [
+                    'Profesional no coincide en las columnas admitidas de esta fuente.'
+                ]
+            )
             confianza = 'MANUAL'
             if puede_resolver:
                 confianza = 'CORRECCION_SEGURA' if diferencias else 'AUTOMATICO'
@@ -181,10 +194,27 @@ def construir_revision_respaldo(*, relacion, produccion=None, eges_ids=(), nette
                 pertenencia=pertenencia, en_seleccion=en_seleccion,
                 diferencias=diferencias, coincide_documento=coincide_documento,
                 puede_resolver_jefatura=puede_resolver,
+                puede_confirmar_autoria_jefatura=puede_confirmar_autoria_jefatura,
                 requiere_correccion=bool(diferencias),
                 confianza=confianza,
                 observacion='' if es_eges else fila.get_clase_observacion_display()))
-        resultados.append(dict(fuente=fuente, candidatos=candidatos, truncado=len(filas) > LIMITE_CANDIDATOS))
+        candidatos.sort(key=lambda candidato: (
+            not candidato['coincide_documento'],
+            candidato['detalle'].get(
+                'fecha_turno' if fuente == 'EGES' else 'fecha_realizacion'
+            ) != registro.fecha_del_informe,
+            len(candidato['diferencias']),
+        ))
+        relevantes = [candidato for candidato in candidatos if candidato['coincide_documento']]
+        resultados.append(dict(
+            fuente=fuente,
+            candidatos=candidatos,
+            candidatos_principales=relevantes or candidatos,
+            candidatos_por_nombre=[] if not relevantes else [
+                candidato for candidato in candidatos if not candidato['coincide_documento']
+            ],
+            truncado=len(filas) > LIMITE_CANDIDATOS,
+        ))
     return dict(
         relacion=relacion,
         practica=relacion.estudio.nombre,
@@ -239,6 +269,7 @@ def construir_revision_respaldo_registro(*, registro, produccion=None, eges_ids=
             for grupo in practica['grupos']:
                 for candidato in grupo['candidatos']:
                     candidato['puede_resolver_jefatura'] = False
+                    candidato['puede_confirmar_autoria_jefatura'] = False
     return {
         'registro': registro,
         'practicas': practicas,
@@ -340,7 +371,9 @@ def preparar_resolucion_respaldo(*, registro, relacion_id, produccion, fila_id):
         for grupo in practica['grupos']:
             for candidato in grupo['candidatos']:
                 if candidato['fuente'] == 'EGES' and candidato['fila_id'] == int(fila_id):
-                    if not candidato['puede_resolver_jefatura']:
+                    if not (
+                            candidato['puede_resolver_jefatura']
+                            or candidato['puede_confirmar_autoria_jefatura']):
                         raise ValidationError(
                             'Este candidato no permite corrección administrativa por jefatura.'
                         )
@@ -458,6 +491,11 @@ def resolver_respaldo_jefatura(*, sesion_id, registro_id, relacion_id, produccio
             'archivo': str(candidato['archivo']),
             'produccion_id': produccion.pk,
             'firma_produccion': produccion.firma,
+            'tipo_resolucion': (
+                    'AUTORIA_JEFATURA'
+                    if candidato.get('puede_confirmar_autoria_jefatura')
+                else 'CORRECCION_DATOS_CANONICOS'
+            ),
             'huella': hashlib.sha256(json.dumps(
                 [antes, despues, candidato['fuente'], candidato['fila_id']],
                 sort_keys=True,

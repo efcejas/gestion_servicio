@@ -76,9 +76,9 @@
             <div class="grid gap-4 p-4 xl:grid-cols-2">
                 {% for grupo in practica.grupos %}
                 <section class="rounded-lg border border-slate-200">
-                    <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3"><h4 class="font-bold text-slate-900">{{ grupo.fuente }}</h4><span class="text-xs font-semibold text-slate-600">{{ grupo.candidatos|length }} candidato{{ grupo.candidatos|length|pluralize }}</span></div>
+                    <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3"><h4 class="font-bold text-slate-900">{{ grupo.fuente }}</h4><span class="text-xs font-semibold text-slate-600">{{ grupo.candidatos_principales|length }} relevante{{ grupo.candidatos_principales|length|pluralize }}</span></div>
                     <div class="divide-y divide-slate-100">
-                        {% for candidato in grupo.candidatos %}
+                        {% for candidato in grupo.candidatos_principales %}
                         <article class="p-4">
                             <div class="flex flex-wrap items-start justify-between gap-2">
                                 <div><p class="font-bold text-slate-950">{{ candidato.paciente|default:'Paciente no identificado' }}</p><p class="text-xs text-slate-500">Fila #{{ candidato.fila_id }} · {{ candidato.archivo }}{% if candidato.pedido %} · Pedido {{ candidato.pedido }}{% endif %}</p></div>
@@ -127,11 +127,47 @@
                                 </form>
                             </details>
                             {% endif %}
+                            {% if candidato.puede_confirmar_autoria_jefatura and puede_resolver_respaldo %}
+                            <details class="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3">
+                                <summary class="cursor-pointer text-sm font-bold text-amber-950">Confirmar autoría por jefatura</summary>
+                                <p class="mt-2 text-xs leading-5 text-amber-900">Paciente, fecha, práctica, cantidad y estado coinciden, pero la fuente no acredita a {{ registro.medico.get_full_name }} como informante/actuante. Jefatura puede confirmar la autoría si verificó el caso; la discrepancia original se conserva.</p>
+                                <form method="post" class="mt-3 space-y-2">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="relacion_id" value="{{ practica.relacion.pk }}">
+                                    <input type="hidden" name="fila_id" value="{{ candidato.fila_id }}">
+                                    <input type="hidden" name="produccion_validada" value="{{ revision.produccion.pk }}">
+                                    {% for lote_id in revision.produccion.lotes_eges_ids %}<input type="hidden" name="lotes_eges" value="{{ lote_id }}">{% endfor %}
+                                    {% for lote_id in revision.produccion.lotes_netterm_ids %}<input type="hidden" name="lotes_netterm" value="{{ lote_id }}">{% endfor %}
+                                    <input type="hidden" name="page" value="{{ request.GET.page|default:'1' }}">
+                                    <input type="hidden" name="estado_respaldo" value="{{ request.GET.estado_respaldo|default:'' }}">
+                                    <input type="hidden" name="confirmacion" value="{{ request.GET.confirmacion|default:'pendientes' }}">
+                                    <input type="hidden" name="profesional" value="{{ request.GET.profesional|default:'' }}">
+                                    <input type="hidden" name="q" value="{{ request.GET.q|default:'' }}">
+                                    <label for="motivo-autoria-{{ practica.relacion.pk }}-{{ candidato.fila_id }}" class="block text-xs font-bold text-amber-950">Cómo verificaste la autoría</label>
+                                    <textarea id="motivo-autoria-{{ practica.relacion.pk }}-{{ candidato.fila_id }}" name="motivo" rows="3" required minlength="5" maxlength="2000" class="w-full rounded-lg border border-amber-300 bg-white p-2 text-sm" placeholder="Indicá dónde verificaste que la práctica fue realizada por el profesional declarado."></textarea>
+                                    <button type="submit" class="inline-flex min-h-10 items-center rounded-lg bg-amber-700 px-4 text-sm font-bold text-white hover:bg-amber-800" onclick="return confirm('¿Confirmar la autoría verificada por jefatura? La fuente original y su discrepancia quedarán conservadas.');">Confirmar autoría</button>
+                                </form>
+                            </details>
+                            {% endif %}
                         </article>
                         {% empty %}
                         <div class="p-4"><p class="font-semibold text-slate-800">No se encontraron candidatos cercanos.</p><p class="mt-1 text-sm text-slate-600">Verificá si falta el archivo, si el informe todavía no está definitivo o si la identidad/fecha requiere otra búsqueda.</p></div>
                         {% endfor %}
                     </div>
+                    {% if grupo.candidatos_por_nombre %}
+                    <details class="border-t border-slate-200 bg-slate-50">
+                        <summary class="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-700">Otros {{ grupo.candidatos_por_nombre|length }} candidatos por similitud de nombre (no coinciden en DNI)</summary>
+                        <div class="divide-y divide-slate-100 bg-white">
+                            {% for candidato in grupo.candidatos_por_nombre %}
+                            <article class="p-4 text-sm">
+                                <p class="font-bold text-slate-900">{{ candidato.paciente|default:'Paciente no identificado' }}</p>
+                                <p class="mt-1 text-xs text-slate-500">{{ grupo.fuente }} fila #{{ candidato.fila_id }} · DNI {{ candidato.documento|default:'No informado' }} · {{ candidato.practica|default:'Sin práctica' }}</p>
+                                <p class="mt-2 text-xs font-semibold text-amber-800">Descartado como principal: el DNI no coincide con {{ registro.dni_paciente }}.</p>
+                            </article>
+                            {% endfor %}
+                        </div>
+                    </details>
+                    {% endif %}
                     {% if grupo.truncado %}<p class="border-t border-slate-200 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900">Se alcanzó el límite; refiná los datos de origen antes de interpretar este resultado como exhaustivo.</p>{% endif %}
                 </section>
                 {% endfor %}

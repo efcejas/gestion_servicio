@@ -14,6 +14,19 @@ Completar y probar un circuito real de ecografía por profesional: producción c
 - No borrar bases, lotes o revisiones para reiniciar una prueba. No ejecutar acciones reales sobre pacientes/importes para validar código.
 - Publicar en GitHub y desplegar en Heroku son operaciones distintas. Informar por separado commit, push, migraciones necesarias y despliegue realmente observado.
 
+## Retoma de Codex después de esta sesión
+
+1. Comprobar `git log -5 --oneline` y que `origin/feature/liquidacion-copilot-specialization` coincida con el `HEAD` publicado.
+2. Confirmar en Heroku que `liquidacion.0063_resolucion_respaldo_registro` figura aplicada.
+3. Probar un caso de autoría en noviembre con Ana Belén:
+   - abrir “Revisar este caso”;
+   - verificar que sólo el candidato del DNI quede abierto;
+   - confirmar autoría con motivo y comprobar la discrepancia conservada;
+   - volver a Respaldos y verificar OK;
+   - pasar a Horario e importes para aprobar monto.
+4. El siguiente desarrollo esperado, si la prueba es satisfactoria, es mejorar la confirmación masiva de autoría segura, sin automatizarla cuando la fuente atribuye la práctica a otra persona.
+5. Mantener TC, recarga incremental y evidencia manual externa fuera de este alcance inmediato.
+
 ## Cambios publicados
 
 | Commit | Resultado |
@@ -22,8 +35,13 @@ Completar y probar un circuito real de ecografía por profesional: producción c
 | `398ba97a` | Tarjetas y navegación unificadas; contexto de paciente/fuentes; actual vs propuesto; retorno desde detalles. |
 | `9e2c76dc` | Filtros por etapa y profesional, búsqueda, avance ECO por profesional y documentación de recarga pendiente. |
 | `ed7ff000` | Tarjeta verde para propuesta lista, instrucciones de confirmación y distinción respecto de una revisión ya confirmada. |
+| `179823d1` | Ficha diagnóstica «Revisar este caso», candidatos EGES/Netterm y retorno conservando contexto. |
+| `ca6f4b7a` | Recuperación de consolidación para enlaces incompletos; filtros, contadores, navegación y paginación coherentes. |
+| `85ba7cd1` | Candidatos de la ficha limitados al mes exacto de la sesión y badge/acción separados visualmente. |
+| `229d5cbf` | Resolución auditada por jefatura; migración `0063`; corrección de fecha/práctica y recálculo económico. |
+| `e9dcb570` | Clasificación de confianza y resolución masiva de correcciones seguras por página. |
 
-Estos commits se subieron a `origin/feature/liquidacion-copilot-specialization`. El último push verificado es `ed7ff000`. Consultar Git si hubo cambios posteriores.
+Estos commits se subieron a `origin/feature/liquidacion-copilot-specialization`. Antes de continuar con el trabajo actual, verificar con Git el último push y el despliegue Heroku. Los commits `229d5cbf` y posteriores requieren la migración `0063_resolucion_respaldo_registro`.
 
 ## Funcionamiento actual que hay que conservar
 
@@ -70,9 +88,27 @@ Usar como referencia `templates/liquidacion/respaldo_fuentes_preview.html` y `te
 
 ### 2. Resolver alertas con menos saltos
 
-Implementado en el checkout, pendiente de publicación: **Revisar este caso** abre una ficha read-only para registros con diferencias o sin respaldo. La ficha conserva selección/filtros/página, muestra candidatos EGES y Netterm aunque no coincidan, explica cada diferencia e indica si la fila está incluida, excluida, pendiente o fuera de la consolidación. Deriva al detalle del registro, a la selección/consolidación o a las fuentes disponibles; no aprueba evidencia, no escribe y no toca importes/horarios.
+Implementado y publicado: **Revisar este caso** abre una ficha que conserva selección/filtros/página y permite:
 
-La resolución de la evidencia dentro de la consolidación conserva las acciones existentes. Falta completar y validar los siguientes comportamientos:
+- confirmar respaldo EGES exacto;
+- corregir fecha/práctica desde una fila EGES canónica;
+- resolver varias correcciones seguras de la página;
+- dejar evento inmutable con antes/después, fuente, fila, autor, motivo y monto;
+- pasar el registro a OK de respaldo y continuar luego por Horario e importes.
+
+No se automatizan identidad, cantidad, fuente excluida, doble asignación ni sesión cerrada/facturada/pagada. La resolución de casos con autoridad dudosa debe conservar la discrepancia original y exigir decisión expresa de jefatura.
+
+Trabajo de esta retoma posterior a `e9dcb570` (pendiente de commit/push al momento de esta nota):
+
+- La ficha prioriza un único candidato con DNI coincidente.
+- Los homónimos encontrados sólo por apellido/nombre quedan en un detalle colapsado.
+- Si paciente, fecha, práctica, cantidad y estado coinciden pero la autoría de la fuente no coincide, se ofrece **Confirmar autoría por jefatura** con motivo obligatorio.
+- Caso real revisado Ana Belén:
+  - #9419: EGES fila `224672`, DNI `39331237`, fecha/práctica correctas; EGES atribuye a Maira Hernández y Netterm no informa autoría.
+  - #9474: EGES fila `224791`, DNI `3866595`, fecha/práctica correctas; EGES atribuye a Yefferson Salinas y Netterm no informa autoría.
+  - Ambos no deben resolverse automáticamente: sí pueden resolverse con verificación humana de jefatura, conservando la atribución original contradictoria.
+
+Falta completar y validar:
 
 - Completar en la ficha la visualización de decisiones vigentes y su trazabilidad, sin pedir dos veces la misma resolución.
 - En «Sin respaldo», distinguir archivo/período incompleto, diferencia de identidad/código y declaración incorrecta. No aprobar evidencia inexistente para hacer desaparecer una alerta.
@@ -109,12 +145,12 @@ Pruebas focales: `liquidacion.tests_circuito_consolidado`, `liquidacion.tests_re
 
 Última validación de ficha de respaldo: 80 pruebas Django de circuito/respaldo y 3 de interfaz. Son comprobaciones locales; no sustituyen la prueba del usuario en Heroku ni certifican PostgreSQL/concurrencia.
 
-Última validación de coherencia visual: 84 pruebas Django de circuito/respaldo y 3 de interfaz. La ficha diagnóstica limita candidatos al mes exacto de la sesión; el badge de estado y «Revisar este caso» se separaron verticalmente.
+Última validación anterior: 89 pruebas Django de circuito/respaldo y 3 de interfaz para resolución masiva.
 
 Incidente Heroku `VariableDoesNotExist` al abrir la ficha con una URL antigua que sólo conservaba `?page=1`: corregido recuperando la consolidación vigente antes de construir el formulario y redirigiendo con mensaje si no existe ninguna fuente válida. Los enlaces nuevos incluyen explícitamente consolidación y lotes efectivos.
 
 Resolución administrativa implementada en el checkout: jefatura puede confirmar un candidato EGES canónico o corregir sólo fecha/práctica con motivo obligatorio. Las correcciones seguras visibles pueden aplicarse en lote; los casos automáticos quedan separados de los manuales. La acción exige fuente incluida, identidad/profesional/estado/cantidad válidos, bloquea reutilización ambigua, recalcula con el motor canónico y guarda evento inmutable con antes/después y monto anterior/nuevo.
 
-Última validación de automatización: 89 pruebas Django y 3 pruebas de interfaz.
+Trabajo nuevo de autoría/candidatos: 91 pruebas Django y 3 pruebas de interfaz.
 
 Al terminar cada intervención, actualizar esta guía y el documento funcional con qué quedó implementado, qué sigue pendiente, pruebas ejecutadas, commit/push y despliegue realmente realizado. No guardar pacientes, documentos personales ni secretos en documentación o pruebas.

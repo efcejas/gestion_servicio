@@ -892,6 +892,106 @@ class RespaldoFuentesTest(FuentesSinteticasMixin, TestCase):
         self.assertEqual(registro.fecha_del_informe, date(2026, 10, 10))
         self.assertEqual(ResolucionRespaldoRegistro.objects.count(), 1)
 
+    def test_ficha_prioriza_dni_y_deja_homonimos_colapsados(self):
+        from eges_import.services_validacion_produccion import (
+            confirmar_produccion,
+            preparar_validacion_produccion,
+        )
+        from .services_revision_respaldo import construir_revision_respaldo_registro
+
+        registro = self.registro()
+        registro.apellido_paciente = 'PEREYRA'
+        registro.nombre_paciente = 'LIZ'
+        registro.save(update_fields=['apellido_paciente', 'nombre_paciente'])
+        self.eges(apellido_nombre='PEREYRA LIZ', medico_informante='OTRO PROFESIONAL')
+        self.eges(
+            apellido_nombre='PEREYRA LIZ',
+            dni_paciente='87654321',
+            medico_informante='OTRO PROFESIONAL',
+        )
+        self.netterm()
+        seleccion = {
+            'batch_eges_ids': [self.batch.pk],
+            'lote_netterm_ids': [self.lote.pk],
+            'fecha_desde': date(2026, 10, 1),
+            'fecha_hasta': date(2026, 10, 31),
+        }
+        preparada = preparar_validacion_produccion(**seleccion)
+        produccion = confirmar_produccion(
+            usuario=self.usuario,
+            firma_esperada=preparada['firma'],
+            decisiones={},
+            **seleccion,
+        )
+
+        revision = construir_revision_respaldo_registro(
+            registro=registro,
+            produccion=produccion,
+        )
+        eges = revision['practicas'][0]['grupos'][0]
+
+        self.assertGreaterEqual(len(eges['candidatos']), 2)
+        self.assertEqual(len(eges['candidatos_principales']), 1)
+        self.assertTrue(eges['candidatos_principales'][0]['coincide_documento'])
+        self.assertEqual(len(eges['candidatos_por_nombre']), 1)
+        self.assertTrue(
+            eges['candidatos_principales'][0]['puede_confirmar_autoria_jefatura']
+        )
+
+    def test_jefatura_puede_confirmar_autoria_manteniendo_discrepancia_fuente(self):
+        from eges_import.services_validacion_produccion import (
+            confirmar_produccion,
+            preparar_validacion_produccion,
+        )
+        from .services_circuito_consolidado import seleccionar_consolidacion
+        from .services_revision_respaldo import resolver_respaldo_jefatura
+
+        registro = self.registro()
+        origen = self.eges(
+            medico_informante='OTRO PROFESIONAL',
+            medico_actuante='Médico No Especificado',
+        )
+        self.netterm(informante='')
+        seleccion = {
+            'batch_eges_ids': [self.batch.pk],
+            'lote_netterm_ids': [self.lote.pk],
+            'fecha_desde': date(2026, 10, 1),
+            'fecha_hasta': date(2026, 10, 31),
+        }
+        preparada = preparar_validacion_produccion(**seleccion)
+        produccion = confirmar_produccion(
+            usuario=self.usuario,
+            firma_esperada=preparada['firma'],
+            decisiones={},
+            **seleccion,
+        )
+        seleccionar_consolidacion(
+            sesion_id=self.sesion.pk,
+            produccion_id=produccion.pk,
+            firma=produccion.firma,
+            usuario=self.usuario,
+        )
+        relacion = registro.registroestudio_set.get()
+
+        resolver_respaldo_jefatura(
+            sesion_id=self.sesion.pk,
+            registro_id=registro.pk,
+            relacion_id=relacion.pk,
+            produccion_id=produccion.pk,
+            fila_id=origen.pk,
+            usuario=self.usuario,
+            motivo='Autoría verificada por jefatura en el informe original.',
+        )
+
+        evento = ResolucionRespaldoRegistro.objects.get()
+        self.assertEqual(evento.evidencia_json['tipo_resolucion'], 'AUTORIA_JEFATURA')
+        self.assertEqual(evento.antes_json, evento.despues_json)
+        preview = construir_preview_respaldo_fuentes(
+            sesion=self.sesion,
+            produccion_validada_id=produccion.pk,
+        )
+        self.assertEqual(preview['resultados'][0]['estado_respaldo'], 'OK_RESPALDO')
+
     def test_nombre_exacto_o_alias_explicitado_sirve_si_no_hay_codigo_numerico(self):
         self.estudio.codigo = None
         self.estudio.nombre = 'ECO ABDOMINAL'

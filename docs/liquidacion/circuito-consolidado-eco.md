@@ -88,6 +88,8 @@ No permite corregir identidad, cantidad, profesional, estado/anulación ni usar 
 
 La lista principal clasifica además la confianza visible. Las correcciones con candidato EGES único y diferencias limitadas a fecha/práctica pueden preseleccionarse y aplicarse en lote por página, con un único motivo y trazabilidad individual. Las coincidencias automáticas siguen el flujo de confirmación OK visible; los casos ambiguos permanecen en revisión manual.
 
+En la ficha, los candidatos con DNI coincidente se muestran como relevantes; homónimos encontrados sólo por apellido/nombre quedan colapsados para no mezclar ruido con evidencia válida. Si paciente, fecha, práctica, cantidad y estado coinciden pero la autoría no coincide con la cuenta declarada, jefatura puede confirmar la autoría con motivo, conservando la discrepancia original de EGES/Netterm.
+
 Validación local: 80 pruebas Django de circuito/respaldo y 3 pruebas de interfaz.
 
 ### Coherencia visual del circuito (2026-12-06)
