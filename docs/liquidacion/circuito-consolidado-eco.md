@@ -86,6 +86,8 @@ Desde la ficha, jefatura o superusuario puede usar una fila EGES incluida en una
 
 No permite corregir identidad, cantidad, profesional, estado/anulación ni usar una fuente excluida o fuera de los lotes. Si la fila EGES también podría pertenecer a otra declaración, se bloquea la resolución. El evento es inmutable y el caso pasa a OK de respaldo mientras el registro conserve el estado corregido. La revisión posterior de Horario e importes sigue siendo obligatoria.
 
+La lista principal clasifica además la confianza visible. Las correcciones con candidato EGES único y diferencias limitadas a fecha/práctica pueden preseleccionarse y aplicarse en lote por página, con un único motivo y trazabilidad individual. Las coincidencias automáticas siguen el flujo de confirmación OK visible; los casos ambiguos permanecen en revisión manual.
+
 Validación local: 80 pruebas Django de circuito/respaldo y 3 pruebas de interfaz.
 
 ### Coherencia visual del circuito (2026-12-06)

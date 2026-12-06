@@ -1996,6 +1996,11 @@ class RespaldoFuentesPreviewView(LoginRequiredMixin, UserPassesTestMixin, Templa
             form.add_error(None, error_produccion)
         preview, pagina = None, None
         lotes_eges_seleccionados, lotes_netterm_seleccionados = [], []
+        sugerencias_respaldo = {
+            'automaticos': 0,
+            'correcciones_seguras': 0,
+            'casos_manuales': 0,
+        }
         if form.is_bound and form.is_valid():
             lotes_eges_seleccionados = [l.pk for l in form.cleaned_data['lotes_eges']]
             lotes_netterm_seleccionados = [l.pk for l in form.cleaned_data['lotes_netterm']]
@@ -2013,6 +2018,11 @@ class RespaldoFuentesPreviewView(LoginRequiredMixin, UserPassesTestMixin, Templa
                 pagina = Paginator(preview.pop('resultados'), 50).get_page(self.request.GET.get('page'))
                 from .presentacion_circuito import agregar_contexto_fuentes
                 agregar_contexto_fuentes(pagina)
+                from .services_revision_respaldo import agregar_sugerencias_respaldo
+                sugerencias_respaldo = agregar_sugerencias_respaldo(
+                    pagina,
+                    produccion_validada,
+                )
                 from .presentacion_circuito import url_revision_respaldo
                 query_revision = filtros_query_para_revision(
                     self.request,
@@ -2036,6 +2046,7 @@ class RespaldoFuentesPreviewView(LoginRequiredMixin, UserPassesTestMixin, Templa
                        lotes_eges_seleccionados=lotes_eges_seleccionados,
                        lotes_netterm_seleccionados=lotes_netterm_seleccionados,
                        produccion_validada=produccion_validada,
+                       sugerencias_respaldo=sugerencias_respaldo,
                        profesionales=list(
                            sesion.practicas.filter(anulado=False)
                            .select_related('medico')
@@ -2205,6 +2216,54 @@ class RevisionRespaldoFuentesView(LoginRequiredMixin, UserPassesTestMixin, Templ
             ),
         )
         return context
+
+
+class ResolverRespaldoFuentesMasivoView(LoginRequiredMixin, UserPassesTestMixin, View):
+    def test_func(self):
+        return self.request.user.is_superuser or self.request.user.rol == 'jefe_servicio'
+
+    def handle_no_permission(self):
+        messages.error(self.request, 'Solo jefatura puede resolver sugerencias automáticas.')
+        return redirect('home')
+
+    def post(self, request, *args, **kwargs):
+        sesion = get_object_or_404(SesionContable, pk=kwargs['pk'])
+        destino = reverse('liquidacion:respaldo_fuentes_preview', kwargs={'pk': sesion.pk})
+        query = QueryDict('', mutable=True)
+        for clave in (
+                'produccion_validada', 'confirmacion', 'estado_respaldo',
+                'profesional', 'q', 'page'):
+            valor = request.POST.get(clave, '')
+            if valor:
+                query[clave] = valor
+        query.setlist('lotes_eges', request.POST.getlist('lotes_eges'))
+        query.setlist('lotes_netterm', request.POST.getlist('lotes_netterm'))
+        if query:
+            destino = f'{destino}?{query.urlencode()}'
+        produccion = get_object_or_404(
+            ProduccionValidada,
+            pk=request.POST.get('produccion_validada'),
+        )
+        try:
+            from .services_revision_respaldo import resolver_respaldo_jefatura_masivo
+            resultado = resolver_respaldo_jefatura_masivo(
+                sesion=sesion,
+                produccion=produccion,
+                seleccionados=request.POST.getlist('relacion_ids'),
+                usuario=request.user,
+                motivo=request.POST.get('motivo'),
+            )
+        except ValidationError as error:
+            messages.error(request, error.messages[0])
+        else:
+            messages.success(
+                request,
+                f"{resultado['total']} correcciones aplicadas: "
+                f"{resultado['sin_cambio_importe']} sin cambio de importe y "
+                f"{resultado['con_cambio_importe']} con importe recalculado. "
+                'Los casos pasan a OK de respaldo; revisá Horario e importes.',
+            )
+        return redirect(destino)
 
 
 class ValidarRespaldoFuentesView(LoginRequiredMixin, UserPassesTestMixin, View):

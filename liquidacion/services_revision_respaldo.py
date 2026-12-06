@@ -18,6 +18,7 @@ from eges_import.services_conciliacion import _datos_eges, _datos_netterm, _dni,
 from eges_import.services_evidencia_presentacion import detalle_eges, detalle_netterm
 from .models import (
     Estudios,
+    RegistroEstudio,
     RegistroEstudiosPorMedico,
     ResolucionRespaldoRegistro,
     SesionContable,
@@ -166,6 +167,9 @@ def construir_revision_respaldo(*, relacion, produccion=None, eges_ids=(), nette
             except (AttributeError, InvalidOperation, ValueError):
                 cantidad_valida = False
             puede_resolver = bool(puede_resolver and cantidad_valida)
+            confianza = 'MANUAL'
+            if puede_resolver:
+                confianza = 'CORRECCION_SEGURA' if diferencias else 'AUTOMATICO'
             candidatos.append(dict(fuente=fuente, fila_id=fila.pk, lote_id=lote_id,
                 archivo=(fila.batch if es_eges else fila.lote).archivo_nombre,
                 paciente=fila.apellido_nombre if es_eges else fila.normalizados_json.get('paciente'),
@@ -178,6 +182,7 @@ def construir_revision_respaldo(*, relacion, produccion=None, eges_ids=(), nette
                 diferencias=diferencias, coincide_documento=coincide_documento,
                 puede_resolver_jefatura=puede_resolver,
                 requiere_correccion=bool(diferencias),
+                confianza=confianza,
                 observacion='' if es_eges else fila.get_clase_observacion_display()))
         resultados.append(dict(fuente=fuente, candidatos=candidatos, truncado=len(filas) > LIMITE_CANDIDATOS))
     return dict(
@@ -244,6 +249,56 @@ def construir_revision_respaldo_registro(*, registro, produccion=None, eges_ids=
         'produccion': produccion,
         'resoluciones': resoluciones,
     }
+
+
+def agregar_sugerencias_respaldo(pagina, produccion):
+    """Adjunta una única corrección segura por línea visible, sin escribir."""
+    resumen = {'automaticos': 0, 'correcciones_seguras': 0, 'casos_manuales': 0}
+    if not produccion:
+        for item in pagina:
+            item['sugerencias_respaldo'] = []
+        return resumen
+    for item in pagina:
+        revision = construir_revision_respaldo_registro(
+            registro=item['registro'],
+            produccion=produccion,
+        )
+        sugerencias = []
+        for practica in revision['practicas']:
+            candidatas = [
+                candidato
+                for grupo in practica['grupos']
+                for candidato in grupo['candidatos']
+                if candidato['confianza'] in {'AUTOMATICO', 'CORRECCION_SEGURA'}
+                and candidato['puede_resolver_jefatura']
+            ]
+            if len(candidatas) != 1:
+                if item['estado_respaldo'] != 'OK_RESPALDO':
+                    resumen['casos_manuales'] += 1
+                continue
+            candidata = candidatas[0]
+            for linea in item['lineas']:
+                if linea['relacion_id'] == practica['relacion'].pk:
+                    linea['resolucion_sugerida'] = {
+                        **candidata,
+                        'relacion_id': practica['relacion'].pk,
+                    }
+                    break
+            if candidata['confianza'] == 'CORRECCION_SEGURA':
+                sugerencias.append({
+                    'relacion_id': practica['relacion'].pk,
+                    'fila_id': candidata['fila_id'],
+                    'diferencias': candidata['diferencias'],
+                    'practica_actual': practica['practica'],
+                    'practica_eges': candidata['practica'],
+                    'fecha_actual': item['registro'].fecha_del_informe,
+                    'fecha_eges': candidata['detalle']['fecha_turno'],
+                })
+                resumen['correcciones_seguras'] += 1
+            else:
+                resumen['automaticos'] += 1
+        item['sugerencias_respaldo'] = sugerencias
+    return resumen
 
 
 def _codigo_normalizado(valor):
@@ -426,4 +481,71 @@ def resolver_respaldo_jefatura(*, sesion_id, registro_id, relacion_id, produccio
         'monto_anterior': Decimal(monto_anterior).quantize(Decimal('0.00')),
         'monto_nuevo': Decimal(monto_nuevo).quantize(Decimal('0.00')),
         'cambio_economico': monto_anterior != monto_nuevo,
+    }
+
+
+def resolver_respaldo_jefatura_masivo(*, sesion, produccion, seleccionados, usuario, motivo):
+    if not usuario.is_authenticated or not (
+            usuario.is_superuser or usuario.rol == 'jefe_servicio'):
+        raise ValidationError('Solo jefatura o superusuario puede resolver respaldos.')
+    if sesion.estado not in {'ABIERTA', 'REVISION'}:
+        raise ValidationError('La sesión debe estar ABIERTA o REVISION.')
+    motivo = str(motivo or '').strip()
+    if len(motivo) < 5 or len(motivo) > 2000:
+        raise ValidationError('Indica un motivo entre 5 y 2000 caracteres.')
+    seleccionados = list(dict.fromkeys(seleccionados))
+    if not seleccionados:
+        raise ValidationError('Selecciona al menos una corrección segura.')
+    relaciones = {
+        relacion.pk: relacion
+        for relacion in RegistroEstudio.objects.filter(
+            pk__in=seleccionados,
+            registro__sesion_contable=sesion,
+            registro__anulado=False,
+        ).select_related('registro', 'estudio')
+    }
+    if len(relaciones) != len(seleccionados):
+        raise ValidationError('Una o más líneas ya no pertenecen a esta sesión.')
+    con_candidato = []
+    for relacion_id, relacion in relaciones.items():
+        revision = construir_revision_respaldo_registro(
+            registro=relacion.registro,
+            produccion=produccion,
+        )
+        candidatos = [
+            candidato
+            for practica in revision['practicas']
+            if practica['relacion'].pk == relacion_id
+            for grupo in practica['grupos']
+            for candidato in grupo['candidatos']
+            if candidato['confianza'] == 'CORRECCION_SEGURA'
+            and candidato['puede_resolver_jefatura']
+        ]
+        if len(candidatos) != 1:
+            raise ValidationError(
+                f'La línea {relacion_id} dejó de tener una única corrección segura.'
+            )
+        con_candidato.append((relacion, candidatos[0]))
+    filas = [candidato['fila_id'] for _, candidato in con_candidato]
+    if len(filas) != len(set(filas)):
+        raise ValidationError(
+            'La misma fila EGES aparece sugerida para más de una línea; revisa los casos individualmente.'
+        )
+    from django.db import transaction
+    resultados = []
+    with transaction.atomic():
+        for relacion, candidato in con_candidato:
+            resultados.append(resolver_respaldo_jefatura(
+                sesion_id=sesion.pk,
+                registro_id=relacion.registro_id,
+                relacion_id=relacion.pk,
+                produccion_id=produccion.pk,
+                fila_id=candidato['fila_id'],
+                usuario=usuario,
+                motivo=motivo,
+            ))
+    return {
+        'total': len(resultados),
+        'con_cambio_importe': sum(r['cambio_economico'] for r in resultados),
+        'sin_cambio_importe': sum(not r['cambio_economico'] for r in resultados),
     }

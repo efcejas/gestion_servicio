@@ -113,6 +113,8 @@ Pruebas focales: `liquidacion.tests_circuito_consolidado`, `liquidacion.tests_re
 
 Incidente Heroku `VariableDoesNotExist` al abrir la ficha con una URL antigua que sólo conservaba `?page=1`: corregido recuperando la consolidación vigente antes de construir el formulario y redirigiendo con mensaje si no existe ninguna fuente válida. Los enlaces nuevos incluyen explícitamente consolidación y lotes efectivos.
 
-Nueva resolución administrativa propuesta/implementada en el checkout: jefatura puede confirmar un candidato EGES canónico o corregir sólo fecha/práctica con motivo obligatorio. La acción exige fuente incluida, identidad/profesional/estado/cantidad válidos, bloquea reutilización ambigua, recalcula con el motor canónico y guarda evento inmutable con antes/después y monto anterior/nuevo. Queda pendiente publicar la migración `0063` y probarla en Heroku.
+Resolución administrativa implementada en el checkout: jefatura puede confirmar un candidato EGES canónico o corregir sólo fecha/práctica con motivo obligatorio. Las correcciones seguras visibles pueden aplicarse en lote; los casos automáticos quedan separados de los manuales. La acción exige fuente incluida, identidad/profesional/estado/cantidad válidos, bloquea reutilización ambigua, recalcula con el motor canónico y guarda evento inmutable con antes/después y monto anterior/nuevo.
+
+Última validación de automatización: 89 pruebas Django y 3 pruebas de interfaz.
 
 Al terminar cada intervención, actualizar esta guía y el documento funcional con qué quedó implementado, qué sigue pendiente, pruebas ejecutadas, commit/push y despliegue realmente realizado. No guardar pacientes, documentos personales ni secretos en documentación o pruebas.

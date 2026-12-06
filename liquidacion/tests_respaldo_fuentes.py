@@ -3,6 +3,7 @@ from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.core.paginator import Paginator
 from django.db import connection
 from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
@@ -759,6 +760,137 @@ class RespaldoFuentesTest(FuentesSinteticasMixin, TestCase):
                 motivo='Intento no autorizado.',
             )
         self.assertFalse(ResolucionRespaldoRegistro.objects.exists())
+
+    def test_correcciones_seguras_se_resuelven_en_lote_y_la_ambigua_no(self):
+        from eges_import.services_validacion_produccion import (
+            confirmar_produccion,
+            preparar_validacion_produccion,
+        )
+        from .services_circuito_consolidado import seleccionar_consolidacion
+        from .services_revision_respaldo import (
+            agregar_sugerencias_respaldo,
+            resolver_respaldo_jefatura_masivo,
+        )
+
+        primero = self.registro()
+        primero.fecha_del_informe = date(2026, 10, 9)
+        primero.save(update_fields=['fecha_del_informe'])
+        segundo = self.registro(documento='87654321')
+        self.eges()
+        self.eges(dni_paciente='87654321')
+        self.netterm()
+        self.netterm(pedido='2', documento='87654321')
+        seleccion = {
+            'batch_eges_ids': [self.batch.pk],
+            'lote_netterm_ids': [self.lote.pk],
+            'fecha_desde': date(2026, 10, 1),
+            'fecha_hasta': date(2026, 10, 31),
+        }
+        preparada = preparar_validacion_produccion(**seleccion)
+        produccion = confirmar_produccion(
+            usuario=self.usuario,
+            firma_esperada=preparada['firma'],
+            decisiones={},
+            **seleccion,
+        )
+        seleccionar_consolidacion(
+            sesion_id=self.sesion.pk,
+            produccion_id=produccion.pk,
+            firma=produccion.firma,
+            usuario=self.usuario,
+        )
+        preview = construir_preview_respaldo_fuentes(
+            sesion=self.sesion,
+            produccion_validada_id=produccion.pk,
+        )
+        pagina = Paginator(preview['resultados'], 50).get_page(1)
+        resumen = agregar_sugerencias_respaldo(pagina, produccion)
+
+        self.assertEqual(resumen['correcciones_seguras'], 1)
+        self.assertEqual(resumen['automaticos'], 1)
+        resultado = resolver_respaldo_jefatura_masivo(
+            sesion=self.sesion,
+            produccion=produccion,
+            seleccionados=[primero.registroestudio_set.get().pk],
+            usuario=self.usuario,
+            motivo='Corrección masiva según consolidación.',
+        )
+
+        self.assertEqual(resultado['total'], 1)
+        self.assertEqual(ResolucionRespaldoRegistro.objects.count(), 1)
+        primero.refresh_from_db()
+        segundo.refresh_from_db()
+        self.assertEqual(primero.fecha_del_informe, date(2026, 10, 10))
+        self.assertEqual(segundo.fecha_del_informe, date(2026, 10, 10))
+
+    def test_jefatura_aplica_sugerencias_desde_la_lista_y_conserva_filtros(self):
+        from eges_import.services_validacion_produccion import (
+            confirmar_produccion,
+            preparar_validacion_produccion,
+        )
+        from .services_circuito_consolidado import seleccionar_consolidacion
+
+        registro = self.registro()
+        registro.fecha_del_informe = date(2026, 10, 9)
+        registro.save(update_fields=['fecha_del_informe'])
+        self.eges()
+        self.netterm()
+        seleccion = {
+            'batch_eges_ids': [self.batch.pk],
+            'lote_netterm_ids': [self.lote.pk],
+            'fecha_desde': date(2026, 10, 1),
+            'fecha_hasta': date(2026, 10, 31),
+        }
+        preparada = preparar_validacion_produccion(**seleccion)
+        produccion = confirmar_produccion(
+            usuario=self.usuario,
+            firma_esperada=preparada['firma'],
+            decisiones={},
+            **seleccion,
+        )
+        seleccionar_consolidacion(
+            sesion_id=self.sesion.pk,
+            produccion_id=produccion.pk,
+            firma=produccion.firma,
+            usuario=self.usuario,
+        )
+        self.client.force_login(self.usuario)
+        lista_url = reverse(
+            'liquidacion:respaldo_fuentes_preview',
+            kwargs={'pk': self.sesion.pk},
+        )
+        parametros = {
+            'produccion_validada': produccion.pk,
+            'confirmacion': 'todas',
+            'estado_respaldo': 'SIN_RESPALDO',
+            'profesional': self.medico.pk,
+        }
+        pagina = self.client.get(lista_url, parametros)
+        self.assertContains(pagina, 'Correcciones sugeridas por EGES canónico')
+        self.assertContains(pagina, 'Confirmables automáticamente')
+        relacion_id = registro.registroestudio_set.get().pk
+
+        respuesta = self.client.post(
+            reverse(
+                'liquidacion:respaldo_fuentes_resolver_sugeridos',
+                kwargs={'pk': self.sesion.pk},
+            ),
+            {
+                **parametros,
+                'lotes_eges': [self.batch.pk],
+                'lotes_netterm': [self.lote.pk],
+                'relacion_ids': [relacion_id],
+                'motivo': 'Corrección masiva desde la consolidación EGES.',
+                'page': '1',
+            },
+        )
+
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertIn('profesional=', respuesta.url)
+        self.assertIn('estado_respaldo=SIN_RESPALDO', respuesta.url)
+        registro.refresh_from_db()
+        self.assertEqual(registro.fecha_del_informe, date(2026, 10, 10))
+        self.assertEqual(ResolucionRespaldoRegistro.objects.count(), 1)
 
     def test_nombre_exacto_o_alias_explicitado_sirve_si_no_hay_codigo_numerico(self):
         self.estudio.codigo = None
