@@ -61,6 +61,8 @@ def economia_circuito(request, pk):
                  or (filtro == 'confirmadas' and item['etapa'] == 'confirmada')
                  or (filtro not in {'todas', 'confirmadas'} and item['etapa'] != 'confirmada')]
         pagina = Paginator(filas, POR_PAGINA).get_page(request.GET.get('page'))
+        from .presentacion_circuito import agregar_contexto_fuentes
+        agregar_contexto_fuentes(pagina)
         total_actual, total_propuesto = Decimal('0'), Decimal('0')
         for item in pagina:
             if item['etapa'] == 'economia' and etapa == 'economia':

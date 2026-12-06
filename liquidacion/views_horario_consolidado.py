@@ -15,6 +15,11 @@ def horario_consolidado(request, registro_id, produccion_id):
         return redirect('home')
     registro = get_object_or_404(RegistroEstudiosPorMedico, pk=registro_id)
     destino = reverse('liquidacion:horario_consolidado', args=[registro_id, produccion_id])
+    desde_economia = request.GET.get('desde') == 'economia'
+    if desde_economia:
+        from urllib.parse import urlencode
+        destino += '?' + urlencode({'desde': 'economia', 'pagina': request.GET.get('pagina', '1'),
+                                     'mostrar': request.GET.get('mostrar', 'pendientes')})
     if request.method == 'POST':
         try:
             if request.POST.get('accion') == 'revertir':
@@ -44,5 +49,7 @@ def horario_consolidado(request, registro_id, produccion_id):
         error = '; '.join(exc.messages)
     evento = AjusteHorarioConsolidado.objects.filter(registro=registro, produccion_id=produccion_id,
                                                      revertido=False).first()
+    from .presentacion_circuito import retorno_economia
     return render(request, 'liquidacion/horario_consolidado.html',
-                  {'registro': registro, 'produccion_id': produccion_id, 'plan': plan, 'error': error, 'evento': evento})
+                  {'registro': registro, 'produccion_id': produccion_id, 'plan': plan, 'error': error, 'evento': evento, 'desde_economia': desde_economia,
+                   'volver_circuito_url': retorno_economia(request, registro) if registro.sesion_contable_id else ''})

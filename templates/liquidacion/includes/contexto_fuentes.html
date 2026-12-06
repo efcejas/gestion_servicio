@@ -1,0 +1,9 @@
+{% if item.contexto_fuentes %}<details class="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
+    <summary class="cursor-pointer font-semibold text-indigo-800">Ver fechas, profesionales y cobertura de las fuentes</summary>
+    <div class="mt-3 grid gap-3 xl:grid-cols-2">{% for fuente in item.contexto_fuentes %}<section class="rounded-lg border border-slate-200 bg-white p-3">
+        <p class="font-bold">{{ fuente.fuente }} · Fila #{{ fuente.fila_id }}{% if fuente.pedido %} · Pedido {{ fuente.pedido }}{% endif %}</p>
+        {% if fuente.fuente == 'EGES' %}<p class="mt-2">Turno: {{ fuente.fecha_turno|date:'d/m/Y'|default:'Sin fecha' }} · {{ fuente.hora_turno|time:'H:i'|default:'Sin hora' }}</p><p>Obra social: {{ fuente.obra_social|default:'No informada' }}</p><p class="mt-1 text-xs text-slate-500">Este Excel no informa realización e informe como eventos separados.</p>
+        {% else %}<p class="mt-2">Pedido: {{ fuente.fecha_pedido|date:'d/m/Y'|default:'Sin fecha' }} · {{ fuente.hora_pedido|time:'H:i'|default:'Sin hora' }}</p><p>Realización: {{ fuente.fecha_realizacion|date:'d/m/Y'|default:'Sin fecha' }} · {{ fuente.hora_realizacion|time:'H:i'|default:'Sin hora' }}</p><p>Informe: {{ fuente.fecha_informe|date:'d/m/Y'|default:'Sin fecha' }} · {{ fuente.hora_informe|time:'H:i'|default:'Sin hora' }}</p>{% endif %}
+        <p class="mt-2">Informante de origen: {{ fuente.profesional|default:'No informado' }}</p><p>Sector / atención: {{ fuente.sector|default:'No informado' }} · {{ fuente.estado|default:'Sin estado' }}</p>
+    </section>{% endfor %}</div>
+</details>{% endif %}

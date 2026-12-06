@@ -1,8 +1,8 @@
-<nav aria-label="Pasos de liquidación" class="flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-3 text-sm">
-    <a class="rounded px-3 py-2 {% if etapa == 'respaldo' %}bg-indigo-700 text-white{% else %}text-indigo-800{% endif %}" href="{% url 'liquidacion:respaldo_fuentes_preview' sesion.pk %}">1 · Respaldos</a>
+<nav aria-label="Pasos de liquidación" class="grid gap-2 rounded-2xl sm:grid-cols-3 border border-slate-200 bg-white p-3 text-sm">
+    <a {% if etapa == 'respaldo' %}aria-current="step"{% endif %} class="rounded px-3 py-2 {% if etapa == 'respaldo' %}bg-indigo-700 text-white{% else %}text-indigo-800{% endif %}" href="{% url 'liquidacion:respaldo_fuentes_preview' sesion.pk %}">1 · Respaldos<span class="mt-1 block text-xs opacity-80">Comprobar prácticas y autoría</span></a>
     {% if seleccion_circuito %}
-        <a class="rounded px-3 py-2 {% if etapa == 'economia' %}bg-indigo-700 text-white{% else %}text-indigo-800{% endif %}" href="{% url 'liquidacion:respaldo_fuentes_preview' sesion.pk %}?etapa=economia">2 · Horario e importes</a>
-        <a class="rounded px-3 py-2 {% if etapa == 'cierre' %}bg-indigo-700 text-white{% else %}text-indigo-800{% endif %}" href="{% url 'liquidacion:respaldo_fuentes_preview' sesion.pk %}?etapa=cierre">3 · Resumen y cierre</a>
+        <a {% if etapa == 'economia' %}aria-current="step"{% endif %} class="rounded px-3 py-2 {% if etapa == 'economia' %}bg-indigo-700 text-white{% else %}text-indigo-800{% endif %}" href="{% url 'liquidacion:respaldo_fuentes_preview' sesion.pk %}?etapa=economia">2 · Horario e importes<span class="mt-1 block text-xs opacity-80">Comparar y confirmar propuestas</span></a>
+        <a {% if etapa == 'cierre' %}aria-current="step"{% endif %} class="rounded px-3 py-2 {% if etapa == 'cierre' %}bg-indigo-700 text-white{% else %}text-indigo-800{% endif %}" href="{% url 'liquidacion:respaldo_fuentes_preview' sesion.pk %}?etapa=cierre">3 · Resumen y cierre<span class="mt-1 block text-xs opacity-80">Ver pendientes y continuar a la sesión</span></a>
     {% else %}
         <span aria-disabled="true" class="rounded px-3 py-2 text-slate-500">2 · Horario e importes</span>
         <span aria-disabled="true" class="rounded px-3 py-2 text-slate-500">3 · Resumen y cierre</span>

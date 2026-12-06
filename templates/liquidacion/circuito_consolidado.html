@@ -1,29 +1,46 @@
 {% extends 'layouts/base_portal_liquidacion.html' %}
 {% block title %}Liquidación desde consolidación{% endblock %}
 {% block content %}
-<div class="mx-auto max-w-7xl space-y-5 p-5 text-slate-800">
-    <header class="rounded-2xl bg-slate-900 p-6 text-white">
+<div class="max-w-full space-y-5 px-4 py-4 text-slate-800 sm:px-6 lg:px-10">
+    <header class="rounded-2xl border border-slate-700 bg-gradient-to-br from-slate-950 via-slate-800 to-indigo-950 p-5 text-white shadow-lg sm:p-7">
         <p class="text-sm">Liquidación · {{ sesion.mes }}/{{ sesion.año }} · {{ sesion.get_estado_display }}</p>
-        <h1 class="mt-2 text-2xl font-bold">{% if etapa == 'cierre' %}Resumen y cierre{% else %}Propuesta económica de ecografía{% endif %}</h1>
+        <h1 class="mt-2 text-2xl font-bold">{% if etapa == 'cierre' %}Resumen y cierre{% else %}Horario e importes{% endif %}</h1>
+        <a class="mt-3 inline-block text-sm text-indigo-200 underline" href="{% url 'liquidacion:sesiones_list' %}#sesion-card-{{ sesion.pk }}">← Volver a la sesión contable</a>
         <p class="mt-2 text-sm">Consolidación #{{ seleccion_circuito.produccion_id }}. Las decisiones guardadas se conservan. Consultar no modifica registros ni importes.</p>
     </header>
     {% include 'liquidacion/includes/circuito_nav.html' %}
     {% if error %}<p role="alert" class="rounded bg-amber-100 p-4 text-amber-950">{{ error }}</p>{% endif %}
     {% if circuito %}
-    <div class="flex flex-wrap gap-4 rounded-xl border border-slate-200 bg-white p-4 text-sm">
-        <span>Con diferencias de respaldo: <strong>{{ circuito.resumen.respaldo|default:0 }}</strong></span>
-        <span>Respaldos por confirmar: <strong>{{ circuito.resumen.confirmar_respaldo|default:0 }}</strong></span>
-        <span>Importes por revisar: <strong>{{ circuito.resumen.economia|default:0 }}</strong></span>
-        <span>Revisión individual: <strong>{{ circuito.resumen.revisar|default:0 }}</strong></span>
-        <span>Revisiones económicas confirmadas: <strong>{{ circuito.resumen.confirmada|default:0 }}</strong></span>
+    <div class="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-5">
+        <span class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">Con diferencias de respaldo: <strong class="mt-2 block text-2xl text-indigo-800">{{ circuito.resumen.respaldo|default:0 }}</strong></span>
+        <span class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">Respaldos por confirmar: <strong class="mt-2 block text-2xl text-indigo-800">{{ circuito.resumen.confirmar_respaldo|default:0 }}</strong></span>
+        <span class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">Importes por revisar: <strong class="mt-2 block text-2xl text-indigo-800">{{ circuito.resumen.economia|default:0 }}</strong></span>
+        <span class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">Revisión individual: <strong class="mt-2 block text-2xl text-indigo-800">{{ circuito.resumen.revisar|default:0 }}</strong></span>
+        <span class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">Revisiones económicas confirmadas: <strong class="mt-2 block text-2xl text-indigo-800">{{ circuito.resumen.confirmada|default:0 }}</strong></span>
     </div>
     {% endif %}
     {% if etapa == 'cierre' %}
-        <p>Este resumen conserva los controles de solicitudes, consistencia y RRHH. La fuente elegida reemplaza la revisión repetida de ecografía del control anterior.</p>
-        {% if checklist %}<ul class="space-y-2">{% for item in checklist.items %}<li class="rounded border border-slate-200 bg-white p-3"><strong>{{ item.label }}</strong> · {{ item.estado }} · {{ item.detalle }}</li>{% endfor %}</ul>{% endif %}
-        <a class="inline-block rounded bg-indigo-700 px-4 py-2 text-white" href="{% url 'liquidacion:sesiones_list' %}#sesion-card-{{ sesion.pk }}">Volver a la sesión para cerrar, preparar RRHH o facturar</a>
+        <section class="rounded-2xl border border-indigo-200 bg-indigo-50 p-5">
+            <h2 class="text-lg font-bold">¿Para qué sirve este resumen?</h2>
+            <p class="mt-2 text-sm">Reúne los controles de la sesión antes de cerrarla. No vuelve a confirmar respaldos ni aplica importes: esas tareas se hacen en las dos solapas anteriores.</p>
+            <p class="mt-2 text-sm">El cierre, la preparación de RRHH, la facturación y el registro de pago se realizan desde la sesión contable, en ese orden cuando corresponda. Los pasos posteriores pueden aparecer pendientes aunque hayas terminado la revisión de ecografía.</p>
+        </section>
+        {% if circuito.resumen.respaldo or circuito.resumen.confirmar_respaldo %}
+        <a class="block rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950" href="{% url 'liquidacion:respaldo_fuentes_preview' sesion.pk %}">Próximo paso: volver a Respaldos para resolver o confirmar las evidencias →</a>
+        {% elif circuito.resumen.economia or circuito.resumen.revisar %}
+        <a class="block rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950" href="?etapa=economia">Próximo paso: revisar los horarios e importes pendientes →</a>
+        {% endif %}
+        <div class="grid gap-4 md:grid-cols-2">
+        {% for item in checklist.items %}<section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div class="flex items-start justify-between gap-3"><h2 class="font-bold">{{ item.label }}</h2><span class="rounded-full px-3 py-1 text-xs font-bold {% if item.estado == 'ok' %}bg-emerald-100 text-emerald-800{% else %}bg-amber-100 text-amber-900{% endif %}">{% if item.estado == 'ok' %}Completo{% elif item.estado == 'bloqueante' %}Requiere resolución{% elif item.estado == 'advertencia' %}Revisar{% else %}Pendiente{% endif %}</span></div>
+            <p class="mt-3 text-sm text-slate-600">{{ item.detalle }}</p>
+            {% if item.key == 'control_eges' %}<a class="mt-3 inline-block text-sm text-indigo-700 underline" href="?etapa=economia">Ver revisión económica de ecografía →</a>{% else %}<a class="mt-3 inline-block text-sm text-indigo-700 underline" href="{% url 'liquidacion:sesiones_list' %}#sesion-card-{{ sesion.pk }}">Ver controles y acciones de la sesión →</a>{% endif %}
+        </section>{% endfor %}
+        </div>
+        <a class="inline-block rounded-xl bg-indigo-700 px-5 py-3 font-semibold text-white" href="{% url 'liquidacion:sesiones_list' %}#sesion-card-{{ sesion.pk }}">Ir a la sesión contable: cierre, RRHH y facturación →</a>
     {% else %}
-        <form method="get" class="flex flex-wrap items-end gap-3">
+        <p class="rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm">Compará el importe guardado con la propuesta. Sólo se aplican los registros que selecciones y confirmes con un motivo. Después, continuá a Resumen y cierre.</p>
+        <form method="get" class="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <input type="hidden" name="etapa" value="economia">
             <label>Mostrar <select name="mostrar" class="ml-2 rounded border p-2"><option value="pendientes" {% if mostrar == 'pendientes' %}selected{% endif %}>Pendientes</option><option value="confirmadas" {% if mostrar == 'confirmadas' %}selected{% endif %}>Confirmadas</option><option value="todas" {% if mostrar == 'todas' %}selected{% endif %}>Todas</option></select></label>
             <button class="rounded border px-3 py-2">Consultar propuesta</button>
@@ -32,25 +49,41 @@
         <p class="text-sm">{{ pagina.paginator.count }} registros · Página {{ pagina.number }} de {{ pagina.paginator.num_pages }} · Hasta 20 registros por página.</p>
         <form method="post" action="{% url 'liquidacion:circuito_economia' sesion.pk %}" id="confirmar-economia" class="space-y-4">
             {% csrf_token %}<input type="hidden" name="firmas" id="firmas-economia">
-            <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-                <table class="w-full text-left text-sm"><thead><tr><th class="p-3">Seleccionar / registro</th><th class="p-3">Respaldo y estado</th><th class="p-3">Horario</th><th class="p-3">Importe actual → propuesto</th></tr></thead>
-                <tbody>{% for item in pagina %}<tr class="border-t border-slate-200">
-                    <td class="p-3">{% if item.propuesta and puede_confirmar %}<input type="checkbox" name="registros" value="{{ item.registro.pk }}" aria-label="Confirmar registro {{ item.registro.pk }}" data-economia-seleccionar data-actual="{{ item.propuesta.datos.monto_anterior }}" data-propuesto="{{ item.propuesta.datos.monto_nuevo }}">{% endif %}
-                        <strong>#{{ item.registro.pk }} · {{ item.registro.medico.get_full_name }}</strong><p>{{ item.registro.apellido_paciente }}, {{ item.registro.nombre_paciente }} · {{ item.registro.fecha_del_informe|date:'d/m/Y' }}</p>
-                        {% for linea in item.lineas %}<p>{{ linea.practica }}</p>{% endfor %}
-                        <a class="text-indigo-700 underline" href="{% url 'liquidacion:registroestudios_admin_detalle' item.registro.pk %}">Inspeccionar / anular</a>
-                    </td>
-                    <td class="p-3">{% if item.revision_economica %}<strong>Confirmada</strong><p>{{ item.revision_economica.motivo }}</p><small>{{ item.revision_economica.fecha|date:'d/m/Y H:i' }} · {{ item.revision_economica.creado_por.get_username }}</small>
-                        {% if item.revision_economica.ajuste_id %}<p><a class="text-indigo-700 underline" href="{% url 'liquidacion:horario_consolidado' item.registro.pk produccion_validada.pk %}">Ver ajuste / revertir</a></p>{% endif %}
-                        {% elif item.propuesta %}<strong>Lista para confirmar</strong><p>{% if item.propuesta.cambia %}Ajuste propuesto con historial.{% else %}Importe y horario sin cambios.{% endif %}</p>
-                        {% else %}<strong>Pendiente</strong><p>{{ item.error_economico }}</p>{% for motivo in item.motivos_circuito %}<p>{{ motivo }}</p>{% endfor %}
-                        {% if item.etapa == 'respaldo' or item.etapa == 'confirmar_respaldo' %}<a class="text-indigo-700 underline" href="{% url 'liquidacion:respaldo_fuentes_preview' sesion.pk %}">Resolver o confirmar respaldo</a>{% endif %}{% endif %}
-                    </td>
-                    <td class="p-3">{% if item.propuesta %}{{ item.propuesta.datos.horario_anterior }} → {{ item.propuesta.datos.horario_nuevo }}{% elif item.revision_economica %}{{ item.registro.horario }}{% else %}Por revisar{% endif %}</td>
-                    <td class="p-3">{% if item.propuesta %}${{ item.propuesta.datos.monto_anterior }} → ${{ item.propuesta.datos.monto_nuevo }}<p>Diferencia: ${{ item.propuesta.diferencia }}</p>
-                        {% for fuente in item.propuesta.datos.evidencia_horario.fuentes %}<small>{{ fuente.origen }} · {{ fuente.fecha }} · {{ fuente.hora }}</small>{% endfor %}
-                        {% elif item.revision_economica %}${{ item.registro.monto_calculado }}{% else %}No hay propuesta segura{% endif %}</td>
-                </tr>{% empty %}<tr><td colspan="4" class="p-5">No hay registros en esta vista.</td></tr>{% endfor %}</tbody></table>
+            <div class="space-y-4">
+            {% for item in pagina %}
+                <article id="registro-{{ item.registro.pk }}" class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                    <header class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
+                        <div class="flex items-start gap-3">
+                            {% if item.propuesta and puede_confirmar %}<input class="mt-1 h-5 w-5" type="checkbox" name="registros" value="{{ item.registro.pk }}" aria-label="Confirmar registro {{ item.registro.pk }}" data-economia-seleccionar data-actual="{{ item.propuesta.datos.monto_anterior }}" data-propuesto="{{ item.propuesta.datos.monto_nuevo }}">{% endif %}
+                            <div><p class="text-xs font-bold uppercase tracking-wide text-slate-500">Registro #{{ item.registro.pk }} · {{ item.registro.medico.get_full_name }}</p>
+                            <h2 class="mt-1 text-lg font-bold">{{ item.registro.apellido_paciente }}, {{ item.registro.nombre_paciente }}</h2>
+                            {% include 'liquidacion/includes/registro_contexto.html' with registro=item.registro %}</div>
+                        </div>
+                        <span class="rounded-full px-3 py-1 text-xs font-bold {% if item.revision_economica %}bg-emerald-100 text-emerald-800{% elif item.propuesta %}bg-indigo-100 text-indigo-800{% else %}bg-amber-100 text-amber-900{% endif %}">{% if item.revision_economica %}Importe confirmado{% elif item.propuesta %}Lista para confirmar{% else %}Revisión pendiente{% endif %}</span>
+                    </header>
+                    <div class="mt-4 grid gap-4 lg:grid-cols-3">
+                        <section class="rounded-xl border border-slate-200 bg-slate-50 p-4"><h3 class="text-sm font-bold">Prácticas y respaldo</h3>
+                            {% for linea in item.lineas %}<p class="mt-2 text-sm">{{ linea.practica }} · Cantidad declarada: {{ linea.cantidad_declarada }}</p>{% endfor %}
+                            {% if item.revision_economica %}<p class="mt-3 text-sm">{{ item.revision_economica.motivo }}</p><p class="mt-1 text-xs text-slate-500">{{ item.revision_economica.fecha|date:'d/m/Y H:i' }} · {{ item.revision_economica.creado_por.get_username }}</p>
+                            {% elif item.propuesta %}<p class="mt-3 text-sm text-indigo-800">{% if item.propuesta.cambia %}Hay un ajuste propuesto; se aplicará al confirmar.{% else %}Horario e importe coinciden; falta confirmar la revisión.{% endif %}</p>
+                            {% else %}<p class="mt-3 text-sm text-amber-900">{{ item.error_economico }}</p>{% for motivo in item.motivos_circuito %}<p class="mt-1 text-sm">{{ motivo }}</p>{% endfor %}
+                            {% if item.etapa == 'respaldo' or item.etapa == 'confirmar_respaldo' %}<a class="mt-3 inline-block text-sm text-indigo-700 underline" href="{% url 'liquidacion:respaldo_fuentes_preview' sesion.pk %}">Ir a Respaldos para resolver la evidencia →</a>{% endif %}{% endif %}
+                        </section>
+                        <section class="rounded-xl border border-slate-200 p-4"><h3 class="text-sm font-bold">Actual · guardado en Liquidación</h3><p class="mt-3 text-2xl font-bold">${{ item.registro.monto_calculado }}</p><p class="mt-2 text-sm">{{ item.registro.get_horario_display }}</p></section>
+                        <section class="rounded-xl border border-indigo-200 bg-indigo-50 p-4"><h3 class="text-sm font-bold text-indigo-900">{% if item.revision_economica %}Revisión confirmada{% else %}Propuesto · pendiente de aplicar{% endif %}</h3>
+                            {% if item.propuesta %}<p class="mt-3 text-2xl font-bold">${{ item.propuesta.datos.monto_nuevo }}</p><p class="mt-2 text-sm">{{ item.propuesta.datos.horario_nuevo }} · Diferencia: ${{ item.propuesta.diferencia }}</p>
+                            <div class="mt-3 border-t border-indigo-200 pt-3 text-xs"><p class="font-semibold">Horario utilizado para la propuesta</p>{% for fuente in item.propuesta.datos.evidencia_horario.fuentes %}<p class="mt-1">{{ fuente.origen }} · {% if fuente.origen == 'EGES' %}Turno{% else %}Realización{% endif %}: {{ fuente.fecha }} · {{ fuente.hora }}</p>{% endfor %}</div>
+                            {% elif item.revision_economica %}<p class="mt-3 text-sm">Se conserva el importe actual mostrado a la izquierda.</p>
+                            {% else %}<p class="mt-3 text-sm">Primero resolvé lo indicado en Prácticas y respaldo. No hay una propuesta segura para confirmar.</p>{% endif %}
+                        </section>
+                    </div>
+                    {% include 'liquidacion/includes/contexto_fuentes.html' %}
+                    <footer class="mt-4 flex flex-wrap gap-4 border-t border-slate-200 pt-3 text-sm">
+                        <a class="text-indigo-700 underline" href="{% url 'liquidacion:registroestudios_admin_detalle' item.registro.pk %}?desde=economia&amp;pagina={{ pagina.number }}&amp;mostrar={{ mostrar|urlencode }}">Abrir detalle del registro / anular →</a>
+                        {% if item.revision_economica.ajuste_id %}<a class="text-indigo-700 underline" href="{% url 'liquidacion:horario_consolidado' item.registro.pk produccion_validada.pk %}?desde=economia&amp;pagina={{ pagina.number }}&amp;mostrar={{ mostrar|urlencode }}">Abrir historial del ajuste / revertir →</a>{% endif %}
+                    </footer>
+                </article>
+            {% empty %}<div class="rounded-2xl border border-emerald-200 bg-emerald-50 p-6"><h2 class="font-bold">No hay registros en este filtro</h2><p class="mt-2 text-sm">Podés consultar las confirmadas o ir a Resumen y cierre para ver los controles de la sesión.</p></div>{% endfor %}
             </div>
             {% if puede_confirmar %}<div class="rounded-xl border border-indigo-200 bg-indigo-50 p-4">
                 <p>Totales de las propuestas visibles: ${{ total_actual }} → ${{ total_propuesto }}. Sólo se aplicarán los registros seleccionados.</p>
@@ -62,6 +95,7 @@
         </form>
         <nav class="flex gap-4 text-sm">{% if pagina.has_previous %}<a class="underline" href="?etapa=economia&mostrar={{ mostrar }}&page={{ pagina.previous_page_number }}">Anterior</a>{% endif %}{% if pagina.has_next %}<a class="underline" href="?etapa=economia&mostrar={{ mostrar }}&page={{ pagina.next_page_number }}">Siguiente</a>{% endif %}</nav>
         {% endif %}
+        <div class="flex flex-wrap justify-between gap-3 border-t border-slate-200 pt-4 text-sm"><a class="text-indigo-700 underline" href="{% url 'liquidacion:respaldo_fuentes_preview' sesion.pk %}">← Volver a Respaldos</a><a class="rounded-xl bg-indigo-700 px-4 py-3 font-semibold text-white" href="?etapa=cierre">Continuar a Resumen y cierre →</a></div>
     {% endif %}
 </div>
 {{ firmas|json_script:'datos-firmas-economia' }}

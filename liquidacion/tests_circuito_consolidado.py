@@ -339,3 +339,43 @@ class CircuitoConsolidadoTest(FuentesSinteticasMixin, TestCase):
         contexto = preparar_circuito(self.sesion, self.produccion.pk)
         self.assertEqual(contexto['filas'][0]['etapa'], 'revisar')
         self.assertTrue(any('corrección solicitada' in m for m in contexto['filas'][0]['motivos_circuito']))
+
+    def test_tarjetas_contexto_y_navegacion_no_modifican_importes(self):
+        registro = self.preparar()[0]
+        self.client.force_login(self.usuario)
+        antes = list(RegistroEstudiosPorMedico.objects.values())
+        url = reverse('liquidacion:respaldo_fuentes_preview', args=[self.sesion.pk])
+        for etapa in ('respaldo', 'economia'):
+            respuesta = self.client.get(url, {'etapa': etapa, 'confirmacion': 'todas'})
+            self.assertContains(respuesta, 'DNI: 12345000')
+            self.assertContains(respuesta, 'Tipo de cobertura: Otras Obras Sociales')
+            self.assertContains(respuesta, 'Realización: 09/10/2026')
+            self.assertContains(respuesta, 'Pedido: 08/10/2026')
+        detalle = self.client.get(reverse('liquidacion:registroestudios_admin_detalle', args=[registro.pk]), {'desde': 'economia'})
+        self.assertContains(detalle, 'etapa=economia&amp;mostrar=pendientes&amp;page=1#registro-')
+        ajuste = self.client.get(reverse('liquidacion:horario_consolidado', args=[registro.pk, self.produccion.pk]), {'desde': 'economia'})
+        self.assertContains(ajuste, 'Volver a Horario e importes')
+        self.assertEqual(antes, list(RegistroEstudiosPorMedico.objects.values()))
+        self.assertFalse(RevisionEconomicaConsolidada.objects.exists())
+        self.assertFalse(AjusteHorarioConsolidado.objects.exists())
+
+    def test_resumen_explicita_su_funcion_y_dirige_a_pendientes(self):
+        self.preparar()
+        self.client.force_login(self.usuario)
+        url = reverse('liquidacion:respaldo_fuentes_preview', args=[self.sesion.pk])
+        respuesta = self.client.get(url, {'etapa': 'cierre'})
+        self.assertContains(respuesta, '¿Para qué sirve este resumen?')
+        self.assertContains(respuesta, 'Próximo paso: revisar los horarios e importes pendientes')
+        self.assertContains(respuesta, 'Ir a la sesión contable: cierre, RRHH y facturación')
+
+    def test_contexto_fuentes_consulta_por_pagina_y_no_altera_firmas(self):
+        from .presentacion_circuito import agregar_contexto_fuentes
+        self.preparar(numero=3)
+        contexto = preparar_circuito(self.sesion, self.produccion.pk)
+        firmas = {item['registro'].pk: proponer_economia(contexto, item, self.usuario)['firma']
+                  for item in contexto['filas']}
+        with self.assertNumQueries(1):
+            agregar_contexto_fuentes(contexto['filas'])
+        self.assertTrue(all(item['contexto_fuentes'] for item in contexto['filas']))
+        for item in contexto['filas']:
+            self.assertEqual(firmas[item['registro'].pk], proponer_economia(contexto, item, self.usuario)['firma'])

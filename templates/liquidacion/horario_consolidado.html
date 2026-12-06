@@ -2,7 +2,9 @@
 {% block title %}Revisar horario y monto{% endblock %}
 {% block content %}
 <div class="mx-auto max-w-4xl space-y-5 p-6">
-<h1 class="text-2xl font-bold">Revisar horario y monto</h1>
+<header class="rounded-2xl border border-slate-700 bg-gradient-to-br from-slate-950 via-slate-800 to-indigo-950 p-6 text-white"><p class="text-sm">Liquidación · Detalle individual</p><h1 class="mt-2 text-2xl font-bold">Historial, horario e importe</h1><p class="mt-2 text-sm">Este detalle permite consultar el ajuste y, cuando corresponde, revertirlo con un motivo.</p></header>
+<h2 class="font-bold">{{ registro.apellido_paciente }}, {{ registro.nombre_paciente }}</h2>
+{% include 'liquidacion/includes/registro_contexto.html' %}
 <p>{{ registro.medico.get_full_name }} · Registro {{ registro.pk }} · {{ registro.fecha_del_informe|date:"d/m/Y" }}</p>
 <p>Esta es una revisión económica separada del respaldo. Consultar esta pantalla no cambia montos.</p>
 {% if error %}<p role="alert" class="rounded-lg bg-amber-100 p-4 text-amber-900">{{ error }}</p>{% endif %}
@@ -25,6 +27,6 @@
 <label for="motivo-reversion">Motivo de la reversión</label><textarea id="motivo-reversion" name="motivo" required maxlength="2000" class="block w-full rounded border p-2"></textarea>
 <button class="mt-2 rounded border px-4 py-2">Revertir este ajuste</button></form></div>
 {% endif %}
-<a href="{% url 'liquidacion:respaldo_fuentes_preview' registro.sesion_contable_id %}?produccion_validada={{ produccion_id }}">Volver al respaldo</a>
+{% if desde_economia %}<a class="text-indigo-700 underline" href="{{ volver_circuito_url }}">← Volver a Horario e importes</a>{% else %}<a class="text-indigo-700 underline" href="{% url 'liquidacion:respaldo_fuentes_preview' registro.sesion_contable_id %}?produccion_validada={{ produccion_id }}">← Volver a Respaldos</a>{% endif %}
 </div>
 {% endblock %}

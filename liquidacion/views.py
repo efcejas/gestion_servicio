@@ -1204,6 +1204,9 @@ class RegistroEstudiosPorMedicoAdminDetailView(LoginRequiredMixin, UserPassesTes
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context['volver_sesion_url'] = _volver_sesion_url(self.request)
+        if self.request.GET.get('desde') == 'economia' and self.object.sesion_contable_id:
+            from .presentacion_circuito import retorno_economia
+            context['volver_circuito_url'] = retorno_economia(self.request, self.object)
         context['anulacion_form'] = AnulacionRegistroEstudioForm()
         context['puede_anular'] = (
             not self.object.anulado
@@ -1999,6 +2002,8 @@ class RespaldoFuentesPreviewView(LoginRequiredMixin, UserPassesTestMixin, Templa
                 form.add_error(None, error)
             else:
                 pagina = Paginator(preview.pop('resultados'), 50).get_page(self.request.GET.get('page'))
+                from .presentacion_circuito import agregar_contexto_fuentes
+                agregar_contexto_fuentes(pagina)
         filtros = self.request.GET.copy()
         filtros.pop('page', None)
         filtros['confirmacion'] = self.request.GET.get('confirmacion', 'pendientes')

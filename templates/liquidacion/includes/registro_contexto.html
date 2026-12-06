@@ -1,0 +1,7 @@
+<div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+    <span>DNI: {{ registro.dni_paciente|default:'No informado' }}</span>
+    <span>Tipo de cobertura: {{ registro.get_tipo_obra_social_display|default:'No informado' }}</span>
+    <span>Fecha del informe declarada: {{ registro.fecha_del_informe|date:'d/m/Y' }}</span>
+    <span>Franja declarada: {{ registro.get_horario_display|default:'No informada' }}</span>
+</div>
+{% if registro.fecha_hora_solicitud or registro.fecha_hora_informe %}<p class="mt-2 text-xs text-slate-500">Datos declarados por el profesional · {% if registro.fecha_hora_solicitud %}Solicitud: {{ registro.fecha_hora_solicitud|date:'d/m/Y H:i' }}{% endif %}{% if registro.fecha_hora_informe %} · Informe: {{ registro.fecha_hora_informe|date:'d/m/Y H:i' }}{% endif %}</p>{% endif %}
