@@ -40,6 +40,16 @@ def economia_circuito(request, pk):
     if not seleccion:
         messages.info(request, 'Elegí una producción consolidada y usala para esta sesión antes de revisar importes.')
         return redirect('liquidacion:respaldo_fuentes_preview', pk=pk)
+    from .presentacion_circuito import FILTROS_ECONOMIA, filtrar_economia
+    from urllib.parse import urlencode
+    filtro = request.GET.get('mostrar', 'pendientes')
+    if filtro not in FILTROS_ECONOMIA:
+        filtro = 'pendientes'
+    busqueda = request.GET.get('q', '').strip()[:150]
+    profesional_id = request.GET.get('profesional', '')
+    if not profesional_id.isdigit() or len(profesional_id) > 12:
+        profesional_id = ''
+    profesionales, resumen_profesional = [], None
     if request.method == 'POST':
         try:
             firmas = json.loads(request.POST.get('firmas', '{}'))
@@ -51,15 +61,23 @@ def economia_circuito(request, pk):
             messages.success(request, f"{resultado['confirmadas']} revisiones económicas confirmadas; {resultado['ajustes']} ajustes aplicados con historial. La sesión aún no se cerró.")
         except (ValidationError, json.JSONDecodeError) as error:
             messages.error(request, '; '.join(error.messages) if isinstance(error, ValidationError) else 'La propuesta no es válida.')
-        return redirect(_destino(pk))
+        return redirect(_destino(pk) + '&' + urlencode({'mostrar': filtro, 'q': busqueda, 'profesional': profesional_id}))
     etapa = 'cierre' if request.GET.get('etapa') == 'cierre' else 'economia'
     contexto, error, pagina, firmas = None, '', None, {}
     try:
         contexto = preparar_circuito(sesion, seleccion.produccion_id)
-        filtro = request.GET.get('mostrar', 'pendientes')
-        filas = [item for item in contexto['filas'] if filtro == 'todas'
-                 or (filtro == 'confirmadas' and item['etapa'] == 'confirmada')
-                 or (filtro not in {'todas', 'confirmadas'} and item['etapa'] != 'confirmada')]
+        medicos = {str(item['registro'].medico_id): item['registro'].medico for item in contexto['filas']}
+        profesionales = sorted(({'id': clave, 'nombre': medico.get_full_name() or medico.get_username()}
+                                for clave, medico in medicos.items()), key=lambda m: (m['nombre'].casefold(), m['id']))
+        filas_profesional = [item for item in contexto['filas']
+                             if not profesional_id or str(item['registro'].medico_id) == profesional_id]
+        if profesional_id:
+            total = len(filas_profesional)
+            confirmadas = sum(item['etapa'] == 'confirmada' for item in filas_profesional)
+            resumen_profesional = {'nombre': (medicos[profesional_id].get_full_name() or medicos[profesional_id].get_username())
+                                     if profesional_id in medicos else 'Profesional sin registros ECO en esta sesión',
+                                  'total': total, 'confirmadas': confirmadas, 'pendientes': total - confirmadas}
+        filas = filtrar_economia(filas_profesional, filtro, busqueda)
         pagina = Paginator(filas, POR_PAGINA).get_page(request.GET.get('page'))
         from .presentacion_circuito import agregar_contexto_fuentes
         agregar_contexto_fuentes(pagina)
@@ -81,7 +99,9 @@ def economia_circuito(request, pk):
     return render(request, 'liquidacion/circuito_consolidado.html', {
         'sesion': sesion, 'seleccion_circuito': seleccion, 'produccion_validada': seleccion.produccion,
         'circuito': contexto, 'error': error, 'pagina': pagina, 'firmas': firmas,
-        'etapa': etapa, 'mostrar': request.GET.get('mostrar', 'pendientes'), 'checklist': checklist,
+        'etapa': etapa, 'mostrar': filtro, 'filtros_economia': FILTROS_ECONOMIA.items(),
+        'busqueda': busqueda, 'checklist': checklist, 'profesionales': profesionales,
+        'profesional_id': profesional_id, 'resumen_profesional': resumen_profesional,
         'total_actual': total_actual, 'total_propuesto': total_propuesto,
         'puede_confirmar': (request.user.is_superuser or request.user.rol == 'jefe_servicio')
             and sesion.estado in {'ABIERTA', 'REVISION'},

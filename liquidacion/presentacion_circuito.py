@@ -40,8 +40,47 @@ def retorno_economia(request, registro):
     if not pagina.isdigit() or not 0 < len(pagina) < 8 or int(pagina) < 1:
         pagina = '1'
     mostrar = request.GET.get('mostrar', 'pendientes')
-    if mostrar not in {'pendientes', 'confirmadas', 'todas'}:
+    if mostrar not in FILTROS_ECONOMIA:
         mostrar = 'pendientes'
     return (reverse('liquidacion:respaldo_fuentes_preview', args=[registro.sesion_contable_id])
             + '?' + urlencode({'etapa': 'economia', 'mostrar': mostrar, 'page': pagina})
+            + ('&q=' + urlencode({'q': request.GET.get('q', '')[:150]})[2:] if request.GET.get('q') else '')
+            + ('&profesional=' + request.GET['profesional'] if request.GET.get('profesional', '').isdigit() and len(request.GET['profesional']) <= 12 else '')
             + '#registro-' + str(registro.pk))
+
+
+FILTROS_ECONOMIA = {
+    'pendientes': 'Todas las pendientes económicas',
+    'economia': 'Respaldo confirmado · por revisar importe',
+    'respaldo_confirmado': 'Con respaldo confirmado (cualquier estado económico)',
+    'respaldo': 'Con diferencias de respaldo',
+    'confirmar_respaldo': 'Respaldo encontrado · falta confirmar',
+    'revisar': 'Revisión individual',
+    'confirmadas': 'Importes confirmados',
+    'todas': 'Todos los registros',
+}
+
+
+def filtrar_economia(filas, mostrar, busqueda):
+    import unicodedata
+    def normalizar(valor):
+        return ''.join(c for c in unicodedata.normalize('NFD', str(valor).casefold())
+                       if not unicodedata.combining(c))
+    palabras = normalizar(busqueda).split()
+    resultado = []
+    for item in filas:
+        etapa = item['etapa']
+        respaldo_confirmado = bool(item['lineas']) and all(
+            linea.get('validacion_persistida') for linea in item['lineas'])
+        coincide = (mostrar == 'todas' or
+                    (mostrar == 'pendientes' and etapa != 'confirmada') or
+                    (mostrar == 'confirmadas' and etapa == 'confirmada') or
+                    (mostrar == 'respaldo_confirmado' and respaldo_confirmado) or
+                    (mostrar in {'economia', 'respaldo', 'confirmar_respaldo', 'revisar'} and etapa == mostrar))
+        registro = item['registro']
+        texto = normalizar(' '.join((str(registro.pk), registro.dni_paciente,
+            registro.apellido_paciente, registro.nombre_paciente, registro.medico.get_full_name(),
+            ' '.join(str(linea['practica']) for linea in item['lineas']))))
+        if coincide and all(palabra in texto for palabra in palabras):
+            resultado.append(item)
+    return resultado

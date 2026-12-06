@@ -31,3 +31,31 @@ El control de transición impide cerrar, facturar o pagar mientras haya registro
 La migración `0062_seleccionliquidacionconsolidada_and_more` agrega dos tablas de eventos; no contiene operaciones de datos sobre registros, importes o revisiones existentes. No se activa ninguna sesión durante la migración: la selección se realiza después desde la interfaz.
 
 Pruebas focales: `liquidacion.tests_circuito_consolidado`, `liquidacion.tests_horario_consolidado`, `liquidacion.tests_checklist_cierre`, `liquidacion.tests_cruce_eges`. Las pruebas usan fuentes sintéticas y bases temporales.
+
+## Interfaz unificada (2026-12-06)
+
+Implementado y publicado en `feature/liquidacion-copilot-specialization`, commit `398ba97a`:
+
+- Las tres etapas comparten navegación: Respaldos → Horario e importes → Resumen y cierre.
+- Cada registro muestra DNI, tipo de cobertura y fecha/franja declaradas. El detalle de fuentes muestra obra social EGES, pedido Netterm, fechas y horas disponibles, informante y sector.
+- EGES identifica turno; Netterm distingue pedido, realización e informe. No se inventan eventos faltantes ni se interpreta turno como realización.
+- Economía presenta tarjetas con importe actual y propuesto, diferencia, estado y evidencia horaria. Se mantienen selección múltiple, motivo obligatorio y permisos existentes.
+- Los enlaces de detalle e historial permiten regresar a Horario e importes conservando página y filtro. No aceptan destinos externos.
+- Resumen y cierre explica qué se confirma en cada etapa y dirige a los pendientes o a las acciones de la sesión. Las etapas posteriores pueden seguir pendientes aunque ECO esté resuelto.
+- No cambia reglas, importes ni revisiones persistidas al consultar. No requiere migraciones.
+
+Validación: 73 pruebas Django de circuito/respaldo y 3 pruebas de interfaz; fuentes sintéticas en base temporal.
+
+## Trabajo siguiente: recarga incremental
+
+Ver [Recarga incremental de fuentes EGES y Netterm](recarga-incremental-fuentes.md). Es una propuesta pendiente de implementación; no atribuir al importador actual las garantías allí previstas.
+
+## Filtros y alertas de Horario e importes (trabajo local posterior a 398ba97a)
+
+Un OK de respaldo no confirma el importe. El registro continúa en pendientes económicas hasta su confirmación económica. El filtro «Con respaldo confirmado» permite verlo también si ya se confirmó económicamente. Se agregaron filtros por etapa (respaldo con diferencias, respaldo encontrado sin confirmar, revisión económica e individual), búsqueda por paciente/DNI/profesional/práctica y estado de respaldo por línea en la tarjeta económica. La búsqueda se conserva en paginación y al volver del detalle.
+
+La resolución totalmente centralizada sigue pendiente: las diferencias de evidencia se resuelven en Respaldos; los registros incorrectos se inspeccionan/anulan desde su detalle con historial. Estos filtros no agregan una aprobación manual de evidencia inexistente ni sustituyen esos controles. La recarga incremental sigue siendo propuesta, no implementada.
+
+### Revisión por profesional
+
+Horario e importes incorpora selector por profesional, combinable con estado y búsqueda. Su resumen cuenta todos los registros ECO del profesional en la sesión, no sólo la página o resultados de búsqueda. «Revisión ECO completa» sólo aparece cuando todos tienen revisión económica vigente; no equivale a sesión cerrada, autorización de envío o pago. El filtro se mantiene al confirmar propuestas, paginar y regresar de los detalles. Las demás modalidades y controles de cierre mantienen su circuito.

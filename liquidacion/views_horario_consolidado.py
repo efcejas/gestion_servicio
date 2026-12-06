@@ -19,7 +19,8 @@ def horario_consolidado(request, registro_id, produccion_id):
     if desde_economia:
         from urllib.parse import urlencode
         destino += '?' + urlencode({'desde': 'economia', 'pagina': request.GET.get('pagina', '1'),
-                                     'mostrar': request.GET.get('mostrar', 'pendientes')})
+                                     'mostrar': request.GET.get('mostrar', 'pendientes'), 'q': request.GET.get('q', '')[:150],
+                                     'profesional': request.GET.get('profesional', '')[:12]})
     if request.method == 'POST':
         try:
             if request.POST.get('accion') == 'revertir':

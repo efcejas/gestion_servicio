@@ -214,3 +214,8 @@ applyTo: "liquidacion/**/*.py"
 - Cambio de transicion `CERRADA -> FACTURADA`: agregar/ejecutar test focal en `liquidacion.tests_auditoria_2026_05_11.SesionContableWorkflowPermissionsTest`.
 - Si se toca modelo: `python manage.py makemigrations --check --dry-run`.
 - Correr suite completa `python manage.py test liquidacion --verbosity=1` solo cuando el alcance/riesgo lo justifique o el usuario lo pida.
+
+
+## Contexto compartido del circuito consolidado
+
+Antes de modificar Respaldos, Horario e importes o Resumen y cierre, consultar `docs/liquidacion/circuito-consolidado-eco.md` (implementación vigente). Para recargas de Excel, consultar `docs/liquidacion/recarga-incremental-fuentes.md`: es una propuesta pendiente, no una funcionalidad ya implementada. Registrar allí los avances y mantener explícita la distinción entre comportamiento actual y planificado.

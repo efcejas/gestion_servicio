@@ -379,3 +379,64 @@ class CircuitoConsolidadoTest(FuentesSinteticasMixin, TestCase):
         self.assertTrue(all(item['contexto_fuentes'] for item in contexto['filas']))
         for item in contexto['filas']:
             self.assertEqual(firmas[item['registro'].pk], proponer_economia(contexto, item, self.usuario)['firma'])
+
+    def test_ok_respaldo_sigue_visible_hasta_confirmacion_economica(self):
+        registro = self.preparar()[0]
+        self.client.force_login(self.usuario)
+        url = reverse('liquidacion:respaldo_fuentes_preview', args=[self.sesion.pk])
+        for filtro in ('pendientes', 'economia', 'respaldo_confirmado'):
+            respuesta = self.client.get(url, {'etapa': 'economia', 'mostrar': filtro})
+            self.assertEqual([item['registro'].pk for item in respuesta.context['pagina']], [registro.pk])
+            self.assertContains(respuesta, 'Respaldo confirmado')
+        self.confirmar()
+        pendientes = self.client.get(url, {'etapa': 'economia', 'mostrar': 'pendientes'})
+        self.assertEqual(pendientes.context['pagina'].paginator.count, 0)
+        for filtro in ('confirmadas', 'respaldo_confirmado', 'todas'):
+            respuesta = self.client.get(url, {'etapa': 'economia', 'mostrar': filtro})
+            self.assertEqual(respuesta.context['pagina'].paginator.count, 1)
+
+    def test_filtro_respaldo_por_confirmar_y_busqueda(self):
+        registro = self.preparar(confirmar_respaldo=False)[0]
+        self.client.force_login(self.usuario)
+        url = reverse('liquidacion:respaldo_fuentes_preview', args=[self.sesion.pk])
+        respuesta = self.client.get(url, {'etapa': 'economia', 'mostrar': 'confirmar_respaldo', 'q': registro.dni_paciente})
+        self.assertEqual(respuesta.context['pagina'].paginator.count, 1)
+        for filtro in ('economia', 'respaldo_confirmado'):
+            respuesta = self.client.get(url, {'etapa': 'economia', 'mostrar': filtro})
+            self.assertEqual(respuesta.context['pagina'].paginator.count, 0)
+        respuesta = self.client.get(url, {'etapa': 'economia', 'mostrar': 'todas', 'q': 'INEXISTENTE'})
+        self.assertEqual(respuesta.context['pagina'].paginator.count, 0)
+        respuesta = self.client.get(url, {'etapa': 'economia', 'mostrar': 'todas', 'q': 'sintético puente'})
+        self.assertEqual(respuesta.context['pagina'].paginator.count, 1)
+
+    def test_profesional_filtra_por_identidad_y_resumen_no_depende_de_busqueda(self):
+        registros = self.preparar(numero=2)
+        otro = get_user_model().objects.create_user(username='otro_profesional_filtro',
+            first_name='Carlos', last_name='Puente', rol='medico_residente', perfil_completo=True)
+        RegistroEstudiosPorMedico.objects.filter(pk=registros[1].pk).update(medico=otro)
+        self.client.force_login(self.usuario)
+        url = reverse('liquidacion:respaldo_fuentes_preview', args=[self.sesion.pk])
+        respuesta = self.client.get(url, {'etapa': 'economia', 'mostrar': 'todas', 'profesional': self.medico.pk})
+        self.assertEqual([i['registro'].pk for i in respuesta.context['pagina']], [registros[0].pk])
+        self.assertEqual(len(respuesta.context['profesionales']), 2)
+        self.assertEqual(respuesta.context['resumen_profesional']['total'], 1)
+        respuesta = self.client.get(url, {'etapa': 'economia', 'mostrar': 'todas', 'profesional': self.medico.pk, 'q': 'INEXISTENTE'})
+        self.assertEqual(respuesta.context['pagina'].paginator.count, 0)
+        self.assertEqual(respuesta.context['resumen_profesional']['total'], 1)
+        self.assertEqual(respuesta.context['resumen_profesional']['pendientes'], 1)
+
+    def test_confirmar_conserva_profesional_y_completa_su_revision_eco(self):
+        self.preparar()
+        self.client.force_login(self.usuario)
+        from urllib.parse import urlencode
+        query = urlencode({'profesional': self.medico.pk, 'mostrar': 'economia', 'q': 'SINTETICO'})
+        url = reverse('liquidacion:circuito_economia', args=[self.sesion.pk]) + '?' + query
+        import json
+        respuesta = self.client.post(url, {'registros': list(self.propuestas()),
+            'firmas': json.dumps(self.propuestas()), 'motivo': 'Confirmación sintética por profesional'})
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertIn('profesional=' + str(self.medico.pk), respuesta.url)
+        pagina = self.client.get(respuesta.url)
+        self.assertEqual(pagina.context['pagina'].paginator.count, 0)
+        self.assertEqual(pagina.context['resumen_profesional']['pendientes'], 0)
+        self.assertContains(pagina, 'Revisión ECO completa para este profesional')
