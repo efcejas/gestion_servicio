@@ -1,0 +1,104 @@
+{% extends "layouts/base_portal_liquidacion.html" %}
+{% block title %}Revisar respaldo del registro{% endblock %}
+
+{% block content %}
+<div class="w-full px-4 py-4 sm:px-6 lg:px-10">
+    {% if volver_respaldo_url %}
+    <a href="{{ volver_respaldo_url }}" class="inline-flex items-center gap-2 text-sm font-semibold text-indigo-700 hover:text-indigo-900">← Volver a Respaldos conservando el filtro</a>
+    {% endif %}
+
+    <div class="mt-4 rounded-2xl bg-gradient-to-r from-slate-800 to-indigo-950 p-6 text-white shadow-lg">
+        <p class="text-xs font-bold uppercase tracking-widest text-indigo-200">Diagnóstico de respaldo · solo lectura</p>
+        <h1 class="mt-2 text-2xl font-bold">Revisar caso #{{ registro.pk }}</h1>
+        <p class="mt-2 max-w-3xl text-sm leading-6 text-slate-200">Compara lo declarado con candidatos EGES y Netterm cercanos. Esta pantalla no acredita evidencia, no confirma respaldo y no modifica montos, horarios ni el registro.</p>
+    </div>
+
+    <div class="mt-5 grid gap-4 xl:grid-cols-3">
+        <section class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm xl:col-span-2">
+            <p class="text-xs font-bold uppercase text-slate-500">Declarado por el profesional</p>
+            <div class="mt-3 grid gap-4 text-sm sm:grid-cols-2">
+                <div><p class="text-slate-500">Paciente</p><p class="font-bold text-slate-950">{{ registro.apellido_paciente }}, {{ registro.nombre_paciente }}</p><p class="mt-1 text-xs">DNI {{ registro.dni_paciente }}</p></div>
+                <div><p class="text-slate-500">Profesional</p><p class="font-bold text-slate-950">{{ registro.medico.get_full_name|default:registro.medico.username }}</p><p class="mt-1 text-xs">{{ registro.medico.rol }}</p></div>
+                <div><p class="text-slate-500">Fecha declarada</p><p class="font-bold text-slate-950">{{ registro.fecha_del_informe|date:'d/m/Y' }}</p></div>
+                <div><p class="text-slate-500">Sesión</p><p class="font-bold text-slate-950">{{ sesion.mes }}/{{ sesion.año }} · {{ sesion.get_estado_display }}</p></div>
+            </div>
+            <div class="mt-5 divide-y divide-slate-100 border-t border-slate-200">
+                {% for practica in revision.practicas %}
+                <div class="py-3"><p class="font-bold text-slate-950">{{ practica.practica }}</p><p class="text-sm text-slate-600">Cantidad declarada: {{ practica.cantidad_declarada }}</p></div>
+                {% endfor %}
+            </div>
+        </section>
+
+        <aside class="rounded-xl border border-amber-200 bg-amber-50 p-5 shadow-sm">
+            <h2 class="font-bold text-amber-950">Qué hacer según el hallazgo</h2>
+            <ul class="mt-3 list-disc space-y-2 pl-5 text-sm text-amber-900">
+                <li>Si hay evidencia válida, resolver su asociación en una nueva consolidación.</li>
+                <li>Si falta una fuente, incorporarla o actualizarla antes de volver al circuito.</li>
+                <li>Si la declaración es incorrecta o duplicada, anular/corregir el registro con motivo.</li>
+                <li>Si no hay evidencia suficiente, mantener el caso pendiente.</li>
+            </ul>
+            <div class="mt-4 space-y-2">
+                <a href="{% url 'liquidacion:registroestudios_admin_detalle' registro.pk %}?{{ registro_detalle_query }}" class="block rounded-lg bg-slate-800 px-3 py-2 text-center text-sm font-semibold text-white">Abrir detalle del registro / anular →</a>
+                {% if consolidacion_url %}<a href="{{ consolidacion_url }}" class="block rounded-lg border border-indigo-300 bg-white px-3 py-2 text-center text-sm font-semibold text-indigo-800">Revisar selección y consolidación →</a>{% endif %}
+                {% if importar_eges_url %}<a href="{{ importar_eges_url }}" class="block rounded-lg border border-slate-300 bg-white px-3 py-2 text-center text-sm font-semibold text-slate-700">Revisar fuentes disponibles →</a>{% endif %}
+            </div>
+        </aside>
+    </div>
+
+    <section class="mt-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div class="flex flex-wrap items-end justify-between gap-3">
+            <div><h2 class="text-lg font-bold text-slate-950">Candidatos encontrados</h2><p class="mt-1 text-sm text-slate-600">{{ revision.total_candidatos }} filas entre {{ revision.desde|date:'d/m/Y' }} y {{ revision.hasta|date:'d/m/Y' }}. El parecido del nombre no acredita identidad.</p></div>
+            <p class="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">Hasta {{ revision.limite }} por fuente y práctica</p>
+        </div>
+
+        {% for practica in revision.practicas %}
+        <div class="mt-5 rounded-xl border border-slate-200">
+            <div class="border-b border-slate-200 bg-slate-50 px-4 py-3"><h3 class="font-bold text-slate-950">{{ practica.practica }} · Cantidad {{ practica.cantidad_declarada }}</h3></div>
+            <div class="grid gap-4 p-4 xl:grid-cols-2">
+                {% for grupo in practica.grupos %}
+                <section class="rounded-lg border border-slate-200">
+                    <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3"><h4 class="font-bold text-slate-900">{{ grupo.fuente }}</h4><span class="text-xs font-semibold text-slate-600">{{ grupo.candidatos|length }} candidato{{ grupo.candidatos|length|pluralize }}</span></div>
+                    <div class="divide-y divide-slate-100">
+                        {% for candidato in grupo.candidatos %}
+                        <article class="p-4">
+                            <div class="flex flex-wrap items-start justify-between gap-2">
+                                <div><p class="font-bold text-slate-950">{{ candidato.paciente|default:'Paciente no identificado' }}</p><p class="text-xs text-slate-500">Fila #{{ candidato.fila_id }} · {{ candidato.archivo }}{% if candidato.pedido %} · Pedido {{ candidato.pedido }}{% endif %}</p></div>
+                                <span class="rounded-full px-2.5 py-1 text-xs font-bold {% if not candidato.diferencias %}bg-emerald-100 text-emerald-800{% else %}bg-amber-100 text-amber-800{% endif %}">{% if not candidato.diferencias %}Coincide con lo declarado{% else %}{{ candidato.diferencias|length }} diferencia{{ candidato.diferencias|length|pluralize }}{% endif %}</span>
+                            </div>
+                            <div class="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+                                <p><span class="text-slate-500">Documento:</span> {{ candidato.documento|default:'No informado' }}</p>
+                                <p><span class="text-slate-500">Práctica:</span> {{ candidato.practica|default:'No informada' }}{% if candidato.codigo %} · {{ candidato.codigo }}{% endif %}</p>
+                                <p><span class="text-slate-500">Informante / técnico:</span> {{ candidato.informante|default:'No informado' }}{% if candidato.otro_profesional %} / {{ candidato.otro_profesional }}{% endif %}</p>
+                                <p><span class="text-slate-500">En consolidación:</span> {{ candidato.pertenencia }}</p>
+                            </div>
+                            <div class="mt-3 rounded-lg bg-slate-50 p-3 text-sm">
+                                {% if grupo.fuente == 'EGES' %}
+                                <p>Turno: {{ candidato.detalle.fecha_turno|date:'d/m/Y'|default:'Sin fecha' }} · {{ candidato.detalle.hora_turno|time:'H:i'|default:'Sin hora' }}</p>
+                                {% else %}
+                                <p>Pedido: {{ candidato.detalle.fecha_pedido|date:'d/m/Y'|default:'Sin fecha' }} · Realización: {{ candidato.detalle.fecha_realizacion|date:'d/m/Y'|default:'Sin fecha' }} · Informe: {{ candidato.detalle.fecha_informe|date:'d/m/Y'|default:'Sin fecha' }}</p>
+                                {% endif %}
+                                <p class="mt-1">{{ candidato.detalle.sector|default:'Sin sector' }} · {{ candidato.detalle.estado|default:'Sin estado' }}</p>
+                            </div>
+                            {% if candidato.diferencias %}
+                            <ul class="mt-3 list-disc space-y-1 pl-5 text-sm text-amber-800">{% for diferencia in candidato.diferencias %}<li>{{ diferencia }}</li>{% endfor %}</ul>
+                            {% endif %}
+                        </article>
+                        {% empty %}
+                        <div class="p-4"><p class="font-semibold text-slate-800">No se encontraron candidatos cercanos.</p><p class="mt-1 text-sm text-slate-600">Verificá si falta el archivo, si el informe todavía no está definitivo o si la identidad/fecha requiere otra búsqueda.</p></div>
+                        {% endfor %}
+                    </div>
+                    {% if grupo.truncado %}<p class="border-t border-slate-200 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900">Se alcanzó el límite; refiná los datos de origen antes de interpretar este resultado como exhaustivo.</p>{% endif %}
+                </section>
+                {% endfor %}
+            </div>
+        </div>
+        {% empty %}
+        <p class="mt-5 rounded-lg bg-red-50 p-4 text-sm font-semibold text-red-800">El registro no tiene prácticas asociadas. Revisá el detalle y, si corresponde, anulá/corrigí la declaración con trazabilidad.</p>
+        {% endfor %}
+    </section>
+
+    <div class="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+        Si no hay evidencia suficiente, este caso debe seguir pendiente. La ficha no reemplaza Estadísticas ni la consolidación; explica qué falta y lleva a la resolución correcta.
+    </div>
+</div>
+{% endblock %}

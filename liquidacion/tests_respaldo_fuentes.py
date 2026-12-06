@@ -470,6 +470,64 @@ class RespaldoFuentesTest(FuentesSinteticasMixin, TestCase):
         self.netterm(codigo='999')
         self.assertEqual(self.respaldo()['resultados'][0]['estado_respaldo'], 'SIN_RESPALDO')
 
+    def test_respaldo_sin_evidencia_ofrece_ficha_y_conserva_filtro_de_retorno(self):
+        registro = self.registro()
+        self.client.force_login(self.usuario)
+        url = reverse('liquidacion:respaldo_fuentes_preview', kwargs={'pk': self.sesion.pk})
+
+        respuesta = self.client.get(url, {
+            **self.parametros_preview(),
+            'estado_respaldo': 'SIN_RESPALDO',
+            'confirmacion': 'pendientes',
+            'page': '1',
+        })
+
+        self.assertContains(respuesta, 'Revisar este caso')
+        ficha_url = respuesta.context['pagina'][0]['revision_respaldo_url']
+        self.assertIn('estado_respaldo=SIN_RESPALDO', ficha_url)
+        self.assertIn('confirmacion=pendientes', ficha_url)
+        ficha = self.client.get(ficha_url)
+        self.assertContains(ficha, f'#registro-{registro.pk}')
+        self.assertContains(ficha, 'Volver a Respaldos conservando el filtro')
+
+    def test_ficha_muestra_candidato_incompatible_sin_escribir_datos(self):
+        registro = self.registro()
+        origen = self.netterm(codigo='999', practica='ESTUDIO DISTINTO')
+        self.client.force_login(self.usuario)
+        antes = {
+            'registros': list(RegistroEstudiosPorMedico.objects.values()),
+            'relaciones': list(RegistroEstudio.objects.values()),
+        }
+        url = reverse(
+            'liquidacion:respaldo_fuentes_revisar',
+            kwargs={'pk': self.sesion.pk, 'registro_pk': registro.pk},
+        )
+
+        respuesta = self.client.get(url, self.parametros_preview())
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertContains(respuesta, 'Diagnóstico de respaldo')
+        self.assertContains(respuesta, f'Fila #{origen.pk}')
+        self.assertContains(respuesta, 'Práctica, código o modalidad no coinciden')
+        self.assertContains(respuesta, 'El parecido del nombre no acredita identidad')
+        self.assertContains(respuesta, 'Abrir detalle del registro / anular')
+        self.assertContains(respuesta, 'Revisar selección y consolidación')
+        self.assertEqual(antes['registros'], list(RegistroEstudiosPorMedico.objects.values()))
+        self.assertEqual(antes['relaciones'], list(RegistroEstudio.objects.values()))
+
+    def test_ficha_respaldo_requiere_acceso_administrativo(self):
+        registro = self.registro()
+        self.client.force_login(self.medico)
+        respuesta = self.client.get(
+            reverse(
+                'liquidacion:respaldo_fuentes_revisar',
+                kwargs={'pk': self.sesion.pk, 'registro_pk': registro.pk},
+            ),
+            self.parametros_preview(),
+        )
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertRedirects(respuesta, reverse('home'))
+
     def test_nombre_exacto_o_alias_explicitado_sirve_si_no_hay_codigo_numerico(self):
         self.estudio.codigo = None
         self.estudio.nombre = 'ECO ABDOMINAL'

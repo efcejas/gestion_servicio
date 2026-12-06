@@ -45,6 +45,7 @@ from .views import (
     AuditoriaEcoCorreccionPacsBulkView,
     CruceEgesLiquidacionPreviewView,
     RespaldoFuentesPreviewView,
+    RevisionRespaldoFuentesView,
     ValidarRespaldoFuentesView,
     ValidarRespaldoFuentesMasivoView,
     CruceEgesProcesarControlView,
@@ -199,6 +200,11 @@ urlpatterns = [
         'sesiones/<int:pk>/respaldo-fuentes/validar-masivo/',
         ValidarRespaldoFuentesMasivoView.as_view(),
         name='respaldo_fuentes_validar_masivo',
+    ),
+    path(
+        'sesiones/<int:pk>/respaldo-fuentes/<int:registro_pk>/revisar/',
+        RevisionRespaldoFuentesView.as_view(),
+        name='respaldo_fuentes_revisar',
     ),
     path(
         'sesiones/<int:pk>/cruce-eges/',

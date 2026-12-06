@@ -70,10 +70,11 @@ Usar como referencia `templates/liquidacion/respaldo_fuentes_preview.html` y `te
 
 ### 2. Resolver alertas con menos saltos
 
-Actualmente las diferencias de evidencia se resuelven en Respaldos; registros incorrectos se inspeccionan/anulan con historial desde el detalle. La resolución totalmente centralizada sigue pendiente.
+Implementado en el checkout, pendiente de publicación: **Revisar este caso** abre una ficha read-only para registros con diferencias o sin respaldo. La ficha conserva selección/filtros/página, muestra candidatos EGES y Netterm aunque no coincidan, explica cada diferencia e indica si la fila está incluida, excluida, pendiente o fuera de la consolidación. Deriva al detalle del registro, a la selección/consolidación o a las fuentes disponibles; no aprueba evidencia, no escribe y no toca importes/horarios.
 
-- Diseñar una ficha de caso con todas las prácticas, fuentes y decisiones vigentes para conservar contexto, sin pedir dos veces la misma resolución.
-- Reutilizar las acciones existentes, permisos y servicios; mostrar la acción adecuada al motivo de la alerta y devolver al mismo filtro.
+La resolución de la evidencia dentro de la consolidación conserva las acciones existentes. Falta completar y validar los siguientes comportamientos:
+
+- Completar en la ficha la visualización de decisiones vigentes y su trazabilidad, sin pedir dos veces la misma resolución.
 - En «Sin respaldo», distinguir archivo/período incompleto, diferencia de identidad/código y declaración incorrecta. No aprobar evidencia inexistente para hacer desaparecer una alerta.
 - Para declaraciones duplicadas o erróneas, conservar el registro válido y anular/corregir el otro con motivo e historial. No borrar directamente.
 - Para autoría, conservar prioridad EGES y coincidencia válida de Netterm por informante o técnico; no equiparar técnico e informante como roles universales ni aprobar por nombre parecido.
@@ -106,6 +107,6 @@ Leer `.github/instructions/liquidacion.instructions.md` y `.github/skills/liquid
 
 Pruebas focales: `liquidacion.tests_circuito_consolidado`, `liquidacion.tests_respaldo_fuentes`, `node --test liquidacion/tests_ui_circuito.cjs`. Usar datos sintéticos y base temporal explícita; no apuntar las pruebas a Heroku. Ampliar a horario/cierre/RRHH si se modifican esos servicios. Si cambian modelos, verificar migraciones y compatibilidad con datos existentes.
 
-Última validación de filtros: 77 pruebas Django de circuito/respaldo y 3 de interfaz. Tras el cambio visual posterior: 29 del circuito y 3 de interfaz. Son comprobaciones locales; no sustituyen la prueba del usuario en Heroku ni certifican PostgreSQL/concurrencia.
+Última validación de ficha de respaldo: 80 pruebas Django de circuito/respaldo y 3 de interfaz. Son comprobaciones locales; no sustituyen la prueba del usuario en Heroku ni certifican PostgreSQL/concurrencia.
 
 Al terminar cada intervención, actualizar esta guía y el documento funcional con qué quedó implementado, qué sigue pendiente, pruebas ejecutadas, commit/push y despliegue realmente realizado. No guardar pacientes, documentos personales ni secretos en documentación o pruebas.

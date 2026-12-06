@@ -1207,6 +1207,10 @@ class RegistroEstudiosPorMedicoAdminDetailView(LoginRequiredMixin, UserPassesTes
         if self.request.GET.get('desde') == 'economia' and self.object.sesion_contable_id:
             from .presentacion_circuito import retorno_economia
             context['volver_circuito_url'] = retorno_economia(self.request, self.object)
+        elif self.request.GET.get('desde') == 'respaldo' and self.object.sesion_contable_id:
+            from .presentacion_circuito import retorno_respaldo
+            context['volver_circuito_url'] = retorno_respaldo(self.request, self.object)
+            context['volver_circuito_texto'] = 'Volver a Respaldos'
         context['anulacion_form'] = AnulacionRegistroEstudioForm()
         context['puede_anular'] = (
             not self.object.anulado
@@ -2004,6 +2008,10 @@ class RespaldoFuentesPreviewView(LoginRequiredMixin, UserPassesTestMixin, Templa
                 pagina = Paginator(preview.pop('resultados'), 50).get_page(self.request.GET.get('page'))
                 from .presentacion_circuito import agregar_contexto_fuentes
                 agregar_contexto_fuentes(pagina)
+                from .presentacion_circuito import url_revision_respaldo
+                query_revision = filtros_query_para_revision(self.request, pagina.number)
+                for item in pagina:
+                    item['revision_respaldo_url'] = url_revision_respaldo(item['registro'], query_revision)
         filtros = self.request.GET.copy()
         filtros.pop('page', None)
         filtros['confirmacion'] = self.request.GET.get('confirmacion', 'pendientes')
@@ -2026,6 +2034,81 @@ class RespaldoFuentesPreviewView(LoginRequiredMixin, UserPassesTestMixin, Templa
             retiro for retiro in RetiroFuente.objects.order_by('-fecha')
             if sesion.pk in retiro.impacto_json.get('sesiones_correccion', [])
         ]
+        return context
+
+
+def filtros_query_para_revision(request, pagina):
+    query = request.GET.copy()
+    query['page'] = str(pagina)
+    query.pop('etapa', None)
+    return query.urlencode()
+
+
+class RevisionRespaldoFuentesView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
+    template_name = 'liquidacion/revision_respaldo_fuentes.html'
+
+    def test_func(self):
+        return _puede_acceder_panel_administrativo(self.request.user)
+
+    def handle_no_permission(self):
+        messages.error(self.request, 'No tienes permisos para revisar respaldos de liquidacion.')
+        return redirect('home')
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        sesion = get_object_or_404(SesionContable, pk=self.kwargs['pk'])
+        registro = get_object_or_404(
+            RegistroEstudiosPorMedico.objects.select_related('medico', 'sesion_contable').prefetch_related(
+                'registroestudio_set__estudio',
+            ),
+            pk=self.kwargs['registro_pk'],
+            sesion_contable=sesion,
+        )
+        datos = self.request.GET.copy()
+        produccion = None
+        if datos.get('produccion_validada'):
+            produccion = get_object_or_404(ProduccionValidada, pk=datos['produccion_validada'])
+            if produccion.fecha_hasta < date(sesion.año, sesion.mes, 1) or (
+                    produccion.fecha_desde > date(sesion.año, sesion.mes, monthrange(sesion.año, sesion.mes)[1])):
+                from django.http import Http404
+                raise Http404('La consolidación no corresponde al período de la sesión.')
+            datos.setlist('lotes_eges', [str(pk) for pk in produccion.lotes_eges_ids])
+            datos.setlist('lotes_netterm', [str(pk) for pk in produccion.lotes_netterm_ids])
+        form = PreviewConciliacionForm(datos)
+        if not form.is_valid():
+            messages.error(self.request, 'La selección de fuentes ya no está disponible. Volvé al respaldo y actualizá la consulta.')
+            return context
+        from .services_revision_respaldo import construir_revision_respaldo_registro
+        revision = construir_revision_respaldo_registro(
+            registro=registro,
+            produccion=produccion,
+            eges_ids=[lote.pk for lote in form.cleaned_data['lotes_eges']],
+            netterm_ids=[lote.pk for lote in form.cleaned_data['lotes_netterm']],
+        )
+        query_consolidacion = QueryDict('', mutable=True)
+        query_consolidacion.setlist('lotes_eges', [str(pk) for pk in produccion.lotes_eges_ids]
+            if produccion else [str(lote.pk) for lote in form.cleaned_data['lotes_eges']])
+        query_consolidacion.setlist('lotes_netterm', [str(pk) for pk in produccion.lotes_netterm_ids]
+            if produccion else [str(lote.pk) for lote in form.cleaned_data['lotes_netterm']])
+        query_consolidacion['fecha_desde'] = produccion.fecha_desde.isoformat() if produccion else (
+            date(sesion.año, sesion.mes, 1).isoformat())
+        query_consolidacion['fecha_hasta'] = produccion.fecha_hasta.isoformat() if produccion else (
+            date(sesion.año, sesion.mes, monthrange(sesion.año, sesion.mes)[1]).isoformat())
+        from .presentacion_circuito import retorno_respaldo
+        contexto_registro = self.request.GET.copy()
+        contexto_registro['desde'] = 'respaldo'
+        context.update(
+            sesion=sesion,
+            revision=revision,
+            registro=registro,
+            volver_respaldo_url=retorno_respaldo(self.request, registro),
+            registro_detalle_query=contexto_registro.urlencode(),
+            consolidacion_url=(
+                reverse('eges_import:validar_produccion') + '?' + query_consolidacion.urlencode()
+                if self.request.user.is_superuser else ''
+            ),
+            importar_eges_url=reverse('eges_import:lista_batches') if self.request.user.is_superuser else '',
+        )
         return context
 
 

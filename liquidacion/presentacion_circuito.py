@@ -49,6 +49,45 @@ def retorno_economia(request, registro):
             + '#registro-' + str(registro.pk))
 
 
+def retorno_respaldo(request, registro):
+    """Vuelta interna al respaldo, conservando selección, filtros y página."""
+    from django.urls import reverse
+    parametros = {}
+    pagina = request.GET.get('page', '1')
+    if pagina.isdigit() and int(pagina) > 0 and len(pagina) < 8:
+        parametros['page'] = pagina
+    for clave in ('confirmacion', 'estado_respaldo', 'profesional', 'produccion_validada'):
+        valor = request.GET.get(clave, '')
+        if valor:
+            parametros[clave] = valor
+    if not parametros.get('produccion_validada', '').isdigit():
+        parametros.pop('produccion_validada', None)
+    if request.GET.get('confirmacion') not in {'pendientes', 'confirmadas', 'todas'}:
+        parametros.pop('confirmacion', None)
+    if request.GET.get('estado_respaldo') not in {'OK_RESPALDO', 'PARCIAL', 'REVISAR', 'SIN_RESPALDO'}:
+        parametros.pop('estado_respaldo', None)
+    if not parametros.get('profesional', '').isdigit():
+        parametros.pop('profesional', None)
+    query = request.GET.copy()
+    query.clear()
+    for clave, valor in parametros.items():
+        query[clave] = valor
+    for clave in ('lotes_eges', 'lotes_netterm'):
+        ids = [valor for valor in request.GET.getlist(clave) if valor.isdigit() and len(valor) <= 12]
+        if ids:
+            query.setlist(clave, ids)
+    return (reverse('liquidacion:respaldo_fuentes_preview', args=[registro.sesion_contable_id])
+            + '?' + query.urlencode() + '#registro-' + str(registro.pk))
+
+
+def url_revision_respaldo(registro, parametros):
+    from django.urls import reverse
+    return (
+        reverse('liquidacion:respaldo_fuentes_revisar', args=[registro.sesion_contable_id, registro.pk])
+        + '?' + parametros
+    )
+
+
 FILTROS_ECONOMIA = {
     'pendientes': 'Todas las pendientes económicas',
     'economia': 'Respaldo confirmado · por revisar importe',

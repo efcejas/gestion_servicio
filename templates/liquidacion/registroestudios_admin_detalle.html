@@ -2,7 +2,7 @@
 {% block title %}Inspeccion de registro{% endblock %}
 
 {% block content %}
-{% if volver_circuito_url %}<div class="mx-auto max-w-7xl px-5 pt-4"><a class="inline-block rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm font-semibold text-indigo-800" href="{{ volver_circuito_url }}">← Volver a Horario e importes · registro #{{ registro.pk }}</a></div>{% endif %}
+{% if volver_circuito_url %}<div class="mx-auto max-w-7xl px-5 pt-4"><a class="inline-block rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm font-semibold text-indigo-800" href="{{ volver_circuito_url }}">← {{ volver_circuito_texto|default:"Volver a Horario e importes" }} · registro #{{ registro.pk }}</a></div>{% endif %}
 
 <div class="max-w-full px-4 sm:px-6 lg:px-10 py-4 w-full">
     <div class="mb-4">

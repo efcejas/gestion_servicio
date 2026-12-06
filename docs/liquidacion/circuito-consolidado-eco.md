@@ -60,6 +60,21 @@ Un OK de respaldo no confirma el importe. El registro continúa en pendientes ec
 
 La resolución totalmente centralizada sigue pendiente: las diferencias de evidencia se resuelven en Respaldos; los registros incorrectos se inspeccionan/anulan desde su detalle con historial. Estos filtros no agregan una aprobación manual de evidencia inexistente ni sustituyen esos controles. La recarga incremental sigue siendo propuesta, no implementada.
 
+### Ficha de casos sin respaldo (implementado en esta rama, pendiente de publicar)
+
+Desde los registros con diferencias o sin respaldo aparece **Revisar este caso**. La ficha es read-only y conserva selección, estado, página y filtros al volver:
+
+- muestra paciente, DNI, fecha, profesional y prácticas declaradas;
+- busca candidatos cercanos en EGES y Netterm aunque no coincidan exactamente;
+- explica diferencias de identidad, código/práctica, modalidad, fecha, profesional, estado y cantidad;
+- indica si cada fila está en los lotes elegidos, en la consolidación, excluida o fuera de la selección;
+- deriva al detalle del registro, a la consolidación o a las fuentes disponibles según el hallazgo;
+- no acredita evidencia inexistente, no confirma respaldo y no modifica registros, montos, horarios ni cierres.
+
+Si no hay candidatos o evidencia suficiente, el caso permanece pendiente. La resolución dentro de Estadísticas/consolidación continúa reutilizando las acciones existentes; la ficha no crea una aprobación manual paralela.
+
+Validación local: 80 pruebas Django de circuito/respaldo y 3 pruebas de interfaz.
+
 ### Revisión por profesional
 
 Horario e importes incorpora selector por profesional, combinable con estado y búsqueda. Su resumen cuenta todos los registros ECO del profesional en la sesión, no sólo la página o resultados de búsqueda. «Revisión ECO completa» sólo aparece cuando todos tienen revisión económica vigente; no equivale a sesión cerrada, autorización de envío o pago. El filtro se mantiene al confirmar propuestas, paginar y regresar de los detalles. Las demás modalidades y controles de cierre mantienen su circuito.
