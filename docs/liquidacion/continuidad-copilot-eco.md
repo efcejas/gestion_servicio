@@ -1,6 +1,15 @@
-# Continuidad para Copilot: cerrar primero el circuito ECO
+# Guía de continuidad para Codex y Copilot: Liquidación ECO
 
 Actualizado: 2026-12-06. Esta guía separa lo implementado de lo pendiente. Verificar el repositorio antes de actuar: no asumir que un commit publicado ya está desplegado en Heroku.
+
+## Retoma rápida para Codex y Copilot
+
+Esta es la guía compartida de continuidad. Empezar por acá al cambiar de asistente y actualizarla al terminar: qué quedó hecho, qué se probó, qué falta y dónde retomar. No hace falta reconstruir el chat anterior.
+
+- **Rama:** `feature/liquidacion-copilot-specialization`. Verificar la punta de la rama y el estado del checkout antes de editar. Publicado en GitHub no significa desplegado; comprobar Heroku y la migración `0063` por separado.
+- **Ya disponible en el código:** producción mensual seleccionada como evidencia, revisión de respaldos separada de horarios e importes, propuestas económicas y confirmación por página. No interpretar respaldo confirmado como monto aprobado.
+- **Siguiente paso para noviembre:** completar y probar el flujo de un profesional antes de ampliar el alcance. Priorizar filtro y totales del mes por profesional, aprobación de todos los elegibles con total visible, y excepción con motivo y enlace directo. Mantener avisos de carga resueltos como informativos; no volver a pedir el mismo OK.
+- **Criterio de salida:** aprobación final del profesional y Excel verificable según los controles de la sesión, sin saltear discrepancias. Usar datos de prueba; no aplicar montos reales para probar. Dejar TC y recarga incremental para después.
 
 ## Objetivo inmediato acordado
 
