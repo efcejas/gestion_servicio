@@ -1,6 +1,6 @@
 # Guía de continuidad para Codex y Copilot: Liquidación ECO
 
-Actualizado: 2026-12-06. Esta guía separa lo implementado de lo pendiente. Verificar el repositorio antes de actuar: no asumir que un commit publicado ya está desplegado en Heroku.
+Actualizado: 2026-12-07. Esta guía separa lo implementado de lo pendiente. Verificar el repositorio antes de actuar: no asumir que un commit publicado ya está desplegado en Heroku.
 
 ## Retoma rápida para Codex y Copilot
 
@@ -11,6 +11,21 @@ Esta es la guía compartida de continuidad. Empezar por acá al cambiar de asist
 - **Siguiente paso para noviembre:** completar y probar el flujo de un profesional antes de ampliar el alcance. Priorizar filtro y totales del mes por profesional, aprobación de todos los elegibles con total visible, y excepción con motivo y enlace directo. Mantener avisos de carga resueltos como informativos; no volver a pedir el mismo OK.
 - **Prueba de regresión pendiente:** el 6/12 se registró un error 500 al abrir «Revisar este caso» (`registro` no disponible al renderizar el nombre del informante). El código publicado pasa `registro` a la plantilla, pero no está confirmada la causa ni si sigue ocurriendo. Verificar por separado el SHA del release activo y la migración `0063`; luego probar con datos sintéticos que la ficha abra desde una excepción y que al volver conserve profesional, mes, filtro y tarjeta. No reproducir con registros reales ni dar por hecho que es el mismo incidente de los enlaces antiguos.
 - **Criterio de salida:** aprobación final del profesional y Excel verificable según los controles de la sesión, sin saltear discrepancias. Usar datos de prueba; no aplicar montos reales para probar. Dejar TC y recarga incremental para después.
+
+## Cierre piloto ECO de noviembre: orden y criterio de salida (07/12)
+
+La rama publicada y el release activo son cosas distintas. **Este cierre no está verificado.** Registrar evidencia de cada control como `pendiente`, `verificado` o `bloqueado`, sin identificar pacientes.
+
+| Paso | Qué verificar antes de avanzar | Evidencia mínima |
+| --- | --- | --- |
+| 1. Versión y datos | Identificar el commit del release activo, el estado de `liquidacion.0063` y la consolidación EGES + Netterm seleccionada para noviembre. Si falta alguno, no validar el cierre como si la versión y los datos fueran los esperados. | SHA, migración aplicada o no, y período/versión de la consolidación. |
+| 2. Respaldos y excepciones | En una sesión de prueba con un solo profesional, abrir «Revisar este caso» desde una discrepancia y volver a la misma página y tarjeta conservando filtros. Probar que una práctica multirregional no pierda regiones y que una práctica bilateral confirmada no se duplique. Los casos ambiguos no entran en el lote. | Ficha abre sin 500; comparación antes/después del retorno; conteos esperados y observados. |
+| 3. Horario e importes | Comparar el cálculo manual con la propuesta y el total por profesional. Verificar con más de una página que la aprobación alcance a todos los elegibles, no sólo a los visibles, y que se detenga si cambia evidencia, tarifa o selección. La aprobación de montos no puede confirmar un respaldo pendiente. | Totales actual, propuesto y aprobado; cantidad incluida/excluida, motivos y resultado de la prueba. |
+| 4. Resumen y Excel | Verificar el permiso de descarga y que la planilla sólo refleje importes aprobados del profesional y mes seleccionados. Las excepciones deben resolverse o contar con exclusión expresa y trazable; no dar el caso por completo por ver el filtro vacío. | Excel de prueba cotejado con los totales aprobados y control de excepciones. No enviar a Facturación ni ejecutar un pago durante la prueba. |
+
+**Incidentes separados, no cerrados:** el 06/12 hubo un 500 al renderizar la ficha de respaldo. El 07/12 hubo dos alertas `ProtectedError` en intentos de eliminar un registro referenciado por `ResultadoControlEgesRegistro.registro`. No interpretar el segundo como un problema de acceso a la ficha ni como autorización para eliminar la relación protegida. El resultado esperado es que el circuito explique por qué el registro no se puede borrar y guíe a la corrección o anulación auditada, conservando la evidencia, si la sesión y los permisos lo permiten. Verificar este comportamiento en una base de prueba; no repetir la eliminación en Heroku.
+
+**No ampliar a toda la liquidación ni pasar a TC** hasta que un profesional complete estos controles. En la próxima retoma anotar cuál fue el primer paso bloqueado y su evidencia, en vez de repetir validaciones ya documentadas.
 
 ## Objetivo inmediato acordado
 
@@ -52,7 +67,7 @@ Completar y probar un circuito real de ecografía por profesional: producción c
 
 1. Comprobar `git log -5 --oneline` y que `origin/feature/liquidacion-copilot-specialization` coincida con el `HEAD` publicado.
 2. Confirmar en Heroku que `liquidacion.0063_resolucion_respaldo_registro` figura aplicada.
-3. Probar un caso de autoría en noviembre con Ana Belén:
+3. Probar un caso sintético de autoría en una sesión de noviembre:
    - abrir “Revisar este caso”;
    - verificar que sólo el candidato del DNI quede abierto;
    - confirmar autoría con motivo y comprobar la discrepancia conservada;
@@ -137,10 +152,7 @@ Trabajo de esta retoma posterior a `e9dcb570` (pendiente de commit/push al momen
 - La ficha prioriza un único candidato con DNI coincidente.
 - Los homónimos encontrados sólo por apellido/nombre quedan en un detalle colapsado.
 - Si paciente, fecha, práctica, cantidad y estado coinciden pero la autoría de la fuente no coincide, se ofrece **Confirmar autoría por jefatura** con motivo obligatorio.
-- Caso real revisado Ana Belén:
-  - #9419: EGES fila `224672`, DNI `39331237`, fecha/práctica correctas; EGES atribuye a Maira Hernández y Netterm no informa autoría.
-  - #9474: EGES fila `224791`, DNI `3866595`, fecha/práctica correctas; EGES atribuye a Yefferson Salinas y Netterm no informa autoría.
-  - Ambos no deben resolverse automáticamente: sí pueden resolverse con verificación humana de jefatura, conservando la atribución original contradictoria.
+- Casos de referencia sin identificación: una práctica coincide en fecha y código, EGES la atribuye a otro profesional y Netterm no informa autoría. No resolver automáticamente; jefatura debe verificar con motivo y conservar la atribución original contradictoria.
 
 Falta completar y validar:
 
