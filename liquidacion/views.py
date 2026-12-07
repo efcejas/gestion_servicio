@@ -5829,6 +5829,31 @@ def exportar_excel_liquidacion_definitiva(request):
             '❌ La exportación definitiva solo está habilitada para sesiones FACTURADAS o PAGADAS.',
         )
         return redirect('liquidacion:sesiones_list')
+    medico_id = request.GET.get('medico')
+    if medico_id:
+        from .services_circuito_consolidado import preparar_circuito, seleccion_vigente
+        from django.core.exceptions import ValidationError
+        seleccion = seleccion_vigente(sesion)
+        if seleccion:
+            try:
+                contexto = preparar_circuito(sesion, seleccion.produccion_id)
+            except ValidationError:
+                messages.error(
+                    request,
+                    'No se puede exportar el profesional: la evidencia consolidada ya no es válida.',
+                )
+                return redirect('liquidacion:sesiones_list')
+            pendientes = [
+                item for item in contexto['filas']
+                if str(item['registro'].medico_id) == str(medico_id)
+                and item['etapa'] != 'confirmada'
+            ]
+            if pendientes:
+                messages.error(
+                    request,
+                    'No se puede exportar el profesional mientras conserve respaldos o importes pendientes.',
+                )
+                return redirect('liquidacion:sesiones_list')
 
     return _generar_respuesta_exportacion_liquidacion(request, etiqueta_archivo='DEFINITIVA')
 

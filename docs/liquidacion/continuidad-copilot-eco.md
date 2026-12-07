@@ -7,8 +7,8 @@ Actualizado: 2026-12-07. Esta guía separa lo implementado de lo pendiente. Veri
 Esta es la guía compartida de continuidad. Empezar por acá al cambiar de asistente y actualizarla al terminar: qué quedó hecho, qué se probó, qué falta y dónde retomar. No hace falta reconstruir el chat anterior.
 
 - **Rama:** `feature/liquidacion-copilot-specialization`. Verificar la punta de la rama y el estado del checkout antes de editar. Publicado en GitHub no significa desplegado; comprobar Heroku y la migración `0063` por separado.
-- **Ya disponible en el código:** producción mensual seleccionada como evidencia, revisión de respaldos separada de horarios e importes, propuestas económicas y confirmación por página. No interpretar respaldo confirmado como monto aprobado.
-- **Siguiente paso para noviembre:** completar y probar el flujo de un profesional antes de ampliar el alcance. Priorizar filtro y totales del mes por profesional, aprobación de todos los elegibles con total visible, y excepción con motivo y enlace directo. Mantener avisos de carga resueltos como informativos; no volver a pedir el mismo OK.
+- **Ya disponible en el código:** producción mensual seleccionada como evidencia, revisión de respaldos separada de horarios e importes, propuestas económicas, confirmación por página y aprobación completa por profesional/mes. No interpretar respaldo confirmado como monto aprobado.
+- **Siguiente paso para noviembre:** validar en Heroku el flujo completo de un profesional. La aprobación completa firma todos sus elegibles del mes y muestra incluidos/excluidos/confirmados, total actual, propuesto y diferencia; no depende de la página ni de la búsqueda activa.
 - **Prueba de regresión pendiente:** el 6/12 se registró un error 500 al abrir «Revisar este caso» (`registro` no disponible al renderizar el nombre del informante). El código publicado pasa `registro` a la plantilla, pero no está confirmada la causa ni si sigue ocurriendo. Verificar por separado el SHA del release activo y la migración `0063`; luego probar con datos sintéticos que la ficha abra desde una excepción y que al volver conserve profesional, mes, filtro y tarjeta. No reproducir con registros reales ni dar por hecho que es el mismo incidente de los enlaces antiguos.
 - **Criterio de salida:** aprobación final del profesional y Excel verificable según los controles de la sesión, sin saltear discrepancias. Usar datos de prueba; no aplicar montos reales para probar. Dejar TC y recarga incremental para después.
 
@@ -67,14 +67,20 @@ Completar y probar un circuito real de ecografía por profesional: producción c
 
 1. Comprobar `git log -5 --oneline` y que `origin/feature/liquidacion-copilot-specialization` coincida con el `HEAD` publicado.
 2. Confirmar en Heroku que `liquidacion.0063_resolucion_respaldo_registro` figura aplicada.
-3. Probar un caso sintético de autoría en una sesión de noviembre:
+3. Probar un caso sintético de aprobación mensual del profesional:
+   - elegir un profesional con más de una página;
+   - verificar incluidos, excluidos, confirmados y totales actual/propuesto/diferencia;
+   - confirmar el lote completo y comprobar que se aprobaron todos los elegibles, no sólo los 20 visibles;
+   - verificar rollback/aviso si cambia el conjunto durante la confirmación;
+   - con la sesión FACTURADA/PAGADA, comprobar que el Excel sólo aparece al completar ECO.
+4. Probar un caso sintético de autoría en una sesión de noviembre:
    - abrir “Revisar este caso”;
    - verificar que sólo el candidato del DNI quede abierto;
    - confirmar autoría con motivo y comprobar la discrepancia conservada;
    - volver a Respaldos y verificar OK;
    - pasar a Horario e importes para aprobar monto.
-4. El siguiente desarrollo esperado, si la prueba es satisfactoria, es mejorar la confirmación masiva de autoría segura, sin automatizarla cuando la fuente atribuye la práctica a otra persona.
-5. Mantener TC, recarga incremental y evidencia manual externa fuera de este alcance inmediato.
+5. El siguiente desarrollo esperado, si la prueba es satisfactoria, es mejorar la confirmación masiva de autoría segura, sin automatizarla cuando la fuente atribuye la práctica a otra persona.
+6. Mantener TC, recarga incremental y evidencia manual externa fuera de este alcance inmediato.
 
 ## Cambios publicados
 
@@ -134,6 +140,13 @@ Usar como referencia `templates/liquidacion/respaldo_fuentes_preview.html` y `te
 - Abrir Resumen y cierre y comprobar qué bloquea realmente cerrar/facturar y dónde debe actuar el usuario.
 - Verificar el circuito existente de exportación/descarga del Excel y sus permisos. Definir con evidencia qué necesita para que el profesional pueda descargar y enviar; no prometer que el filtro o el verde lo habilitan.
 - Corregir los problemas concretos de esta prueba sin cambiar reglas de dinero ni saltar RRHH/cierre. Si la sesión es compartida por varios profesionales, no crear un cierre individual contable sin revisar su modelo.
+
+Avance implementado en el checkout:
+
+- Cuando se elige un profesional, el circuito prepara y firma todos sus registros ECO elegibles del mes, aunque superen las 20 filas de una página.
+- La confirmación muestra incluido/excluido/confirmado, total actual/propuesto/diferencia y rechaza el lote si cambia el conjunto.
+- Excepciones no se incorporan al lote ni desaparecen al aprobar las demás.
+- Si la sesión está FACTURADA/PAGADA y ese profesional no tiene pendientes ECO, aparece el enlace a su Excel definitivo; la URL también valida ese requisito en backend.
 
 ### 2. Resolver alertas con menos saltos
 
@@ -198,5 +211,7 @@ Incidente Heroku `VariableDoesNotExist` al abrir la ficha con una URL antigua qu
 Resolución administrativa implementada en el checkout: jefatura puede confirmar un candidato EGES canónico o corregir sólo fecha/práctica con motivo obligatorio. Las correcciones seguras visibles pueden aplicarse en lote; los casos automáticos quedan separados de los manuales. La acción exige fuente incluida, identidad/profesional/estado/cantidad válidos, bloquea reutilización ambigua, recalcula con el motor canónico y guarda evento inmutable con antes/después y monto anterior/nuevo.
 
 Trabajo nuevo de autoría/candidatos: 91 pruebas Django y 3 pruebas de interfaz.
+
+Validación de cierre por profesional: 142 pruebas Django de circuito/respaldo/cierre y 3 pruebas de interfaz. Incluye aprobación completa con 21 registros en dos páginas, rechazo de conjunto obsoleto, exclusión de excepciones, rollback atómico, bloqueo de Excel definitivo con ECO pendiente y revisión visual responsive de los bloques de aprobación mensual/página.
 
 Al terminar cada intervención, actualizar esta guía y el documento funcional con qué quedó implementado, qué sigue pendiente, pruebas ejecutadas, commit/push y despliegue realmente realizado. No guardar pacientes, documentos personales ni secretos en documentación o pruebas.

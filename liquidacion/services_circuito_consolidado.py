@@ -212,17 +212,62 @@ def proponer_economia(contexto, item, usuario):
             'diferencia': nuevo - actual}
 
 
+def preparar_aprobacion_profesional(contexto, profesional_id, usuario):
+    """Firma todos los registros económicos elegibles del profesional, sin paginar."""
+    try:
+        profesional_id = int(profesional_id)
+    except (TypeError, ValueError):
+        raise ValidationError('Elegí un profesional válido antes de aprobar el mes completo.') from None
+    elegibles, excluidos, confirmados = [], [], []
+    firmas, actual, propuesto = {}, Decimal('0'), Decimal('0')
+    for item in contexto['filas']:
+        if item['registro'].medico_id != profesional_id:
+            continue
+        if item['etapa'] == 'confirmada':
+            confirmados.append(item)
+        elif item['etapa'] == 'economia':
+            plan = proponer_economia(contexto, item, usuario)
+            elegibles.append(item)
+            firmas[str(item['registro'].pk)] = plan['firma']
+            actual += Decimal(plan['datos']['monto_anterior'])
+            propuesto += Decimal(plan['datos']['monto_nuevo'])
+        else:
+            excluidos.append(item)
+    return {
+        'profesional_id': profesional_id,
+        'elegibles': len(elegibles),
+        'excluidos': len(excluidos),
+        'confirmados': len(confirmados),
+        'total': len(elegibles) + len(excluidos) + len(confirmados),
+        'monto_actual': actual.quantize(Decimal('.01')),
+        'monto_propuesto': propuesto.quantize(Decimal('.01')),
+        'diferencia': (propuesto - actual).quantize(Decimal('.01')),
+        'firmas': firmas,
+    }
+
+
 @transaction.atomic
-def confirmar_economia(*, sesion_id, produccion_id, firmas, usuario, motivo):
+def confirmar_economia(*, sesion_id, produccion_id, firmas, usuario, motivo,
+                        alcance_profesional=False, profesional_id=None):
     _permiso(usuario)
-    if not isinstance(firmas, dict) or not firmas or len(firmas) > POR_PAGINA:
-        raise ValidationError('Seleccioná los registros de una página de la propuesta económica.')
+    limite = 10000 if alcance_profesional else POR_PAGINA
+    if not isinstance(firmas, dict) or not firmas or len(firmas) > limite:
+        raise ValidationError(
+            'Seleccioná los registros de una página de la propuesta económica.'
+            if not alcance_profesional
+            else 'La aprobación del profesional supera el límite seguro.'
+        )
     try:
         ids = [int(pk) for pk in firmas]
     except (ValueError, TypeError):
         raise ValidationError('La selección de registros no es válida.') from None
     if len(set(ids)) != len(ids) or any(str(pk) not in firmas for pk in ids):
         raise ValidationError('La selección repite un registro.')
+    if alcance_profesional:
+        try:
+            profesional_id = int(profesional_id)
+        except (TypeError, ValueError):
+            raise ValidationError('Elegí el profesional que querés aprobar.') from None
     motivo = str(motivo or '').strip()
     if not motivo or len(motivo) > 2000:
         raise ValidationError('Indicá un motivo de hasta 2000 caracteres para la confirmación económica.')
@@ -237,6 +282,12 @@ def confirmar_economia(*, sesion_id, produccion_id, firmas, usuario, motivo):
     list(RegistroEstudio.objects.select_for_update().filter(registro_id__in=ids).order_by('pk'))
     contexto = preparar_circuito(sesion, produccion_id)
     por_id = {item['registro'].pk: item for item in contexto['filas']}
+    if alcance_profesional:
+        lote = preparar_aprobacion_profesional(contexto, profesional_id, usuario)
+        if set(firmas) != set(lote['firmas']):
+            raise ValidationError(
+                'El conjunto elegible del profesional cambió. Volvé a revisar el total completo.'
+            )
     if any(pk not in por_id for pk in ids):
         raise ValidationError('Un registro no pertenece al circuito ECO de esta sesión.')
     fuente_eges, fuente_nt = set(), set()

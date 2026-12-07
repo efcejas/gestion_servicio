@@ -108,6 +108,19 @@ Validación local posterior: 83 pruebas Django de circuito/respaldo, 3 pruebas d
 
 Horario e importes incorpora selector por profesional, combinable con estado y búsqueda. Su resumen cuenta todos los registros ECO del profesional en la sesión, no sólo la página o resultados de búsqueda. «Revisión ECO completa» sólo aparece cuando todos tienen revisión económica vigente; no equivale a sesión cerrada, autorización de envío o pago. El filtro se mantiene al confirmar propuestas, paginar y regresar de los detalles. Las demás modalidades y controles de cierre mantienen su circuito.
 
+### Aprobación mensual completa por profesional
+
+Con un profesional elegido, Horario e importes prepara todas las filas económicas elegibles del mes antes de aplicar:
+
+- la aprobación alcanza todas las páginas del profesional, no sólo las 20 visibles ni la búsqueda actual;
+- muestra total actual, propuesto, diferencia, cantidad elegible, confirmada y excluida;
+- firma cada registro del conjunto y rechaza la confirmación si cambió evidencia, tarifa, respaldo o alcance;
+- excluye excepciones y casos no listos, sin tratarlos como aprobados;
+- crea una revisión económica por registro dentro del mismo lote transaccional;
+- al abrir Resumen y cierre, el Excel definitivo del profesional aparece sólo cuando no quedan pendientes ECO y la sesión está FACTURADA o PAGADA.
+
+La exportación definitiva también vuelve a verificar el circuito si se solicita la URL directamente. Exportar un profesional sin revisión ECO completa no es posible aunque la sesión ya esté facturada/pagada.
+
 ### Señal visual de propuestas listas (publicado en ed7ff000)
 
 Las tarjetas con propuesta económica disponible aparecen con fondo y borde verdes y la etiqueta «Lista para confirmar · falta tu OK». Incluyen instrucciones para comparar importes, seleccionar y confirmar; si cambia el horario/importe se advierte expresamente. Las revisiones ya confirmadas conservan tarjeta neutra, etiqueta de confirmación e indicación de que no necesitan seleccionarse otra vez. El verde no confirma nada automáticamente ni reemplaza la revisión del importe propuesto.

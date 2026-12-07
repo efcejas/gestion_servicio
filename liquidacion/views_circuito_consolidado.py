@@ -10,7 +10,7 @@ from django.urls import reverse
 
 from .models import SesionContable
 from .services_circuito_consolidado import (POR_PAGINA, seleccion_vigente, seleccionar_consolidacion,
-    preparar_circuito, proponer_economia, confirmar_economia)
+    preparar_circuito, preparar_aprobacion_profesional, proponer_economia, confirmar_economia)
 
 
 def _destino(sesion_id, etapa='economia'):
@@ -57,13 +57,21 @@ def economia_circuito(request, pk):
             if not isinstance(firmas, dict) or any(pk not in firmas for pk in seleccionados):
                 raise ValidationError('La selección no corresponde a esta propuesta.')
             resultado = confirmar_economia(sesion_id=pk, produccion_id=seleccion.produccion_id,
-                firmas={pk: firmas[pk] for pk in seleccionados}, usuario=request.user, motivo=request.POST.get('motivo'))
+                firmas=(
+                    firmas
+                    if request.POST.get('alcance_profesional') == '1'
+                    else {pk: firmas[pk] for pk in seleccionados}
+                ),
+                usuario=request.user, motivo=request.POST.get('motivo'),
+                alcance_profesional=request.POST.get('alcance_profesional') == '1',
+                profesional_id=request.POST.get('profesional_id') or profesional_id)
             messages.success(request, f"{resultado['confirmadas']} revisiones económicas confirmadas; {resultado['ajustes']} ajustes aplicados con historial. La sesión aún no se cerró.")
         except (ValidationError, json.JSONDecodeError) as error:
             messages.error(request, '; '.join(error.messages) if isinstance(error, ValidationError) else 'La propuesta no es válida.')
         return redirect(_destino(pk) + '&' + urlencode({'mostrar': filtro, 'q': busqueda, 'profesional': profesional_id}))
     etapa = 'cierre' if request.GET.get('etapa') == 'cierre' else 'economia'
     contexto, error, pagina, firmas = None, '', None, {}
+    aprobacion_profesional = None
     try:
         contexto = preparar_circuito(sesion, seleccion.produccion_id)
         medicos = {str(item['registro'].medico_id): item['registro'].medico for item in contexto['filas']}
@@ -77,6 +85,15 @@ def economia_circuito(request, pk):
             resumen_profesional = {'nombre': (medicos[profesional_id].get_full_name() or medicos[profesional_id].get_username())
                                      if profesional_id in medicos else 'Profesional sin registros ECO en esta sesión',
                                   'total': total, 'confirmadas': confirmadas, 'pendientes': total - confirmadas}
+            if medicos.get(profesional_id) and etapa == 'economia':
+                try:
+                    aprobacion_profesional = preparar_aprobacion_profesional(
+                        contexto,
+                        profesional_id,
+                        request.user,
+                    )
+                except ValidationError as exc:
+                    error = '; '.join(exc.messages)
         filas = filtrar_economia(filas_profesional, filtro, busqueda)
         pagina = Paginator(filas, POR_PAGINA).get_page(request.GET.get('page'))
         from .presentacion_circuito import agregar_contexto_fuentes
@@ -104,6 +121,11 @@ def economia_circuito(request, pk):
         'busqueda': busqueda, 'checklist': checklist, 'profesionales': profesionales,
         'profesional_id': profesional_id, 'resumen_profesional': resumen_profesional,
         'total_actual': total_actual, 'total_propuesto': total_propuesto,
+        'aprobacion_profesional': aprobacion_profesional,
+        'puede_descargar_excel_profesional': bool(
+            profesional_id and sesion.estado in {'FACTURADA', 'PAGADA'}
+            and resumen_profesional and not resumen_profesional['pendientes']
+        ),
         'puede_confirmar': (request.user.is_superuser or request.user.rol == 'jefe_servicio')
             and sesion.estado in {'ABIERTA', 'REVISION'},
         'filtros_paginacion': query_paginacion(request),

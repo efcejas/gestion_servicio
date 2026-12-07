@@ -465,3 +465,115 @@ class CircuitoConsolidadoTest(FuentesSinteticasMixin, TestCase):
         self.assertEqual(pagina.context['pagina'].paginator.count, 0)
         self.assertEqual(pagina.context['resumen_profesional']['pendientes'], 0)
         self.assertContains(pagina, 'Revisión ECO completa para este profesional')
+
+    def test_prepara_y_confirma_todos_los_elegibles_del_profesional_sin_limite_de_pagina(self):
+        self.preparar(numero=21)
+        self.client.force_login(self.usuario)
+        url = reverse('liquidacion:respaldo_fuentes_preview', args=[self.sesion.pk])
+
+        pagina = self.client.get(url, {
+            'etapa': 'economia',
+            'mostrar': 'economia',
+            'profesional': self.medico.pk,
+        })
+        aprobacion = pagina.context['aprobacion_profesional']
+
+        self.assertEqual(len(pagina.context['pagina']), 20)
+        self.assertEqual(aprobacion['elegibles'], 21)
+        self.assertEqual(aprobacion['confirmados'], 0)
+        self.assertEqual(aprobacion['excluidos'], 0)
+        self.assertEqual(len(aprobacion['firmas']), 21)
+        self.assertContains(pagina, 'Aprobar los 21 listos')
+
+        import json
+        respuesta = self.client.post(
+            reverse('liquidacion:circuito_economia', args=[self.sesion.pk]),
+            {
+                'alcance_profesional': '1',
+                'profesional_id': self.medico.pk,
+                'firmas': json.dumps(aprobacion['firmas']),
+                'motivo': 'Aprobación mensual completa del profesional',
+            },
+        )
+
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertEqual(RevisionEconomicaConsolidada.objects.count(), 21)
+        self.assertEqual(AjusteHorarioConsolidado.objects.count(), 21)
+        self.assertEqual(resumir_control_eges_sesion(self.sesion)['pendientes'], 0)
+
+    def test_aprobacion_profesional_rechaza_conjunto_obsoleto(self):
+        self.preparar(numero=2)
+        self.client.force_login(self.usuario)
+        url = reverse('liquidacion:respaldo_fuentes_preview', args=[self.sesion.pk])
+        pagina = self.client.get(url, {
+            'etapa': 'economia',
+            'mostrar': 'economia',
+            'profesional': self.medico.pk,
+        })
+        firmas = pagina.context['aprobacion_profesional']['firmas'].copy()
+        firmas.pop(next(iter(firmas)))
+
+        import json
+        respuesta = self.client.post(
+            reverse('liquidacion:circuito_economia', args=[self.sesion.pk]),
+            {
+                'alcance_profesional': '1',
+                'profesional_id': self.medico.pk,
+                'firmas': json.dumps(firmas),
+                'motivo': 'Intento con conjunto incompleto',
+            },
+        )
+
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertFalse(RevisionEconomicaConsolidada.objects.exists())
+
+    def test_aprobacion_profesional_excluye_excepcion_y_muestra_alcance(self):
+        registros = self.preparar(numero=2)
+        from .models import SolicitudRevisionHorarioRegistro
+        from django.utils import timezone
+        SolicitudRevisionHorarioRegistro.objects.create(
+            registro=registros[1],
+            solicitado_por=self.medico,
+            motivo_solicitud='Pendiente intencional',
+            horario_solicitado='EXTRA',
+            fecha_hora_real_declarada=timezone.now(),
+        )
+        self.client.force_login(self.usuario)
+        url = reverse('liquidacion:respaldo_fuentes_preview', args=[self.sesion.pk])
+
+        pagina = self.client.get(url, {
+            'etapa': 'economia',
+            'mostrar': 'economia',
+            'profesional': self.medico.pk,
+        })
+
+        aprobacion = pagina.context['aprobacion_profesional']
+        self.assertEqual(aprobacion['elegibles'], 1)
+        self.assertEqual(aprobacion['excluidos'], 1)
+        self.assertContains(pagina, '1 excluido')
+
+    def test_excel_definitivo_del_profesional_requiere_circuito_eco_completo(self):
+        self.preparar()
+        SesionContable.objects.filter(pk=self.sesion.pk).update(estado='FACTURADA')
+        self.client.force_login(self.usuario)
+        url = reverse('liquidacion:exportar_excel_liquidacion_definitiva')
+
+        bloqueada = self.client.get(url, {
+            'mes': self.sesion.mes,
+            'año': self.sesion.año,
+            'medico': self.medico.pk,
+        })
+        self.assertEqual(bloqueada.status_code, 302)
+
+        SesionContable.objects.filter(pk=self.sesion.pk).update(estado='REVISION')
+        self.sesion.refresh_from_db()
+        self.confirmar()
+        SesionContable.objects.filter(pk=self.sesion.pk).update(estado='FACTURADA')
+        self.sesion.refresh_from_db()
+        permitida = self.client.get(url, {
+            'mes': self.sesion.mes,
+            'año': self.sesion.año,
+            'medico': self.medico.pk,
+        })
+        self.assertEqual(permitida.status_code, 200)
+        self.assertIn('DEFINITIVA', permitida['Content-Disposition'])
