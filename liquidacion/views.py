@@ -1235,6 +1235,11 @@ class RegistroEstudiosPorMedicoAdminDetailView(LoginRequiredMixin, UserPassesTes
             .select_related('linea_estudio__estudio', 'resolvio_por', 'produccion')
             .order_by('-fecha_resolucion', '-pk')
         )
+        context['anulaciones_practicas'] = (
+            self.object.anulaciones_practicas
+            .select_related('linea_estudio__estudio', 'anulado_por')
+            .order_by('-fecha', '-pk')
+        )
         return context
 
 
@@ -2093,7 +2098,10 @@ class RevisionRespaldoFuentesView(LoginRequiredMixin, UserPassesTestMixin, Templ
         return redirect('home')
 
     def post(self, request, *args, **kwargs):
-        from .services_revision_respaldo import resolver_respaldo_jefatura
+        from .services_revision_respaldo import (
+            anular_practica_respaldo,
+            resolver_respaldo_jefatura,
+        )
         destino = request.path
         query = request.POST.copy()
         query.pop('csrfmiddlewaretoken', None)
@@ -2103,15 +2111,27 @@ class RevisionRespaldoFuentesView(LoginRequiredMixin, UserPassesTestMixin, Templ
         if query:
             destino = f'{destino}?{query.urlencode()}'
         try:
-            resultado = resolver_respaldo_jefatura(
-                sesion_id=self.kwargs['pk'],
-                registro_id=self.kwargs['registro_pk'],
-                relacion_id=request.POST.get('relacion_id'),
-                produccion_id=request.POST.get('produccion_validada'),
-                fila_id=request.POST.get('fila_id'),
-                usuario=request.user,
-                motivo=request.POST.get('motivo'),
-            )
+            if request.POST.get('accion') == 'anular_linea':
+                resultado = anular_practica_respaldo(
+                    sesion_id=self.kwargs['pk'],
+                    registro_id=self.kwargs['registro_pk'],
+                    relacion_id=request.POST.get('relacion_id'),
+                    produccion_id=request.POST.get('produccion_validada') or None,
+                    usuario=request.user,
+                    motivo=request.POST.get('motivo'),
+                )
+                texto = 'Práctica anulada con trazabilidad; las demás prácticas siguen activas.'
+            else:
+                resultado = resolver_respaldo_jefatura(
+                    sesion_id=self.kwargs['pk'],
+                    registro_id=self.kwargs['registro_pk'],
+                    relacion_id=request.POST.get('relacion_id'),
+                    produccion_id=request.POST.get('produccion_validada'),
+                    fila_id=request.POST.get('fila_id'),
+                    usuario=request.user,
+                    motivo=request.POST.get('motivo'),
+                )
+                texto = 'Caso resuelto con EGES canónico y trazabilidad guardada.'
         except ValidationError as error:
             messages.error(request, error.messages[0])
         else:
@@ -2122,7 +2142,7 @@ class RevisionRespaldoFuentesView(LoginRequiredMixin, UserPassesTestMixin, Templ
             )
             messages.success(
                 request,
-                'Caso resuelto con EGES canónico y trazabilidad guardada. ' + cambio,
+                texto + ' ' + cambio,
             )
         return redirect(destino)
 
@@ -2188,6 +2208,12 @@ class RevisionRespaldoFuentesView(LoginRequiredMixin, UserPassesTestMixin, Templ
             eges_ids=[lote.pk for lote in form.cleaned_data['lotes_eges']],
             netterm_ids=[lote.pk for lote in form.cleaned_data['lotes_netterm']],
         )
+        anulaciones = list(
+            registro.anulaciones_practicas.select_related(
+                'linea_estudio__estudio',
+                'anulado_por',
+            )
+        )
         query_consolidacion = QueryDict('', mutable=True)
         query_consolidacion.setlist('lotes_eges', [str(pk) for pk in produccion.lotes_eges_ids]
             if produccion else [str(lote.pk) for lote in form.cleaned_data['lotes_eges']])
@@ -2211,6 +2237,8 @@ class RevisionRespaldoFuentesView(LoginRequiredMixin, UserPassesTestMixin, Templ
                 if self.request.user.is_superuser else ''
             ),
             importar_eges_url=reverse('eges_import:lista_batches') if self.request.user.is_superuser else '',
+            anulaciones=anulaciones,
+            practicas_activas=RegistroEstudio.objects.filter(registro=registro).count(),
             puede_resolver_respaldo=(
                 self.request.user.is_superuser or self.request.user.rol == 'jefe_servicio'
             ),
@@ -5250,15 +5278,18 @@ class RegistroEstudiosPorMedicoUpdateView(LoginRequiredMixin, UpdateView):
         context['estudios_json'] = json.dumps(estudios_data)  # Alias para compatibilidad
 
         # Estudios y tipo preseleccionado
-        if registro and registro.estudio.exists():
-            context['tipo_estudio_seleccionado'] = registro.estudio.first().tipo
-            context['estudios_seleccionados'] = list(registro.estudio.values_list('id', flat=True))
+        relaciones_vigentes = RegistroEstudio.objects.filter(registro=registro).select_related('estudio')
+        if registro and relaciones_vigentes.exists():
+            context['tipo_estudio_seleccionado'] = relaciones_vigentes.first().estudio.tipo
+            context['estudios_seleccionados'] = list(
+                relaciones_vigentes.values_list('estudio_id', flat=True)
+            )
 
             # Cargar cantidades y contextos desde tabla intermedia RegistroEstudio
             from liquidacion.models import RegistroEstudio
             cantidades_dict = {}
             contextos_dict = {}
-            for rel in RegistroEstudio.objects.filter(registro=registro).select_related('estudio'):
+            for rel in relaciones_vigentes:
                 cantidades_dict[rel.estudio_id] = rel.cantidad
                 contextos_dict[rel.estudio_id] = rel.contexto
             context['cantidades_estudios'] = json.dumps(cantidades_dict)
@@ -5701,8 +5732,8 @@ class LiquidacionPorMedicoPorMesListView(LoginRequiredMixin, UserPassesTestMixin
             # Agrupar prácticas por tipo para mostrar subtotales (ya no se usa en v3.1)
             practicas_por_tipo = defaultdict(list)
             for registro in registros:
-                for estudio in registro.estudio.all():
-                    practicas_por_tipo[estudio.tipo].append(registro)
+                for item in registro.estudios_con_cantidades:
+                    practicas_por_tipo[item['tipo']].append(registro)
             
             total_regiones = sum(registro.cantidad_regiones for registro in registros)
             total_monto = sum(registro.monto_calculado for registro in registros)

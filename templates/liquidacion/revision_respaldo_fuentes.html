@@ -64,6 +64,24 @@
     </section>
     {% endif %}
 
+    {% if anulaciones %}
+    <section class="mt-5 rounded-xl border border-red-200 bg-red-50 p-5 shadow-sm">
+        <h2 class="font-bold text-red-950">Prácticas anuladas dentro del registro</h2>
+        <div class="mt-3 space-y-3">
+            {% for anulacion in anulaciones %}
+            <article class="rounded-lg border border-red-200 bg-white p-4 text-sm">
+                <p class="font-bold text-slate-950">{{ anulacion.linea_estudio.estudio.nombre }}</p>
+                <p class="mt-1 text-slate-600">{{ anulacion.anulado_por.get_full_name|default:anulacion.anulado_por.username }} · {{ anulacion.fecha|date:'d/m/Y H:i' }}</p>
+                <p class="mt-2">{{ anulacion.motivo }}</p>
+                <p class="mt-2"><strong>Antes:</strong> {{ anulacion.antes_json.practicas_activas }} práctica{{ anulacion.antes_json.practicas_activas|pluralize }} activa{{ anulacion.antes_json.practicas_activas|pluralize }} · ${{ anulacion.antes_json.monto }}</p>
+                <p><strong>Después:</strong> {{ anulacion.despues_json.practicas_activas }} activa{{ anulacion.despues_json.practicas_activas|pluralize }} · ${{ anulacion.despues_json.monto }}</p>
+                <p class="mt-2 text-xs font-semibold {% if anulacion.antes_json.monto == anulacion.despues_json.monto %}text-emerald-800{% else %}text-amber-800{% endif %}">{% if anulacion.antes_json.monto == anulacion.despues_json.monto %}El importe no cambió.{% else %}El importe se recalculó.{% endif %}</p>
+            </article>
+            {% endfor %}
+        </div>
+    </section>
+    {% endif %}
+
     <section class="mt-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div class="flex flex-wrap items-end justify-between gap-3">
             <div><h2 class="text-lg font-bold text-slate-950">Candidatos encontrados</h2><p class="mt-1 text-sm text-slate-600">{{ revision.total_candidatos }} filas entre {{ revision.desde|date:'d/m/Y' }} y {{ revision.hasta|date:'d/m/Y' }}. El parecido del nombre no acredita identidad.</p></div>
@@ -71,8 +89,35 @@
         </div>
 
         {% for practica in revision.practicas %}
-        <div class="mt-5 rounded-xl border border-slate-200">
-            <div class="border-b border-slate-200 bg-slate-50 px-4 py-3"><h3 class="font-bold text-slate-950">{{ practica.practica }} · Cantidad {{ practica.cantidad_declarada }}</h3></div>
+        <div class="mt-5 rounded-xl border {% if practica.relacion.anulado %}border-red-200 bg-red-50/30{% else %}border-slate-200{% endif %}">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b {% if practica.relacion.anulado %}border-red-200 bg-red-50{% else %}border-slate-200 bg-slate-50{% endif %} px-4 py-3">
+                <div>
+                    <h3 class="font-bold text-slate-950">{{ practica.practica }} · Cantidad {{ practica.cantidad_declarada }}</h3>
+                    {% if practica.relacion.anulado %}<p class="mt-1 text-xs font-semibold text-red-800">Práctica anulada · fuera de respaldo, monto y exportación · {{ practica.relacion.fecha_anulacion|date:'d/m/Y H:i' }}</p>{% endif %}
+                </div>
+                {% if not practica.relacion.anulado and puede_resolver_respaldo and practicas_activas > 1 %}
+                <details class="rounded-lg border border-red-200 bg-white px-3 py-2">
+                    <summary class="cursor-pointer text-xs font-bold text-red-700">Anular sólo esta práctica</summary>
+                    <form method="post" class="mt-3 w-full max-w-md space-y-2">
+                        {% csrf_token %}
+                        <input type="hidden" name="accion" value="anular_linea">
+                        <input type="hidden" name="relacion_id" value="{{ practica.relacion.pk }}">
+                        <input type="hidden" name="produccion_validada" value="{{ revision.produccion.pk }}">
+                        {% for lote_id in revision.produccion.lotes_eges_ids %}<input type="hidden" name="lotes_eges" value="{{ lote_id }}">{% endfor %}
+                        {% for lote_id in revision.produccion.lotes_netterm_ids %}<input type="hidden" name="lotes_netterm" value="{{ lote_id }}">{% endfor %}
+                        <input type="hidden" name="page" value="{{ request.GET.page|default:'1' }}">
+                        <input type="hidden" name="estado_respaldo" value="{{ request.GET.estado_respaldo|default:'' }}">
+                        <input type="hidden" name="confirmacion" value="{{ request.GET.confirmacion|default:'pendientes' }}">
+                        <input type="hidden" name="profesional" value="{{ request.GET.profesional|default:'' }}">
+                        <input type="hidden" name="q" value="{{ request.GET.q|default:'' }}">
+                        <label for="motivo-anulacion-linea-{{ practica.relacion.pk }}" class="block text-xs font-bold text-red-900">Motivo obligatorio</label>
+                        <textarea id="motivo-anulacion-linea-{{ practica.relacion.pk }}" name="motivo" rows="2" required minlength="5" maxlength="2000" class="w-full rounded-lg border border-red-300 bg-white p-2 text-sm" placeholder="Ej.: práctica no realizada; sólo corresponde partes blandas según EGES/Netterm."></textarea>
+                        <button type="submit" class="inline-flex min-h-9 items-center rounded-lg bg-red-700 px-3 text-xs font-bold text-white hover:bg-red-800" onclick="return confirm('¿Anular únicamente {{ practica.practica }}? Las demás prácticas del registro seguirán activas y el monto se recalculará.');">Confirmar anulación de esta práctica</button>
+                    </form>
+                    {% if practicas_activas <= 1 %}<p class="mt-2 max-w-md text-xs text-amber-800">Es la única práctica activa: anulá el registro completo desde el detalle si corresponde.</p>{% endif %}
+                </details>
+                {% endif %}
+            </div>
             <div class="grid gap-4 p-4 xl:grid-cols-2">
                 {% for grupo in practica.grupos %}
                 <section class="rounded-lg border border-slate-200">

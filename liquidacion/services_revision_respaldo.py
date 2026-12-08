@@ -17,6 +17,7 @@ from eges_import.models import EgesRow, NettermFila, ProduccionValidada
 from eges_import.services_conciliacion import _datos_eges, _datos_netterm, _dni, _paciente_clave
 from eges_import.services_evidencia_presentacion import detalle_eges, detalle_netterm
 from .models import (
+    AnulacionRegistroEstudio,
     Estudios,
     RegistroEstudio,
     RegistroEstudiosPorMedico,
@@ -71,6 +72,21 @@ def construir_revision_respaldo(*, relacion, produccion=None, eges_ids=(), nette
     sesion = registro.sesion_contable
     desde = date(sesion.año, sesion.mes, 1)
     hasta = date(sesion.año, sesion.mes, monthrange(sesion.año, sesion.mes)[1])
+    if relacion.anulado:
+        return dict(
+            relacion=relacion,
+            practica=relacion.estudio.nombre,
+            cantidad_declarada=relacion.cantidad,
+            grupos=[
+                {'fuente': 'EGES', 'candidatos': [], 'candidatos_principales': [],
+                 'candidatos_por_nombre': [], 'truncado': False},
+                {'fuente': 'NETTERM', 'candidatos': [], 'candidatos_principales': [],
+                 'candidatos_por_nombre': [], 'truncado': False},
+            ],
+            desde=desde,
+            hasta=hasta,
+            limite=LIMITE_CANDIDATOS,
+        )
     if produccion:
         eges_ids, netterm_ids = produccion.lotes_eges_ids, produccion.lotes_netterm_ids
     seleccion = {'EGES': set(eges_ids), 'NETTERM': set(netterm_ids)}
@@ -227,7 +243,11 @@ def construir_revision_respaldo(*, relacion, produccion=None, eges_ids=(), nette
 
 
 def construir_revision_respaldo_registro(*, registro, produccion=None, eges_ids=(), netterm_ids=()):
-    relaciones = list(registro.registroestudio_set.select_related('estudio').order_by('pk'))
+    relaciones = list(
+        RegistroEstudio.all_objects.filter(registro=registro)
+        .select_related('estudio')
+        .order_by('pk')
+    )
     practicas = [
         construir_revision_respaldo(
             relacion=relacion,
@@ -279,6 +299,102 @@ def construir_revision_respaldo_registro(*, registro, produccion=None, eges_ids=
         'limite': LIMITE_CANDIDATOS,
         'produccion': produccion,
         'resoluciones': resoluciones,
+    }
+
+
+def anular_practica_respaldo(*, sesion_id, registro_id, relacion_id, produccion_id, usuario, motivo):
+    if not usuario.is_authenticated or not (
+            usuario.is_superuser or usuario.rol == 'jefe_servicio'):
+        raise ValidationError('Solo jefatura o superusuario puede anular una práctica.')
+    motivo = str(motivo or '').strip()
+    if len(motivo) < 5 or len(motivo) > 2000:
+        raise ValidationError('Indica un motivo entre 5 y 2000 caracteres.')
+    with transaction.atomic():
+        try:
+            sesion = SesionContable.objects.select_for_update().get(pk=sesion_id)
+            registro = RegistroEstudiosPorMedico.objects.select_for_update().get(
+                pk=registro_id,
+                sesion_contable=sesion,
+                anulado=False,
+            )
+            relacion = RegistroEstudio.all_objects.select_for_update().select_related(
+                'estudio',
+            ).get(pk=relacion_id, registro=registro)
+        except ObjectDoesNotExist:
+            raise ValidationError('La práctica indicada ya no está disponible.') from None
+        if sesion.estado not in {'ABIERTA', 'REVISION'}:
+            raise ValidationError('La sesión debe estar ABIERTA o REVISION.')
+        if relacion.anulado:
+            raise ValidationError('La práctica ya está anulada.')
+        activas = list(
+            RegistroEstudio.all_objects.select_for_update().filter(
+                registro=registro,
+                anulado=False,
+            )
+        )
+        if len(activas) <= 1:
+            raise ValidationError(
+                'Es la última práctica activa. Para retirarla, anulá el registro completo.'
+            )
+        produccion = None
+        if produccion_id:
+            produccion = ProduccionValidada.objects.filter(pk=produccion_id).first()
+            if not produccion:
+                raise ValidationError('La consolidación indicada ya no está disponible.')
+        antes = {
+            **_snapshot_resolucion(registro, relacion),
+            'linea_anulada': False,
+            'practicas_activas': len(activas),
+        }
+        monto_anterior = registro.monto_calculado
+        ahora = timezone.now()
+        relacion.anulado = True
+        relacion.fecha_anulacion = ahora
+        relacion.anulado_por = usuario
+        relacion.motivo_anulacion = motivo
+        relacion.save(update_fields=[
+            'anulado',
+            'fecha_anulacion',
+            'anulado_por',
+            'motivo_anulacion',
+        ])
+        registro.monto_calculado = registro.calcular_monto()
+        registro.cantidad_regiones = sum(
+            rel.cantidad * rel.estudio.conteo_regiones_default
+            for rel in RegistroEstudio.objects.filter(registro=registro).select_related('estudio')
+        )
+        registro.modificado_por = usuario
+        registro.fecha_modificacion = ahora
+        registro.motivo_modificacion = (
+            f'Práctica #{relacion.pk} anulada desde respaldo: {motivo}'
+        )
+        registro.save(update_fields=[
+            'monto_calculado',
+            'cantidad_regiones',
+            'modificado_por',
+            'fecha_modificacion',
+            'motivo_modificacion',
+        ])
+        despues = {
+            **_snapshot_resolucion(registro, relacion),
+            'linea_anulada': True,
+            'practicas_activas': len(activas) - 1,
+        }
+        evento = AnulacionRegistroEstudio.objects.create(
+            registro=registro,
+            linea_estudio=relacion,
+            produccion=produccion,
+            antes_json=antes,
+            despues_json=despues,
+            motivo=motivo,
+            anulado_por=usuario,
+            fecha=ahora,
+        )
+    return {
+        'evento': evento,
+        'monto_anterior': Decimal(monto_anterior).quantize(Decimal('0.00')),
+        'monto_nuevo': Decimal(registro.monto_calculado).quantize(Decimal('0.00')),
+        'cambio_economico': monto_anterior != registro.monto_calculado,
     }
 
 

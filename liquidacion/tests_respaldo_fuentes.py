@@ -15,6 +15,7 @@ from eges_import.tests_produccion import FuentesSinteticasMixin
 from .models import (Estudios, RegistroEstudio, RegistroEstudiosPorMedico, SesionContable,
                      ResultadoControlEgesRegistro, RevisionCruceEgesRegistro,
                      ValidacionRespaldoFuenteRegistro, ResolucionRespaldoRegistro)
+from .models import AnulacionRegistroEstudio
 from .services_respaldo_fuentes import construir_preview_respaldo_fuentes
 
 
@@ -991,6 +992,106 @@ class RespaldoFuentesTest(FuentesSinteticasMixin, TestCase):
             produccion_validada_id=produccion.pk,
         )
         self.assertEqual(preview['resultados'][0]['estado_respaldo'], 'OK_RESPALDO')
+
+    def test_jefatura_anula_una_practica_y_conserva_el_resto_del_registro(self):
+        from .services_revision_respaldo import anular_practica_respaldo
+
+        registro = self.registro()
+        renal = Estudios.objects.create(
+            nombre='ECOGRAFIA RENAL',
+            codigo='180113',
+            tipo='ECO',
+            conteo_regiones=1,
+            precio_cober=Decimal('600'),
+            precio_otras_os=Decimal('600'),
+        )
+        linea_a_anular = RegistroEstudio.objects.create(
+            registro=registro,
+            estudio=renal,
+            cantidad=1,
+        )
+        registro.monto_calculado = registro.calcular_monto()
+        registro.save(update_fields=['monto_calculado'])
+
+        resultado = anular_practica_respaldo(
+            sesion_id=self.sesion.pk,
+            registro_id=registro.pk,
+            relacion_id=linea_a_anular.pk,
+            produccion_id=None,
+            usuario=self.usuario,
+            motivo='Práctica no realizada; el paciente sólo tiene abdominal.',
+        )
+
+        registro.refresh_from_db()
+        linea_a_anular.refresh_from_db()
+        self.assertTrue(linea_a_anular.anulado)
+        self.assertFalse(registro.anulado)
+        self.assertEqual(registro.registroestudio_set.count(), 1)
+        self.assertEqual(RegistroEstudio.all_objects.filter(registro=registro).count(), 2)
+        self.assertTrue(resultado['cambio_economico'])
+        self.assertEqual(registro.monto_calculado, Decimal('1000'))
+        self.assertEqual(AnulacionRegistroEstudio.objects.count(), 1)
+        self.assertEqual(
+            AnulacionRegistroEstudio.objects.get().linea_estudio_id,
+            linea_a_anular.pk,
+        )
+        self.assertEqual(
+            [linea['relacion_id'] for linea in self.respaldo()['resultados'][0]['lineas']],
+            [registro.registroestudio_set.get().pk],
+        )
+        self.assertEqual(registro.calcular_monto(), Decimal('1000'))
+
+    def test_no_anula_la_ultima_practica_activa(self):
+        from .services_revision_respaldo import anular_practica_respaldo
+
+        registro = self.registro()
+        with self.assertRaises(ValidationError):
+            anular_practica_respaldo(
+                sesion_id=self.sesion.pk,
+                registro_id=registro.pk,
+                relacion_id=registro.registroestudio_set.get().pk,
+                produccion_id=None,
+                usuario=self.usuario,
+                motivo='No debe permitir anular la única práctica.',
+            )
+        self.assertFalse(AnulacionRegistroEstudio.objects.exists())
+
+    def test_ficha_permite_anular_una_linea_con_post_y_recalcula(self):
+        registro = self.registro()
+        renal = Estudios.objects.create(
+            nombre='ECOGRAFIA RENAL',
+            codigo='180113',
+            tipo='ECO',
+            conteo_regiones=1,
+            precio_cober=Decimal('600'),
+            precio_otras_os=Decimal('600'),
+        )
+        linea = RegistroEstudio.objects.create(
+            registro=registro,
+            estudio=renal,
+            cantidad=1,
+        )
+        self.client.force_login(self.usuario)
+        respuesta = self.client.post(
+            reverse(
+                'liquidacion:respaldo_fuentes_revisar',
+                kwargs={'pk': self.sesion.pk, 'registro_pk': registro.pk},
+            ),
+            {
+                'accion': 'anular_linea',
+                'relacion_id': linea.pk,
+                'motivo': 'La segunda práctica no fue realizada.',
+                'lotes_eges': [self.batch.pk],
+                'lotes_netterm': [self.lote.pk],
+            },
+        )
+        self.assertEqual(respuesta.status_code, 302)
+        linea.refresh_from_db()
+        registro.refresh_from_db()
+        self.assertTrue(linea.anulado)
+        self.assertFalse(registro.anulado)
+        self.assertEqual(registro.registroestudio_set.count(), 1)
+        self.assertEqual(AnulacionRegistroEstudio.objects.count(), 1)
 
     def test_nombre_exacto_o_alias_explicitado_sirve_si_no_hay_codigo_numerico(self):
         self.estudio.codigo = None

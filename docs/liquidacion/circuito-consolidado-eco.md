@@ -121,6 +121,19 @@ Con un profesional elegido, Horario e importes prepara todas las filas económic
 
 La exportación definitiva también vuelve a verificar el circuito si se solicita la URL directamente. Exportar un profesional sin revisión ECO completa no es posible aunque la sesión ya esté facturada/pagada.
 
+### Anulación de una práctica dentro de un registro
+
+Un registro puede agrupar varias prácticas del mismo paciente. Jefatura puede anular una línea concreta desde «Revisar este caso» sin anular el registro completo:
+
+- se conserva la línea anulada, su fecha, autor y motivo;
+- las demás prácticas permanecen activas;
+- la línea deja de participar en respaldo, cálculo, regiones, conteos y exportación;
+- el monto y las regiones del registro se recalculan;
+- la revisión económica vigente se reabre por cambio de vigencia;
+- si es la última práctica activa, se bloquea y se exige anular el registro completo.
+
+No se elimina la relación ni se borran validaciones/historia. La anulación queda en un evento inmutable y visible en la ficha y el detalle administrativo.
+
 ### Señal visual de propuestas listas (publicado en ed7ff000)
 
 Las tarjetas con propuesta económica disponible aparecen con fondo y borde verdes y la etiqueta «Lista para confirmar · falta tu OK». Incluyen instrucciones para comparar importes, seleccionar y confirmar; si cambia el horario/importe se advierte expresamente. Las revisiones ya confirmadas conservan tarjeta neutra, etiqueta de confirmación e indicación de que no necesitan seleccionarse otra vez. El verde no confirma nada automáticamente ni reemplaza la revisión del importe propuesto.

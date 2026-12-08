@@ -435,9 +435,12 @@ def generar_buffer_excel_liquidacion(medico=None, mes=None, año=None):
     total_monto_practicas = 0
 
     for registro in registros:
-        estudios_lista = registro.estudio.all()
-        estudios_nombres = ", ".join(e.nombre for e in estudios_lista) if estudios_lista.exists() else "N/A"
-        tipos_estudios = ", ".join(e.get_tipo_display() for e in estudios_lista) if estudios_lista.exists() else "N/A"
+        relaciones_vigentes = list(
+            registro.registroestudio_set.select_related('estudio')
+        )
+        estudios_lista = [rel.estudio for rel in relaciones_vigentes]
+        estudios_nombres = ", ".join(e.nombre for e in estudios_lista) if estudios_lista else "N/A"
+        tipos_estudios = ", ".join(e.get_tipo_display() for e in estudios_lista) if estudios_lista else "N/A"
         bonus_icon = "⚡ SÍ" if registro.paciente_internado else ""
         correccion = getattr(registro, 'correccion_pacs_info', None)
 

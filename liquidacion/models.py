@@ -852,6 +852,16 @@ class GuardiaPasiva(models.Model):
         super().save(*args, **kwargs)
 
 
+class RegistroEstudioQuerySet(models.QuerySet):
+    def vigentes(self):
+        return self.filter(anulado=False)
+
+
+class RegistroEstudioManager(models.Manager):
+    def get_queryset(self):
+        return RegistroEstudioQuerySet(self.model, using=self._db).vigentes()
+
+
 class RegistroEstudio(models.Model):
     """
     Tabla intermedia para la relación M2M entre Registro y Estudios.
@@ -903,6 +913,20 @@ class RegistroEstudio(models.Model):
         auto_now_add=True,
         verbose_name='Fecha de agregado'
     )
+    anulado = models.BooleanField(default=False, db_index=True, editable=False)
+    fecha_anulacion = models.DateTimeField(null=True, blank=True, editable=False)
+    anulado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='lineas_practica_anuladas',
+        editable=False,
+    )
+    motivo_anulacion = models.TextField(blank=True, editable=False)
+
+    objects = RegistroEstudioManager()
+    all_objects = models.Manager()
     
     class Meta:
         db_table = 'liquidacion_registro_estudio'
@@ -912,7 +936,8 @@ class RegistroEstudio(models.Model):
         ordering = ['fecha_agregado']
     
     def __str__(self):
-        return f"{self.estudio.nombre} (×{self.cantidad})"
+        sufijo = ' [ANULADO]' if self.anulado else ''
+        return f"{self.estudio.nombre} (×{self.cantidad}){sufijo}"
 
 
 class RegistroEstudiosPorMedico(models.Model):
@@ -2118,6 +2143,50 @@ class ResolucionRespaldoRegistro(models.Model):
 
     def __str__(self):
         return f"OK de respaldo linea #{self.linea_estudio_id}"
+
+
+class AnulacionRegistroEstudio(models.Model):
+    registro = models.ForeignKey(
+        'RegistroEstudiosPorMedico',
+        on_delete=models.PROTECT,
+        related_name='anulaciones_practicas',
+    )
+    linea_estudio = models.ForeignKey(
+        'RegistroEstudio',
+        on_delete=models.PROTECT,
+        related_name='anulaciones',
+    )
+    produccion = models.ForeignKey(
+        'eges_import.ProduccionValidada',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='anulaciones_practicas',
+    )
+    antes_json = models.JSONField(default=dict)
+    despues_json = models.JSONField(default=dict)
+    motivo = models.TextField()
+    anulado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='anulaciones_practicas_realizadas',
+    )
+    fecha = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ['-fecha', '-pk']
+        indexes = [
+            models.Index(fields=['registro', '-fecha']),
+            models.Index(fields=['linea_estudio', '-fecha']),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError('Las anulaciones de prácticas son inmutables.')
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError('Las anulaciones de prácticas no se eliminan.')
 
 
 class EventoCircuitoConsolidado(models.Model):
