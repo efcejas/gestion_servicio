@@ -194,6 +194,29 @@
                                 </form>
                             </details>
                             {% endif %}
+                            {% if candidato.puede_confirmar_netterm_jefatura and puede_resolver_respaldo %}
+                            <details class="mt-3 rounded-lg border border-sky-300 bg-sky-50 p-3">
+                                <summary class="cursor-pointer text-sm font-bold text-sky-950">Confirmar respaldo con Netterm</summary>
+                                <p class="mt-2 text-xs leading-5 text-sky-900">Paciente, fecha, práctica, informe definitivo y pertenencia a la consolidación coinciden. Netterm no acredita al profesional; jefatura debe indicar cómo verificó la autoría. No cambia práctica, fecha, horario ni monto.</p>
+                                <form method="post" class="mt-3 space-y-2">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="accion" value="confirmar_netterm">
+                                    <input type="hidden" name="relacion_id" value="{{ practica.relacion.pk }}">
+                                    <input type="hidden" name="fila_id" value="{{ candidato.fila_id }}">
+                                    <input type="hidden" name="produccion_validada" value="{{ revision.produccion.pk }}">
+                                    {% for lote_id in revision.produccion.lotes_eges_ids %}<input type="hidden" name="lotes_eges" value="{{ lote_id }}">{% endfor %}
+                                    {% for lote_id in revision.produccion.lotes_netterm_ids %}<input type="hidden" name="lotes_netterm" value="{{ lote_id }}">{% endfor %}
+                                    <input type="hidden" name="page" value="{{ request.GET.page|default:'1' }}">
+                                    <input type="hidden" name="estado_respaldo" value="{{ request.GET.estado_respaldo|default:'' }}">
+                                    <input type="hidden" name="confirmacion" value="{{ request.GET.confirmacion|default:'pendientes' }}">
+                                    <input type="hidden" name="profesional" value="{{ request.GET.profesional|default:'' }}">
+                                    <input type="hidden" name="q" value="{{ request.GET.q|default:'' }}">
+                                    <label for="motivo-netterm-{{ practica.relacion.pk }}-{{ candidato.fila_id }}" class="block text-xs font-bold text-sky-950">Cómo verificaste la autoría</label>
+                                    <textarea id="motivo-netterm-{{ practica.relacion.pk }}-{{ candidato.fila_id }}" name="motivo" rows="3" required minlength="5" maxlength="2000" class="w-full rounded-lg border border-sky-300 bg-white p-2 text-sm" placeholder="Indicá la verificación realizada sobre la autoría del informe."></textarea>
+                                    <button type="submit" class="inline-flex min-h-10 items-center rounded-lg bg-sky-700 px-4 text-sm font-bold text-white hover:bg-sky-800" onclick="return confirm('¿Confirmar este respaldo con Netterm? No cambia monto ni horario; quedará trazabilidad completa.');">Confirmar respaldo con Netterm</button>
+                                </form>
+                            </details>
+                            {% endif %}
                         </article>
                         {% empty %}
                         <div class="p-4"><p class="font-semibold text-slate-800">No se encontraron candidatos cercanos.</p><p class="mt-1 text-sm text-slate-600">Verificá si falta el archivo, si el informe todavía no está definitivo o si la identidad/fecha requiere otra búsqueda.</p></div>

@@ -36,9 +36,17 @@ Esta es la guía compartida de continuidad. Empezar por acá al cambiar de asist
 
 **Orden recomendado para Codex:** primero corregir y probar el Excel personal para el plazo; en el mismo frente, agregar la confirmación de Netterm en tarjeta y luego el lote de alta confianza. Probar con datos sintéticos: caso Netterm que solo difiere en mayúsculas, nombre parcial ambiguo, portátil sin respaldo, otro mes ya liquidado, confirmación duplicada, conjunto modificado después de la vista previa, y un Excel con una corrección aplicada, un pendiente y una línea anulada dentro de un registro. Probar aislamiento entre dos profesionales y que ningún clic de respaldo aplique importes o habilite pago. Validar en un entorno de prueba antes de cualquier despliegue; no tocar datos reales, ni TC, ni recarga incremental en este cambio.
 
+Implementado en checkout durante la retoma con Dot:
+
+- Excel personal conserva las columnas/posiciones existentes y agrega `Monto confirmado ECO`, `Estado revision` y `Motivo pendiente`; separa total registrado de confirmado, marca el archivo como para revisión cuando haya pendientes y excluye líneas anuladas.
+- `Revisar este caso` permite confirmar una fila Netterm única, definitiva, incluida en la consolidación y compatible en DNI/fecha/práctica/cantidad; conserva evidencia, motivo y ausencia de impacto económico.
+- La lista Respaldos ofrece un lote Netterm de alta confianza sobre todo el período filtrado, sin limitarse a la página visible; cada caso queda seleccionable y exige un motivo común. No corrige práctica/fecha ni aplica importes.
+- Desde Horario e importes, `Resolver en Respaldo` apunta por `relacion_id` a la práctica exacta, calcula su página y destaca la tarjeta; al volver conserva filtros, búsqueda, profesional y página de origen. Si ya no existe, muestra un aviso de estado.
+- Validación local final: 203 tests Django focales del circuito ECO, 3 tests Node de UI y `makemigrations --check --dry-run` en verde; no se generó migración.
+
 ## Navegación desde Horario e importes a Respaldo
 
-Pendiente para Codex. Cuando una alerta de **Horario e importes** depende de resolver el respaldo de una práctica, el enlace **«Resolver en Respaldo»** debe abrir la solapa **Respaldo** en la misma sesión y período, con el profesional ya filtrado y la tarjeta de esa práctica exacta a la vista y resaltada. Usar el identificador estable de la línea de práctica, no el nombre del paciente, el orden de la lista ni solo el ID del registro (un registro puede incluir varias prácticas).
+Implementado. Cuando una alerta de **Horario e importes** depende de resolver el respaldo de una práctica, el enlace **«Resolver en Respaldo»** abre la solapa **Respaldo** con el profesional filtrado y la tarjeta de esa práctica resaltada. Usa el identificador estable `relacion_id`, no el nombre del paciente, el orden de la lista ni solo el ID del registro.
 
 - El filtro de Respaldo y su paginación deben incluir el caso de destino aunque no esté en la primera página. Si la práctica ya se resolvió, fue anulada o dejó de estar disponible, explicar por qué no aparece; no abrir una tarjeta parecida ni ampliar permisos.
 - Dar una vuelta explícita a **Horario e importes** que conserve período, profesional, búsqueda, filtros y página de origen y permita retomar la tarjeta cuando siga visible. Si el estado cambió y ya no coincide con el filtro, indicarlo sin aparentar que se perdió el caso.
@@ -72,7 +80,7 @@ Completar y probar un circuito real de ecografía por profesional: producción c
 
 ## Flujo objetivo: de Estadísticas al Excel de cada profesional
 
-**Alcance:** documenta el flujo acordado con Enso para liquidar primero ECO/Doppler. Distinguirlo de lo que ya está implementado: la rama ya incluye la confirmación económica por página y por profesional; la confirmación manual con Netterm, el lote de respaldos y el Excel personal corregido siguen el alcance arriba. No cambiar importes ni cerrar sesiones sólo por actualizar este documento.
+**Alcance:** documenta el flujo acordado con Enso para liquidar primero ECO/Doppler. La rama incluye la confirmación económica por página y por profesional, la confirmación manual con Netterm, el lote de respaldos de alta confianza, la navegación exacta y el Excel personal corregido. Falta la prueba operativa en Heroku con datos aislados; no cambiar datos reales ni cerrar sesiones sólo por actualizar este documento.
 
 1. **Una fuente de evidencia.** La producción mensual consolidada y confirmada de EGES + Netterm alimenta Estadísticas y se reutiliza como evidencia en Honorarios. Liquidación consume la consolidación elegida para el mes, con trazabilidad hasta la fuente y fila de origen; no toma los totales agregados del gráfico ni vuelve a importar los mismos estudios.
 2. **Comparar con lo declarado.** El profesional carga sus estudios y regiones; no ingresa el importe, que lo calcula el sistema. Conciliar por profesional, identidad del paciente, fecha, práctica/región y cantidad, con las reglas vigentes. Que coincida el número de pacientes no alcanza: deben coincidir las prácticas o regiones liquidables y no debe reutilizarse una misma evidencia para duplicar una práctica. Cuando la coincidencia es inequívoca, marcarla como elegible para validar en lote. Diferencias de identidad, fecha, autoría, cantidad o evidencia insuficiente quedan separadas para revisión individual, con el motivo visible.

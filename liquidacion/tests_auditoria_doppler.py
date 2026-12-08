@@ -1081,7 +1081,7 @@ class AuditoriaCantidadDopplerMMIITest(TestCase):
         textos = ' '.join(str(celda.value or '') for hoja in residente for fila in hoja for celda in fila)
         self.assertNotIn('debito', textos.lower())
         self.assertNotIn('total estimado', textos.lower())
-        self.assertEqual(residente['Practicas'].max_column, 13)
+        self.assertEqual(residente['Practicas'].max_column, 16)
         self.assertEqual(residente['Revision Doppler'].max_column, 11)
         self.assertEqual(residente['Revision Doppler']['K1'].value, 'Fuentes verificadas')
         self.assertEqual(residente['Revision Doppler']['K2'].value, 'Orden medica')
@@ -1129,7 +1129,7 @@ class AuditoriaCantidadDopplerMMIITest(TestCase):
         self.assertEqual(workbook['Resumen']['B9'].value, 0)
         self.assertEqual(workbook['Resumen']['B10'].value, 0)
         self.assertEqual(workbook['Practicas']['J2'].value, 0)
-        self.assertEqual(workbook['Practicas'].auto_filter.ref, 'A1:O1')
+        self.assertEqual(workbook['Practicas'].auto_filter.ref, 'A1:R1')
 
     @override_settings(SECURE_SSL_REDIRECT=False)
     def test_excel_personal_muestra_pendientes_sin_inventar_importes(self):

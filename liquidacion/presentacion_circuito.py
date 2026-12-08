@@ -88,6 +88,48 @@ def url_revision_respaldo(registro, parametros):
     )
 
 
+def url_respaldo_linea(request, registro, relacion_id):
+    from urllib.parse import urlencode
+    from django.urls import reverse
+    parametros = {
+        'profesional': str(registro.medico_id),
+        'linea': str(relacion_id),
+        'desde': 'economia',
+        'retorno_mostrar': request.GET.get('mostrar', 'pendientes')[:30],
+        'retorno_q': request.GET.get('q', '')[:150],
+        'retorno_page': request.GET.get('page', '1')[:8],
+        'retorno_profesional': request.GET.get('profesional', '')[:12],
+    }
+    return (
+        reverse('liquidacion:respaldo_fuentes_preview', args=[registro.sesion_contable_id])
+        + '?' + urlencode({clave: valor for clave, valor in parametros.items() if valor})
+        + '#linea-' + str(relacion_id)
+    )
+
+
+def retorno_desde_respaldo(request, registro):
+    from urllib.parse import urlencode
+    from django.urls import reverse
+    mostrar = request.GET.get('retorno_mostrar', 'pendientes')
+    if mostrar not in FILTROS_ECONOMIA:
+        mostrar = 'pendientes'
+    pagina = request.GET.get('retorno_page', '1')
+    if not pagina.isdigit() or int(pagina) < 1:
+        pagina = '1'
+    parametros = {'etapa': 'economia', 'mostrar': mostrar, 'page': pagina}
+    q = request.GET.get('retorno_q', '')[:150]
+    profesional = request.GET.get('retorno_profesional', '')
+    if q:
+        parametros['q'] = q
+    if profesional.isdigit():
+        parametros['profesional'] = profesional
+    return (
+        reverse('liquidacion:respaldo_fuentes_preview', args=[registro.sesion_contable_id])
+        + '?' + urlencode(parametros)
+        + '#registro-' + str(registro.pk)
+    )
+
+
 def query_paginacion(request, **cambios):
     query = request.GET.copy()
     for clave, valor in cambios.items():

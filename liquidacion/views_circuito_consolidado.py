@@ -118,6 +118,15 @@ def economia_circuito(request, pk):
     from .services_cierre import construir_checklist_cierre_sesion
     checklist = construir_checklist_cierre_sesion(sesion, user=request.user) if etapa == 'cierre' else None
     from .presentacion_circuito import query_paginacion
+    from .presentacion_circuito import url_respaldo_linea
+    if pagina:
+        for item in pagina:
+            for linea in item['lineas']:
+                linea['url_respaldo_linea'] = url_respaldo_linea(
+                    request,
+                    item['registro'],
+                    linea['relacion_id'],
+                )
     return render(request, 'liquidacion/circuito_consolidado.html', {
         'sesion': sesion, 'seleccion_circuito': seleccion, 'produccion_validada': seleccion.produccion,
         'circuito': contexto, 'error': error, 'pagina': pagina, 'firmas': firmas,

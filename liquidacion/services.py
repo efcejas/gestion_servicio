@@ -8,6 +8,7 @@ import io
 from datetime import date, datetime
 from decimal import Decimal
 
+from django.core.exceptions import ValidationError
 from django.utils import timezone
 from django.db.models import Prefetch, Q
 
@@ -563,6 +564,87 @@ def generar_buffer_excel_liquidacion(medico=None, mes=None, año=None):
     return buffer, nombre_medico
 
 
+def _estados_circuito_excel_personal(registros):
+    from collections import defaultdict
+    from .services_circuito_consolidado import preparar_circuito, seleccion_vigente
+
+    por_sesion = defaultdict(list)
+    estados = {}
+    for registro in registros:
+        if registro.sesion_contable_id:
+            por_sesion[registro.sesion_contable_id].append(registro)
+        else:
+            estados[registro.pk] = {
+                'estado': 'Sin sesión contable',
+                'motivo': 'El registro no está asociado a una sesión contable.',
+                'pendiente': True,
+                'monto_confirmado': Decimal('0.00'),
+            }
+    for lista in por_sesion.values():
+        sesion = lista[0].sesion_contable
+        seleccion = seleccion_vigente(sesion)
+        circuito_por_id = {}
+        if seleccion:
+            try:
+                contexto = preparar_circuito(sesion, seleccion.produccion_id)
+            except ValidationError:
+                contexto = None
+            if contexto:
+                circuito_por_id = {
+                    item['registro'].pk: item
+                    for item in contexto['filas']
+                }
+        for registro in lista:
+            item = circuito_por_id.get(registro.pk)
+            if not item:
+                tiene_eco = any(
+                    rel.estudio.tipo in {'ECO', 'DOP', 'ECOCAR'}
+                    for rel in registro.registroestudio_set.all()
+                )
+                circuito_pendiente = bool(tiene_eco and (not seleccion or contexto is None))
+                estados[registro.pk] = {
+                    'estado': (
+                        'Pendiente de consolidación ECO'
+                        if circuito_pendiente
+                        else 'Fuera del circuito ECO'
+                    ),
+                    'motivo': (
+                        (
+                            'La sesión no tiene una consolidación seleccionada.'
+                            if not seleccion
+                            else 'No se pudo validar la consolidación vigente.'
+                        )
+                        if circuito_pendiente
+                        else 'Modalidad no incluida en el circuito ECO consolidado.'
+                    ),
+                    'pendiente': circuito_pendiente,
+                    'monto_confirmado': Decimal('0.00'),
+                }
+                continue
+            confirmado = item['etapa'] == 'confirmada'
+            motivo = ''
+            if not confirmado:
+                motivo = '; '.join(item.get('motivos_circuito', []))
+                if not motivo:
+                    motivo = {
+                        'respaldo': 'Pendiente: falta resolver el respaldo.',
+                        'confirmar_respaldo': 'Pendiente: falta confirmar el respaldo.',
+                        'economia': 'Pendiente: falta aprobar horario e importe.',
+                        'revisar': 'Pendiente: requiere revisión individual.',
+                    }.get(item['etapa'], 'Pendiente del circuito ECO.')
+            estados[registro.pk] = {
+                'estado': 'Importe confirmado' if confirmado else 'Pendiente',
+                'motivo': motivo,
+                'pendiente': not confirmado,
+                'monto_confirmado': (
+                    Decimal(str(registro.monto_calculado))
+                    if confirmado
+                    else Decimal('0.00')
+                ),
+            }
+    return estados
+
+
 def generar_buffer_excel_mis_registros(*, usuario, mes, año, registros, guardias):
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
@@ -576,9 +658,19 @@ def generar_buffer_excel_mis_registros(*, usuario, mes, año, registros, guardia
 
     residente = usuario.rol == 'medico_residente'
     registros = adjuntar_comparacion_doppler_mmii(registros)
+    registros = list(registros)
+    estados_circuito = _estados_circuito_excel_personal(registros)
     guardias = list(guardias)
     resumen = resumir_comparacion_doppler_mmii(registros)
     total_practicas = sum((registro.monto_calculado for registro in registros), Decimal('0.00'))
+    total_confirmado = sum(
+        (estado['monto_confirmado'] for estado in estados_circuito.values()),
+        Decimal('0.00'),
+    )
+    pendientes = [
+        estado for estado in estados_circuito.values()
+        if estado['pendiente']
+    ]
     total_guardias = sum((guardia.monto for guardia in guardias), Decimal('0.00'))
     tiene_credito = not residente and resumen['posible_credito'] > 0
     wb = Workbook()
@@ -595,6 +687,7 @@ def generar_buffer_excel_mis_registros(*, usuario, mes, año, registros, guardia
         if tiene_credito:
             headers.append('Posible credito (no aplicado)')
         headers.append('Monto estimado si se corrige')
+    headers += ['Monto confirmado ECO', 'Estado revision', 'Motivo pendiente']
     practicas.append(headers)
     for registro in registros:
         relaciones = list(registro.registroestudio_set.all())
@@ -616,6 +709,7 @@ def generar_buffer_excel_mis_registros(*, usuario, mes, año, registros, guardia
         if comparacion and comparacion['parcial']:
             estado += ' (revision parcial)'
         sesion = registro.sesion_contable
+        estado_circuito = estados_circuito[registro.pk]
         fila = [
             registro.fecha_del_informe.strftime('%d/%m/%Y'),
             timezone.localtime(registro.fecha_registro).strftime('%d/%m/%Y %H:%M'),
@@ -631,6 +725,11 @@ def generar_buffer_excel_mis_registros(*, usuario, mes, año, registros, guardia
             if tiene_credito:
                 fila.append(credito)
             fila.append(proyectado)
+        fila += [
+            float(estado_circuito['monto_confirmado']),
+            estado_circuito['estado'],
+            estado_circuito['motivo'],
+        ]
         practicas.append(fila)
     ultima_practica = practicas.max_row
     fila_total = ultima_practica + 1
@@ -642,7 +741,11 @@ def generar_buffer_excel_mis_registros(*, usuario, mes, año, registros, guardia
         totales[13] = float(resumen['posible_debito'])
         if tiene_credito:
             totales[14] = float(resumen['posible_credito'])
-        totales[-1] = float(resumen['monto_proyectado_practicas'])
+        totales[headers.index('Monto estimado si se corrige')] = float(
+            resumen['monto_proyectado_practicas']
+        )
+    indice_confirmado = headers.index('Monto confirmado ECO')
+    totales[indice_confirmado] = f'=SUM({get_column_letter(indice_confirmado + 1)}2:{get_column_letter(indice_confirmado + 1)}{ultima_practica})' if registros else 0
     practicas.append(totales)
 
     hoja_guardias = wb.create_sheet('Guardias')
@@ -692,9 +795,9 @@ def generar_buffer_excel_mis_registros(*, usuario, mes, año, registros, guardia
     portada.append([nombre])
     portada.append([f'{meses[mes - 1]} {año} | {"Residente" if residente else usuario.get_rol_display()}'])
     portada.append([])
-    portada.append(['Practicas · todas las modalidades', float(total_practicas), f'{len(registros)} registros'])
+    portada.append(['Practicas registradas · todas las modalidades', float(total_practicas), f'{len(registros)} registros'])
     portada.append(['Guardias', float(total_guardias), f'{len(guardias)} guardias'])
-    portada.append(['TOTAL ACTUAL', float(total_practicas + total_guardias), 'Importe registrado'])
+    portada.append(['TOTAL REGISTRADO', float(total_practicas + total_guardias), 'Incluye prácticas pendientes'])
     portada.append([])
     if residente:
         portada.append(['Revision Doppler', 'Informativa: no modifica tu liquidacion.'])
@@ -713,7 +816,17 @@ def generar_buffer_excel_mis_registros(*, usuario, mes, año, registros, guardia
             portada.append(['Estimacion de las cantidades confirmadas. No se aplicaron ajustes.'])
         portada.append(['Revisa la hoja Revision Doppler para conocer los casos y sus fundamentos.'])
     portada.append([])
-    portada.append(['Incluye todos tus registros vigentes y guardias del mes, de todas las modalidades.'])
+    estado_personal = (
+        f'PARA REVISION - NO ES LIQUIDACION DEFINITIVA. '
+        f'{len(pendientes)} registro(s) pendiente(s).'
+        if pendientes
+        else 'SIN PENDIENTES ECO; sujeto a estado de sesión y controles de cierre.'
+    )
+    portada.append([
+        'Incluye todos tus registros vigentes y guardias del mes, de todas las modalidades.',
+        float(total_confirmado),
+        estado_personal,
+    ])
     portada.append(['Los importes registrados no acreditan facturacion ni pago.'])
 
     for hoja in (practicas, hoja_guardias, revision):
@@ -745,7 +858,7 @@ def generar_buffer_excel_mis_registros(*, usuario, mes, año, registros, guardia
         hoja.print_title_rows = '1:1'
     for fila in practicas.iter_rows(min_row=2):
         for celda in fila:
-            if celda.column == 10 or (not residente and celda.column >= 14):
+            if celda.column == 10 or celda.column == indice_confirmado + 1 or (not residente and celda.column >= 14):
                 celda.number_format = '$#,##0.00'
     for fila in hoja_guardias.iter_rows(min_row=2):
         fila[2].number_format = '$#,##0.00'

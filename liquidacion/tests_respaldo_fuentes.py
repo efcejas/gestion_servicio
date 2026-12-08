@@ -993,6 +993,105 @@ class RespaldoFuentesTest(FuentesSinteticasMixin, TestCase):
         )
         self.assertEqual(preview['resultados'][0]['estado_respaldo'], 'OK_RESPALDO')
 
+    def test_jefatura_confirma_respaldo_netterm_unico_con_trazabilidad(self):
+        from eges_import.services_validacion_produccion import (
+            confirmar_produccion,
+            preparar_validacion_produccion,
+        )
+        from .services_circuito_consolidado import seleccionar_consolidacion
+        from .services_revision_respaldo import resolver_respaldo_netterm_jefatura
+
+        registro = self.registro()
+        origen = self.netterm(informante='')
+        seleccion = {
+            'batch_eges_ids': [self.batch.pk],
+            'lote_netterm_ids': [self.lote.pk],
+            'fecha_desde': date(2026, 10, 1),
+            'fecha_hasta': date(2026, 10, 31),
+        }
+        preparada = preparar_validacion_produccion(**seleccion)
+        produccion = confirmar_produccion(
+            usuario=self.usuario,
+            firma_esperada=preparada['firma'],
+            decisiones={},
+            **seleccion,
+        )
+        seleccionar_consolidacion(
+            sesion_id=self.sesion.pk,
+            produccion_id=produccion.pk,
+            firma=produccion.firma,
+            usuario=self.usuario,
+        )
+        relacion = registro.registroestudio_set.get()
+
+        resolucion = resolver_respaldo_netterm_jefatura(
+            sesion_id=self.sesion.pk,
+            registro_id=registro.pk,
+            relacion_id=relacion.pk,
+            produccion_id=produccion.pk,
+            fila_id=origen.pk,
+            usuario=self.usuario,
+            motivo='Autoría comprobada en PACS para respaldo Netterm.',
+        )
+
+        self.assertEqual(resolucion.fuente, 'NETTERM')
+        self.assertEqual(resolucion.fila_id, origen.pk)
+        preview = construir_preview_respaldo_fuentes(
+            sesion=self.sesion,
+            produccion_validada_id=produccion.pk,
+        )
+        linea = preview['resultados'][0]['lineas'][0]
+        self.assertEqual(linea['estado'], 'OK_NETTERM')
+        self.assertEqual(linea['fuente'], 'NETTERM')
+        self.assertTrue(linea['validacion_persistida'])
+        from .services_revision_respaldo import preparar_netterm_periodo
+        self.assertEqual(preparar_netterm_periodo(preview), [])
+
+    def test_lote_confirma_netterm_seguros_y_no_modifica_importes(self):
+        from eges_import.services_validacion_produccion import (
+            confirmar_produccion,
+            preparar_validacion_produccion,
+        )
+        from .services_circuito_consolidado import seleccionar_consolidacion
+        from .services_revision_respaldo import resolver_respaldo_netterm_masivo
+
+        registro = self.registro()
+        self.netterm(informante='')
+        seleccion = {
+            'batch_eges_ids': [self.batch.pk],
+            'lote_netterm_ids': [self.lote.pk],
+            'fecha_desde': date(2026, 10, 1),
+            'fecha_hasta': date(2026, 10, 31),
+        }
+        preparada = preparar_validacion_produccion(**seleccion)
+        produccion = confirmar_produccion(
+            usuario=self.usuario,
+            firma_esperada=preparada['firma'],
+            decisiones={},
+            **seleccion,
+        )
+        seleccionar_consolidacion(
+            sesion_id=self.sesion.pk,
+            produccion_id=produccion.pk,
+            firma=produccion.firma,
+            usuario=self.usuario,
+        )
+        registro.refresh_from_db()
+        monto = registro.monto_calculado
+
+        resultado = resolver_respaldo_netterm_masivo(
+            sesion=self.sesion,
+            produccion=produccion,
+            seleccionados=[registro.registroestudio_set.get().pk],
+            usuario=self.usuario,
+            motivo='Autoría verificada en PACS para el lote Netterm.',
+        )
+
+        registro.refresh_from_db()
+        self.assertEqual(resultado['total'], 1)
+        self.assertEqual(registro.monto_calculado, monto)
+        self.assertEqual(ResolucionRespaldoRegistro.objects.get().fuente, 'NETTERM')
+
     def test_jefatura_anula_una_practica_y_conserva_el_resto_del_registro(self):
         from .services_revision_respaldo import anular_practica_respaldo
 

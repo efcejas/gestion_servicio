@@ -196,6 +196,21 @@ def construir_revision_respaldo(*, relacion, produccion=None, eges_ids=(), nette
                     'Profesional no coincide en las columnas admitidas de esta fuente.'
                 ]
             )
+            puede_confirmar_netterm_jefatura = bool(
+                not es_eges
+                and produccion
+                and fila.pk in incluidas['NETTERM']
+                and fila.pk not in excluidas['NETTERM']
+                and coincide_documento
+                and not fila.anulado
+                and fila.estado_informe == 'DEFINITIVO'
+                and fila.normalizados_json.get('estado_realizacion') != 'PENDIENTE'
+                and relacion.cantidad == 1
+                and diferencias in (
+                    ['Profesional no coincide en las columnas admitidas de esta fuente.'],
+                    [],
+                )
+            )
             confianza = 'MANUAL'
             if puede_resolver:
                 confianza = 'CORRECCION_SEGURA' if diferencias else 'AUTOMATICO'
@@ -211,6 +226,7 @@ def construir_revision_respaldo(*, relacion, produccion=None, eges_ids=(), nette
                 diferencias=diferencias, coincide_documento=coincide_documento,
                 puede_resolver_jefatura=puede_resolver,
                 puede_confirmar_autoria_jefatura=puede_confirmar_autoria_jefatura,
+                puede_confirmar_netterm_jefatura=puede_confirmar_netterm_jefatura,
                 requiere_correccion=bool(diferencias),
                 confianza=confianza,
                 observacion='' if es_eges else fila.get_clase_observacion_display()))
@@ -290,6 +306,7 @@ def construir_revision_respaldo_registro(*, registro, produccion=None, eges_ids=
                 for candidato in grupo['candidatos']:
                     candidato['puede_resolver_jefatura'] = False
                     candidato['puede_confirmar_autoria_jefatura'] = False
+                    candidato['puede_confirmar_netterm_jefatura'] = False
     return {
         'registro': registro,
         'practicas': practicas,
@@ -400,7 +417,12 @@ def anular_practica_respaldo(*, sesion_id, registro_id, relacion_id, produccion_
 
 def agregar_sugerencias_respaldo(pagina, produccion):
     """Adjunta una única corrección segura por línea visible, sin escribir."""
-    resumen = {'automaticos': 0, 'correcciones_seguras': 0, 'casos_manuales': 0}
+    resumen = {
+        'automaticos': 0,
+        'correcciones_seguras': 0,
+        'netterm_seguros': 0,
+        'casos_manuales': 0,
+    }
     if not produccion:
         for item in pagina:
             item['sugerencias_respaldo'] = []
@@ -419,9 +441,28 @@ def agregar_sugerencias_respaldo(pagina, produccion):
                 if candidato['confianza'] in {'AUTOMATICO', 'CORRECCION_SEGURA'}
                 and candidato['puede_resolver_jefatura']
             ]
+            netterm = [
+                candidato
+                for grupo in practica['grupos']
+                for candidato in grupo['candidatos']
+                if candidato['puede_confirmar_netterm_jefatura']
+            ]
             if len(candidatas) != 1:
+                if len(netterm) == 1 and item['estado_respaldo'] != 'OK_RESPALDO':
+                    candidato = netterm[0]
+                    sugerencias.append({
+                        'tipo': 'netterm',
+                        'relacion_id': practica['relacion'].pk,
+                        'fila_id': candidato['fila_id'],
+                        'diferencias': candidato['diferencias'],
+                        'practica_actual': practica['practica'],
+                        'practica_eges': candidato['practica'],
+                        'fecha_actual': item['registro'].fecha_del_informe,
+                        'fecha_eges': candidato['detalle']['fecha_realizacion'],
+                    })
+                    resumen['netterm_seguros'] += 1
                 if item['estado_respaldo'] != 'OK_RESPALDO':
-                    resumen['casos_manuales'] += 1
+                    resumen['casos_manuales'] += int(len(netterm) != 1)
                 continue
             candidata = candidatas[0]
             for linea in item['lineas']:
@@ -446,6 +487,24 @@ def agregar_sugerencias_respaldo(pagina, produccion):
                 resumen['automaticos'] += 1
         item['sugerencias_respaldo'] = sugerencias
     return resumen
+
+
+def preparar_netterm_periodo(preview):
+    """Obtiene todos los respaldos Netterm seguros sin reconstruir fichas."""
+    sugerencias = []
+    for resultado in preview['resultados']:
+        for linea in resultado['lineas']:
+            candidata = linea.get('netterm_resolucion_jefatura')
+            if candidata and linea['estado'] not in {'OK_EGES', 'OK_NETTERM'}:
+                sugerencias.append({
+                    **candidata,
+                    'registro_id': resultado['registro'].pk,
+                    'paciente': (
+                        f"{resultado['registro'].apellido_paciente}, "
+                        f"{resultado['registro'].nombre_paciente}"
+                    ),
+                })
+    return sugerencias
 
 
 def _codigo_normalizado(valor):
@@ -636,6 +695,79 @@ def resolver_respaldo_jefatura(*, sesion_id, registro_id, relacion_id, produccio
     }
 
 
+def resolver_respaldo_netterm_jefatura(*, sesion_id, registro_id, relacion_id,
+                                      produccion_id, fila_id, usuario, motivo):
+    if not usuario.is_authenticated or not (
+            usuario.is_superuser or usuario.rol == 'jefe_servicio'):
+        raise ValidationError('Solo jefatura o superusuario puede confirmar Netterm.')
+    motivo = str(motivo or '').strip()
+    if len(motivo) < 5 or len(motivo) > 2000:
+        raise ValidationError('Indica un motivo entre 5 y 2000 caracteres.')
+    with transaction.atomic():
+        sesion = SesionContable.objects.select_for_update().get(pk=sesion_id)
+        if sesion.estado not in {'ABIERTA', 'REVISION'}:
+            raise ValidationError('La sesión debe estar ABIERTA o REVISION.')
+        registro = RegistroEstudiosPorMedico.objects.select_for_update().get(
+            pk=registro_id,
+            sesion_contable=sesion,
+            anulado=False,
+        )
+        produccion = ProduccionValidada.objects.get(pk=produccion_id)
+        seleccion = __import__(
+            'liquidacion.services_circuito_consolidado',
+            fromlist=['seleccion_vigente'],
+        ).seleccion_vigente(sesion)
+        if not seleccion or seleccion.produccion_id != produccion.pk:
+            raise ValidationError(
+                'La consolidación ya no es la vigente para esta sesión.'
+            )
+        revision = construir_revision_respaldo_registro(
+            registro=registro,
+            produccion=produccion,
+        )
+        candidato, relacion = None, None
+        for practica in revision['practicas']:
+            if practica['relacion'].pk != int(relacion_id):
+                continue
+            relacion = practica['relacion']
+            for grupo in practica['grupos']:
+                for item in grupo['candidatos']:
+                    if (
+                            item['fuente'] == 'NETTERM'
+                            and item['fila_id'] == int(fila_id)):
+                        candidato = item
+                        break
+            break
+        if not candidato or not candidato['puede_confirmar_netterm_jefatura']:
+            raise ValidationError(
+                'La fila Netterm dejó de ser un respaldo inequívoco elegible.'
+            )
+        antes = _snapshot_resolucion(registro, relacion)
+        despues = dict(antes)
+        resolucion = ResolucionRespaldoRegistro.objects.create(
+            registro=registro,
+            linea_estudio=relacion,
+            produccion=produccion,
+            fuente='NETTERM',
+            fila_id=candidato['fila_id'],
+            antes_json=antes,
+            despues_json=despues,
+            evidencia_json={
+                'fuente': 'NETTERM',
+                'fila_id': candidato['fila_id'],
+                'lote_id': candidato['lote_id'],
+                'archivo': str(candidato['archivo']),
+                'pedido': candidato['pedido'],
+                'practica': candidato['practica'],
+                'codigo': candidato['codigo'],
+                'tipo_resolucion': 'NETTERM_JEFATURA',
+            },
+            motivo=motivo,
+            resolvio_por=usuario,
+        )
+    return resolucion
+
+
 def resolver_respaldo_jefatura_masivo(*, sesion, produccion, seleccionados, usuario, motivo):
     if not usuario.is_authenticated or not (
             usuario.is_superuser or usuario.rol == 'jefe_servicio'):
@@ -701,3 +833,60 @@ def resolver_respaldo_jefatura_masivo(*, sesion, produccion, seleccionados, usua
         'con_cambio_importe': sum(r['cambio_economico'] for r in resultados),
         'sin_cambio_importe': sum(not r['cambio_economico'] for r in resultados),
     }
+
+
+def resolver_respaldo_netterm_masivo(*, sesion, produccion, seleccionados, usuario, motivo):
+    from .services_respaldo_fuentes import construir_preview_respaldo_fuentes
+
+    if not usuario.is_authenticated or not (
+            usuario.is_superuser or usuario.rol == 'jefe_servicio'):
+        raise ValidationError('Solo jefatura o superusuario puede resolver respaldos.')
+    seleccionados = list(dict.fromkeys(seleccionados))
+    if not seleccionados:
+        raise ValidationError('Selecciona al menos un respaldo Netterm.')
+    preview = construir_preview_respaldo_fuentes(
+        sesion=sesion,
+        produccion_validada_id=produccion.pk,
+    )
+    seguros = {
+        str(item['relacion_id']): item
+        for item in preparar_netterm_periodo(preview)
+    }
+    relaciones = {
+        relacion.pk: relacion
+        for relacion in RegistroEstudio.objects.filter(
+            pk__in=seleccionados,
+            registro__sesion_contable=sesion,
+            registro__anulado=False,
+        ).select_related('registro', 'estudio')
+    }
+    if len(relaciones) != len(seleccionados):
+        raise ValidationError('Una o más líneas ya no pertenecen a esta sesión.')
+    candidatos_por_relacion = {}
+    for relacion_id in relaciones:
+        candidato = seguros.get(str(relacion_id))
+        if not candidato:
+            raise ValidationError(
+                f'La línea {relacion_id} no tiene un único respaldo Netterm elegible.'
+            )
+        candidatos_por_relacion[relacion_id] = candidato
+    filas = [candidato['fila_id'] for candidato in candidatos_por_relacion.values()]
+    if len(filas) != len(set(filas)):
+        raise ValidationError(
+            'Una fila Netterm fue sugerida para más de una práctica.'
+        )
+    resueltas = []
+    with transaction.atomic():
+        for pk in seleccionados:
+            relacion = relaciones[int(pk)]
+            candidato = candidatos_por_relacion[int(pk)]
+            resueltas.append(resolver_respaldo_netterm_jefatura(
+                sesion_id=sesion.pk,
+                registro_id=relacion.registro_id,
+                relacion_id=relacion.pk,
+                produccion_id=produccion.pk,
+                fila_id=candidato['fila_id'],
+                usuario=usuario,
+                motivo=motivo,
+            ))
+    return {'total': len(resueltas)}

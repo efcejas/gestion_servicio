@@ -2004,8 +2004,12 @@ class RespaldoFuentesPreviewView(LoginRequiredMixin, UserPassesTestMixin, Templa
         sugerencias_respaldo = {
             'automaticos': 0,
             'correcciones_seguras': 0,
+            'netterm_seguros': 0,
             'casos_manuales': 0,
         }
+        netterm_periodo = []
+        linea_objetivo = self.request.GET.get('linea', '')
+        linea_objetivo_encontrada = False
         if form.is_bound and form.is_valid():
             lotes_eges_seleccionados = [l.pk for l in form.cleaned_data['lotes_eges']]
             lotes_netterm_seleccionados = [l.pk for l in form.cleaned_data['lotes_netterm']]
@@ -2020,7 +2024,26 @@ class RespaldoFuentesPreviewView(LoginRequiredMixin, UserPassesTestMixin, Templa
             except ValidationError as error:
                 form.add_error(None, error)
             else:
-                pagina = Paginator(preview.pop('resultados'), 50).get_page(self.request.GET.get('page'))
+                resultados = preview.pop('resultados')
+                from .services_revision_respaldo import preparar_netterm_periodo
+                netterm_periodo = preparar_netterm_periodo({'resultados': resultados})
+                pagina_objetivo = self.request.GET.get('page')
+                if linea_objetivo.isdigit():
+                    posicion = next(
+                        (
+                            indice
+                            for indice, item in enumerate(resultados)
+                            if any(
+                                linea['relacion_id'] == int(linea_objetivo)
+                                for linea in item['lineas']
+                            )
+                        ),
+                        None,
+                    )
+                    if posicion is not None:
+                        linea_objetivo_encontrada = True
+                        pagina_objetivo = str((posicion // 50) + 1)
+                pagina = Paginator(resultados, 50).get_page(pagina_objetivo)
                 from .presentacion_circuito import agregar_contexto_fuentes
                 agregar_contexto_fuentes(pagina)
                 from .services_revision_respaldo import agregar_sugerencias_respaldo
@@ -2038,6 +2061,7 @@ class RespaldoFuentesPreviewView(LoginRequiredMixin, UserPassesTestMixin, Templa
                 )
                 for item in pagina:
                     item['revision_respaldo_url'] = url_revision_respaldo(item['registro'], query_revision)
+        from .presentacion_circuito import retorno_desde_respaldo
         filtros = self.request.GET.copy()
         filtros.pop('page', None)
         filtros['confirmacion'] = self.request.GET.get('confirmacion', 'pendientes')
@@ -2052,6 +2076,7 @@ class RespaldoFuentesPreviewView(LoginRequiredMixin, UserPassesTestMixin, Templa
                        lotes_netterm_seleccionados=lotes_netterm_seleccionados,
                        produccion_validada=produccion_validada,
                        sugerencias_respaldo=sugerencias_respaldo,
+                       netterm_periodo=netterm_periodo,
                        profesionales=list(
                            sesion.practicas.filter(anulado=False)
                            .select_related('medico')
@@ -2061,6 +2086,14 @@ class RespaldoFuentesPreviewView(LoginRequiredMixin, UserPassesTestMixin, Templa
                        ),
                        profesional_id=self.request.GET.get('profesional', ''),
                        busqueda=self.request.GET.get('q', '').strip()[:150],
+                       linea_objetivo=int(linea_objetivo) if linea_objetivo.isdigit() else None,
+                       linea_objetivo_encontrada=linea_objetivo_encontrada,
+                       retorno_horario_url=(
+                           retorno_desde_respaldo(self.request, pagina[0]['registro'])
+                           if self.request.GET.get('desde') == 'economia'
+                           and pagina
+                           else ''
+                       ),
                        producciones_validadas=ProduccionValidada.objects.filter(
                            fecha_desde__lte=date(sesion.año, sesion.mes, monthrange(sesion.año, sesion.mes)[1]),
                            fecha_hasta__gte=date(sesion.año, sesion.mes, 1),
@@ -2101,6 +2134,7 @@ class RevisionRespaldoFuentesView(LoginRequiredMixin, UserPassesTestMixin, Templ
         from .services_revision_respaldo import (
             anular_practica_respaldo,
             resolver_respaldo_jefatura,
+            resolver_respaldo_netterm_jefatura,
         )
         destino = request.path
         query = request.POST.copy()
@@ -2121,6 +2155,21 @@ class RevisionRespaldoFuentesView(LoginRequiredMixin, UserPassesTestMixin, Templ
                     motivo=request.POST.get('motivo'),
                 )
                 texto = 'Práctica anulada con trazabilidad; las demás prácticas siguen activas.'
+            elif request.POST.get('accion') == 'confirmar_netterm':
+                resolucion = resolver_respaldo_netterm_jefatura(
+                    sesion_id=self.kwargs['pk'],
+                    registro_id=self.kwargs['registro_pk'],
+                    relacion_id=request.POST.get('relacion_id'),
+                    produccion_id=request.POST.get('produccion_validada'),
+                    fila_id=request.POST.get('fila_id'),
+                    usuario=request.user,
+                    motivo=request.POST.get('motivo'),
+                )
+                resultado = {
+                    'cambio_economico': False,
+                    'monto_nuevo': resolucion.registro.monto_calculado,
+                }
+                texto = 'Respaldo confirmado con Netterm y trazabilidad guardada.'
             else:
                 resultado = resolver_respaldo_jefatura(
                     sesion_id=self.kwargs['pk'],
@@ -2273,24 +2322,41 @@ class ResolverRespaldoFuentesMasivoView(LoginRequiredMixin, UserPassesTestMixin,
             pk=request.POST.get('produccion_validada'),
         )
         try:
-            from .services_revision_respaldo import resolver_respaldo_jefatura_masivo
-            resultado = resolver_respaldo_jefatura_masivo(
-                sesion=sesion,
-                produccion=produccion,
-                seleccionados=request.POST.getlist('relacion_ids'),
-                usuario=request.user,
-                motivo=request.POST.get('motivo'),
-            )
+            if request.POST.get('tipo') == 'netterm':
+                from .services_revision_respaldo import resolver_respaldo_netterm_masivo
+                resultado = resolver_respaldo_netterm_masivo(
+                    sesion=sesion,
+                    produccion=produccion,
+                    seleccionados=request.POST.getlist('relacion_ids'),
+                    usuario=request.user,
+                    motivo=request.POST.get('motivo'),
+                )
+            else:
+                from .services_revision_respaldo import resolver_respaldo_jefatura_masivo
+                resultado = resolver_respaldo_jefatura_masivo(
+                    sesion=sesion,
+                    produccion=produccion,
+                    seleccionados=request.POST.getlist('relacion_ids'),
+                    usuario=request.user,
+                    motivo=request.POST.get('motivo'),
+                )
         except ValidationError as error:
             messages.error(request, error.messages[0])
         else:
-            messages.success(
-                request,
-                f"{resultado['total']} correcciones aplicadas: "
-                f"{resultado['sin_cambio_importe']} sin cambio de importe y "
-                f"{resultado['con_cambio_importe']} con importe recalculado. "
-                'Los casos pasan a OK de respaldo; revisá Horario e importes.',
-            )
+            if request.POST.get('tipo') == 'netterm':
+                messages.success(
+                    request,
+                    f"{resultado['total']} respaldos Netterm confirmados. "
+                    'No se modificaron importes ni horarios; revisá Horario e importes.',
+                )
+            else:
+                messages.success(
+                    request,
+                    f"{resultado['total']} correcciones aplicadas: "
+                    f"{resultado['sin_cambio_importe']} sin cambio de importe y "
+                    f"{resultado['con_cambio_importe']} con importe recalculado. "
+                    'Los casos pasan a OK de respaldo; revisá Horario e importes.',
+                )
         return redirect(destino)
 
 

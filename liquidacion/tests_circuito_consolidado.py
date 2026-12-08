@@ -534,6 +534,28 @@ class CircuitoConsolidadoTest(FuentesSinteticasMixin, TestCase):
             respuesta = self.client.get(url, {'etapa': 'economia', 'mostrar': filtro})
             self.assertEqual(respuesta.context['pagina'].paginator.count, 1)
 
+    def test_alerta_economica_navega_a_linea_exacta_y_vuelve_con_contexto(self):
+        registro = self.preparar(confirmar_respaldo=False)[0]
+        self.client.force_login(self.usuario)
+        url = reverse('liquidacion:respaldo_fuentes_preview', args=[self.sesion.pk])
+        economia = self.client.get(url, {
+            'etapa': 'economia',
+            'mostrar': 'confirmar_respaldo',
+            'profesional': self.medico.pk,
+            'q': registro.dni_paciente,
+        })
+        linea = economia.context['pagina'][0]['lineas'][0]
+        destino = linea['url_respaldo_linea']
+        self.assertIn('linea=' + str(linea['relacion_id']), destino)
+        self.assertIn('desde=economia', destino)
+
+        respaldo = self.client.get(destino)
+        self.assertEqual(respaldo.status_code, 200)
+        self.assertEqual(respaldo.context['linea_objetivo'], linea['relacion_id'])
+        self.assertTrue(respaldo.context['linea_objetivo_encontrada'])
+        self.assertContains(respaldo, f'id="linea-{linea["relacion_id"]}"')
+        self.assertContains(respaldo, 'Volver a Horario e importes conservando la vista')
+
     def test_filtro_respaldo_por_confirmar_y_busqueda(self):
         registro = self.preparar(confirmar_respaldo=False)[0]
         self.client.force_login(self.usuario)
@@ -711,3 +733,92 @@ class CircuitoConsolidadoTest(FuentesSinteticasMixin, TestCase):
         })
         self.assertEqual(permitida.status_code, 200)
         self.assertIn('DEFINITIVA', permitida['Content-Disposition'])
+
+    def test_excel_personal_separa_monto_registrado_de_confirmado_y_muestra_pendiente(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+
+        registro = self.preparar()[0]
+        self.client.force_login(self.medico)
+        response = self.client.get(
+            reverse('liquidacion:exportar_excel_mis_registros'),
+            {'mes': self.sesion.mes, 'año': self.sesion.año},
+        )
+        workbook = load_workbook(BytesIO(response.content), data_only=False)
+        hoja = workbook['Practicas']
+        headers = [celda.value for celda in hoja[1]]
+
+        self.assertIn('Monto confirmado ECO', headers)
+        self.assertIn('Estado revision', headers)
+        self.assertIn('Motivo pendiente', headers)
+        fila = [hoja.cell(row=2, column=col).value for col in range(1, hoja.max_column + 1)]
+        self.assertEqual(fila[9], 1000.0)
+        self.assertEqual(fila[headers.index('Monto confirmado ECO')], 0.0)
+        self.assertEqual(fila[headers.index('Estado revision')], 'Pendiente')
+        self.assertIn(
+            'aprobar horario e importe',
+            fila[headers.index('Motivo pendiente')].casefold(),
+        )
+        textos_resumen = [
+            str(celda.value).upper()
+            for fila in workbook['Resumen'].iter_rows()
+            for celda in fila
+            if celda.value is not None
+        ]
+        self.assertTrue(any('PARA REVISION' in texto for texto in textos_resumen))
+        self.assertIn(registro.dni_paciente, str(fila[3]))
+
+    def test_excel_personal_muestra_confirmado_y_excluye_linea_anulada(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from .services_revision_respaldo import anular_practica_respaldo
+
+        registros = self.preparar(numero=1)
+        registro = registros[0]
+        renal = Estudios.objects.create(
+            nombre='ECOGRAFIA RENAL',
+            codigo='180113',
+            tipo='ECO',
+            conteo_regiones=1,
+            precio_cober=Decimal('600'),
+            precio_otras_os=Decimal('600'),
+        )
+        extra = RegistroEstudio.objects.create(
+            registro=registro,
+            estudio=renal,
+            cantidad=1,
+        )
+        anular_practica_respaldo(
+            sesion_id=self.sesion.pk,
+            registro_id=registro.pk,
+            relacion_id=extra.pk,
+            produccion_id=self.produccion.pk,
+            usuario=self.usuario,
+            motivo='Práctica extra no realizada.',
+        )
+        self.confirmar()
+        self.client.force_login(self.medico)
+        response = self.client.get(
+            reverse('liquidacion:exportar_excel_mis_registros'),
+            {'mes': self.sesion.mes, 'año': self.sesion.año},
+        )
+        workbook = load_workbook(BytesIO(response.content), data_only=False)
+        hoja = workbook['Practicas']
+        headers = [celda.value for celda in hoja[1]]
+        estudios = hoja.cell(
+            row=2,
+            column=headers.index('Estudios') + 1,
+        ).value
+        estado = hoja.cell(
+            row=2,
+            column=headers.index('Estado revision') + 1,
+        ).value
+        monto_confirmado = hoja.cell(
+            row=2,
+            column=headers.index('Monto confirmado ECO') + 1,
+        ).value
+
+        self.assertNotIn(renal.nombre, estudios)
+        self.assertIn(self.estudio.nombre, estudios)
+        self.assertEqual(estado, 'Importe confirmado')
+        self.assertEqual(monto_confirmado, 500.0)

@@ -349,11 +349,32 @@ def construir_preview_respaldo_fuentes(
                 _autoria_observada(registro.medico, fila)
                 for fila, _ in sorted(posibles, key=lambda item: (item[0]['origen'], item[0]['id']))
             ]
+            netterm_resolucion_jefatura = None
+            if (
+                    produccion_validada
+                    and len(netterm) == 1
+                    and relacion.cantidad == 1
+                    and netterm[0][0]['realizada']
+                    and not netterm[0][0]['bloqueada']
+                    and len(usuarios_evidencia[('NETTERM', netterm[0][0]['id'])]) == 1
+                    and not _medico_coincide(registro.medico, netterm[0][0]['nombres'])
+            ):
+                fila_nt = netterm[0][0]
+                netterm_resolucion_jefatura = {
+                    'fila_id': fila_nt['id'],
+                    'lote_id': fila_nt['lote_id'],
+                    'practica': fila_nt['practica'],
+                    'codigo': fila_nt.get('codigo'),
+                    'pedido': fila_nt.get('pedido', ''),
+                    'fecha_realizacion': fila_nt.get('fecha_realizacion'),
+                    'relacion_id': relacion.pk,
+                }
             lineas.append({
                 'relacion_id': relacion.pk, 'practica': relacion.estudio.nombre,
                 'cantidad_declarada': relacion.cantidad, 'estado': estado, 'fuente': fuente,
                 'reafirmado_netterm': reafirmado, 'motivos': motivos, 'evidencia': evidencia,
                 'autoria_fuentes': autoria_fuentes,
+                'netterm_resolucion_jefatura': netterm_resolucion_jefatura,
                 'puede_confirmar_autoria_eges': puede_confirmar_autoria_eges,
                 'cantidad_economica_validada': False, 'horario_economico_validado': False,
             })
@@ -446,10 +467,10 @@ def construir_preview_respaldo_fuentes(
                         resolucion, resultado['registro'], relacion):
                     continue
                 linea.update(
-                    estado='OK_EGES',
-                    fuente='EGES',
+                    estado=f"OK_{resolucion.fuente}",
+                    fuente=resolucion.fuente,
                     evidencia=[{
-                        'origen': 'EGES',
+                        'origen': resolucion.fuente,
                         'fila_id': resolucion.fila_id,
                         'metodo': 'RESOLUCION_JEFATURA_CONSOLIDADA',
                     }],
