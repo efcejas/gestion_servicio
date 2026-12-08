@@ -234,13 +234,31 @@ def preparar_aprobacion_profesional(contexto, profesional_id, usuario):
         if item['etapa'] == 'confirmada':
             confirmados.append(item)
         elif item['etapa'] == 'economia':
-            plan = proponer_economia(contexto, item, usuario)
-            elegibles.append(item)
-            firmas[str(item['registro'].pk)] = plan['firma']
-            actual += Decimal(plan['datos']['monto_anterior'])
-            propuesto += Decimal(plan['datos']['monto_nuevo'])
+            try:
+                plan = proponer_economia(contexto, item, usuario)
+            except ValidationError as error:
+                excluidos.append({
+                    'registro': item['registro'],
+                    'motivo': '; '.join(error.messages),
+                })
+            else:
+                elegibles.append(item)
+                firmas[str(item['registro'].pk)] = plan['firma']
+                actual += Decimal(plan['datos']['monto_anterior'])
+                propuesto += Decimal(plan['datos']['monto_nuevo'])
         else:
-            excluidos.append(item)
+            excluidos.append({
+                'registro': item['registro'],
+                'motivo': (
+                    '; '.join(item.get('motivos_circuito', []))
+                    or item.get('error_economico')
+                    or {
+                        'respaldo': 'Tiene diferencias de respaldo.',
+                        'confirmar_respaldo': 'Debe confirmarse primero el respaldo.',
+                        'revisar': 'Requiere revisión individual.',
+                    }.get(item['etapa'], 'No está listo para aprobación económica.')
+                ),
+            })
     return {
         'profesional_id': profesional_id,
         'elegibles': len(elegibles),
@@ -251,6 +269,7 @@ def preparar_aprobacion_profesional(contexto, profesional_id, usuario):
         'monto_propuesto': propuesto.quantize(Decimal('.01')),
         'diferencia': (propuesto - actual).quantize(Decimal('.01')),
         'firmas': firmas,
+        'exclusiones': excluidos,
     }
 
 

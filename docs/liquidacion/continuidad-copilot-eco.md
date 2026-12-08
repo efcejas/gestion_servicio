@@ -218,6 +218,8 @@ Trabajo nuevo de autoría/candidatos: 91 pruebas Django y 3 pruebas de interfaz.
 
 Validación de cierre por profesional: 142 pruebas Django de circuito/respaldo/cierre y 3 pruebas de interfaz. Incluye aprobación completa con 21 registros en dos páginas, rechazo de conjunto obsoleto, exclusión de excepciones, rollback atómico, bloqueo de Excel definitivo con ECO pendiente y revisión visual responsive de los bloques de aprobación mensual/página.
 
+La aprobación mensual se muestra al elegir cualquier profesional, incluso con cero elegibles: presenta confirmados/excluidos y los motivos concretos de exclusión. Cuando hay un conjunto mixto, permite aprobar los listos y mantiene las excepciones abiertas con detalle colapsado; no oculta el bloque por un `ValidationError` aislado.
+
 Implementación nueva pendiente de publicar: anulación por práctica (`RegistroEstudio`) dentro de un registro compuesto. No borra ni anula las otras líneas; recalcula monto/regiones, excluye la línea anulada de respaldo/exportación y guarda `AnulacionRegistroEstudio` inmutable. Requiere migración `0064_anulacion_registro_estudio`.
 
 Al terminar cada intervención, actualizar esta guía y el documento funcional con qué quedó implementado, qué sigue pendiente, pruebas ejecutadas, commit/push y despliegue realmente realizado. No guardar pacientes, documentos personales ni secretos en documentación o pruebas.

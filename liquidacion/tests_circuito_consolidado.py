@@ -664,7 +664,27 @@ class CircuitoConsolidadoTest(FuentesSinteticasMixin, TestCase):
         aprobacion = pagina.context['aprobacion_profesional']
         self.assertEqual(aprobacion['elegibles'], 1)
         self.assertEqual(aprobacion['excluidos'], 1)
+        self.assertIn('solicitud horaria', aprobacion['exclusiones'][0]['motivo'])
         self.assertContains(pagina, '1 excluido')
+
+    def test_aprobacion_profesional_muestra_motivo_si_no_hay_elegibles(self):
+        registro = self.preparar(confirmar_respaldo=False)[0]
+        self.client.force_login(self.usuario)
+        response = self.client.get(
+            reverse('liquidacion:respaldo_fuentes_preview', args=[self.sesion.pk]),
+            {
+                'etapa': 'economia',
+                'mostrar': 'todas',
+                'profesional': self.medico.pk,
+            },
+        )
+
+        aprobacion = response.context['aprobacion_profesional']
+        self.assertEqual(aprobacion['elegibles'], 0)
+        self.assertEqual(aprobacion['excluidos'], 1)
+        self.assertContains(response, 'No hay registros elegibles para aprobar')
+        self.assertContains(response, 'Debe confirmarse primero el respaldo.')
+        self.assertEqual(aprobacion['exclusiones'][0]['registro'].pk, registro.pk)
 
     def test_excel_definitivo_del_profesional_requiere_circuito_eco_completo(self):
         self.preparar()
