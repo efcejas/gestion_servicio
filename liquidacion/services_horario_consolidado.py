@@ -41,7 +41,8 @@ def validar_reversion_consolidada(evento, registro):
         raise ValidationError('El registro o sus prácticas cambiaron, o la sesión está cerrada; requiere revisión manual.')
 
 
-def evidencia_horario(registro, produccion, *, preview=None):
+def evidencia_horario(registro, produccion, *, preview=None,
+                      eges_por_id=None, netterm_por_id=None):
     if registro.anulado or not registro.fecha_del_informe or registro.fecha_del_informe < date(2026, 10, 1):
         raise ValidationError('Registro anulado o anterior a la vigencia del control horario.')
     if registro.medico.rol != 'medico_residente':
@@ -70,14 +71,18 @@ def evidencia_horario(registro, produccion, *, preview=None):
             raise ValidationError('La cantidad económica requiere revisión antes de ajustar el horario.')
         principal = next(e for e in linea['evidencia'] if e['origen'] == linea['fuente'])
         if linea['fuente'] == 'EGES':
-            fila = EgesRow.objects.get(pk=principal['fila_id'])
+            fila = (eges_por_id or {}).get(principal['fila_id'])
+            if fila is None:
+                fila = EgesRow.objects.get(pk=principal['fila_id'])
             if Decimal(str(fila.cantidad or 0)) != Decimal(str(cantidad)):
                 raise ValidationError('La cantidad EGES no coincide con la cantidad liquidable.')
             horario, motivo = horario_residente_por_hora_inicio_eges(fila)
             fecha, hora = fila.fecha_turno, fila.hora_turno
             origen = 'EGES'
         else:
-            fila = NettermFila.objects.get(pk=principal['fila_id'])
+            fila = (netterm_por_id or {}).get(principal['fila_id'])
+            if fila is None:
+                fila = NettermFila.objects.get(pk=principal['fila_id'])
             fecha = fila.fecha_realizacion
             hora = fila.normalizados_json.get('hora_realizacion')
             try:
@@ -132,11 +137,16 @@ def construir_plan_horario_consolidado(*, registro_id, produccion_id, usuario, _
 
 
 @transaction.atomic
-def aplicar_horario_consolidado(*, registro_id, produccion_id, firma, usuario, motivo, _preview=None):
+def aplicar_horario_consolidado(*, registro_id, produccion_id, firma, usuario, motivo,
+                                _preview=None, _plan=None):
     _permiso(usuario)
     motivo = (motivo or '').strip()
     if not motivo or len(motivo) > 2000:
         raise ValidationError('Indicá un motivo de hasta 2000 caracteres.')
+    if _plan is not None:
+        if _plan['firma'] != firma:
+            raise ValidationError('La propuesta cambió. Consultala nuevamente antes de confirmar.')
+        return aplicar_plan_horario_validado(plan=_plan, usuario=usuario, motivo=motivo)
     registro = RegistroEstudiosPorMedico.objects.get(pk=registro_id)
     SesionContable.objects.select_for_update().get(pk=registro.sesion_contable_id)
     RegistroEstudiosPorMedico.objects.select_for_update().get(pk=registro_id)
@@ -160,6 +170,35 @@ def aplicar_horario_consolidado(*, registro_id, produccion_id, firma, usuario, m
     registro.modificado_por, registro.fecha_modificacion = usuario, evento.fecha
     registro.motivo_modificacion = 'Horario desde producción consolidada: ' + motivo
     registro.save(update_fields=['horario', 'monto_calculado', 'modificado_por', 'fecha_modificacion', 'motivo_modificacion'])
+    return evento
+
+
+def aplicar_plan_horario_validado(*, plan, usuario, motivo):
+    """Aplica un plan ya verificado dentro de la transacción del lote externo."""
+    datos, registro, produccion = plan['datos'], plan['registro'], plan['produccion']
+    evento = AjusteHorarioConsolidado.objects.create(
+        registro=registro,
+        produccion=produccion,
+        snapshot_json=datos,
+        horario_anterior=datos['horario_anterior'],
+        horario_nuevo=datos['horario_nuevo'],
+        monto_anterior=datos['monto_anterior'],
+        monto_nuevo=datos['monto_nuevo'],
+        motivo=motivo,
+        realizado_por=usuario,
+    )
+    registro.horario = evento.horario_nuevo
+    registro.monto_calculado = evento.monto_nuevo
+    registro.modificado_por = usuario
+    registro.fecha_modificacion = evento.fecha
+    registro.motivo_modificacion = 'Horario desde producción consolidada: ' + motivo
+    registro.save(update_fields=[
+        'horario',
+        'monto_calculado',
+        'modificado_por',
+        'fecha_modificacion',
+        'motivo_modificacion',
+    ])
     return evento
 
 

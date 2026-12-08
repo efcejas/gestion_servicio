@@ -108,8 +108,22 @@ def preparar_circuito(sesion, produccion_id):
         rel.estudio.tipo in TIPOS_ECO for rel in item['registro'].registroestudio_set.all())]
     relaciones = [rel for item in filas for rel in item['registro'].registroestudio_set.all()]
     catalogos = _catalogos(relaciones)
-    ids = {item['fila_id'] for fila in filas for linea in fila['lineas'] for item in linea['evidencia'] if item['origen'] == 'EGES'}
-    eges = EgesRow.objects.in_bulk(ids)
+    eges_ids = {
+        item['fila_id']
+        for fila in filas
+        for linea in fila['lineas']
+        for item in linea['evidencia']
+        if item['origen'] == 'EGES'
+    }
+    netterm_ids = {
+        item['fila_id']
+        for fila in filas
+        for linea in fila['lineas']
+        for item in linea['evidencia']
+        if item['origen'] == 'NETTERM'
+    }
+    eges = EgesRow.objects.in_bulk(eges_ids)
+    netterm = NettermFila.objects.in_bulk(netterm_ids)
     historial = list(RevisionEconomicaConsolidada.objects.filter(
         produccion=produccion, registro_id__in=[item['registro'].pk for item in filas]).select_related('creado_por').order_by('pk'))
     revisiones = {(rev.registro_id, rev.vigencia): rev for rev in historial}
@@ -159,7 +173,8 @@ def preparar_circuito(sesion, produccion_id):
                     revision = anterior  # Tarifas posteriores no reabren montos ya aprobados y cerrados.
             item.update(etapa='confirmada' if revision else 'economia', revision_economica=revision)
     return {'sesion': sesion, 'produccion': produccion, 'preview': preview,
-            'filas': filas, 'eges': eges, 'resumen': dict(Counter(item['etapa'] for item in filas))}
+            'filas': filas, 'eges': eges, 'netterm': netterm,
+            'resumen': dict(Counter(item['etapa'] for item in filas))}
 
 
 def _fuentes_economicas(item, eges):
@@ -200,7 +215,13 @@ def proponer_economia(contexto, item, usuario):
         for rel in relaciones.values())
     evidencia = None
     if descontables:
-        evidencia = evidencia_horario(registro, produccion, preview=contexto['preview'])
+        evidencia = evidencia_horario(
+            registro,
+            produccion,
+            preview=contexto['preview'],
+            eges_por_id=contexto['eges'],
+            netterm_por_id=contexto['netterm'],
+        )
         horario_anterior = registro.horario
         horario = evidencia['horario']
         registro.horario = horario
@@ -216,8 +237,13 @@ def proponer_economia(contexto, item, usuario):
         'horario_anterior': registro.horario, 'horario_nuevo': horario,
         'monto_anterior': str(actual), 'monto_nuevo': str(nuevo), 'fuentes': fuentes,
         'evidencia_horario': evidencia, 'firma_horario': plan_horario['firma'] if plan_horario else None}
-    return {'datos': datos, 'firma': _firma(datos), 'cambia': nuevo != actual or horario != registro.horario,
-            'diferencia': nuevo - actual}
+    return {
+        'datos': datos,
+        'firma': _firma(datos),
+        'cambia': nuevo != actual or horario != registro.horario,
+        'diferencia': nuevo - actual,
+        '_plan_horario': plan_horario,
+    }
 
 
 def preparar_aprobacion_profesional(contexto, profesional_id, usuario):
@@ -228,6 +254,7 @@ def preparar_aprobacion_profesional(contexto, profesional_id, usuario):
         raise ValidationError('Elegí un profesional válido antes de aprobar el mes completo.') from None
     elegibles, excluidos, confirmados = [], [], []
     firmas, actual, propuesto = {}, Decimal('0'), Decimal('0')
+    planes = {}
     for item in contexto['filas']:
         if item['registro'].medico_id != profesional_id:
             continue
@@ -244,6 +271,7 @@ def preparar_aprobacion_profesional(contexto, profesional_id, usuario):
             else:
                 elegibles.append(item)
                 firmas[str(item['registro'].pk)] = plan['firma']
+                planes[item['registro'].pk] = plan
                 actual += Decimal(plan['datos']['monto_anterior'])
                 propuesto += Decimal(plan['datos']['monto_nuevo'])
         else:
@@ -269,6 +297,7 @@ def preparar_aprobacion_profesional(contexto, profesional_id, usuario):
         'monto_propuesto': propuesto.quantize(Decimal('.01')),
         'diferencia': (propuesto - actual).quantize(Decimal('.01')),
         'firmas': firmas,
+        '_planes': planes,
         'exclusiones': excluidos,
     }
 
@@ -309,8 +338,10 @@ def confirmar_economia(*, sesion_id, produccion_id, firmas, usuario, motivo,
     list(RegistroEstudio.objects.select_for_update().filter(registro_id__in=ids).order_by('pk'))
     contexto = preparar_circuito(sesion, produccion_id)
     por_id = {item['registro'].pk: item for item in contexto['filas']}
+    planes_profesional = {}
     if alcance_profesional:
         lote = preparar_aprobacion_profesional(contexto, profesional_id, usuario)
+        planes_profesional = lote['_planes']
         if set(firmas) != set(lote['firmas']):
             raise ValidationError(
                 'El conjunto elegible del profesional cambió. Volvé a revisar el total completo.'
@@ -328,7 +359,7 @@ def confirmar_economia(*, sesion_id, produccion_id, firmas, usuario, motivo,
     por_id = {item['registro'].pk: item for item in contexto['filas']}
     planes = {}
     for pk in ids:
-        plan = proponer_economia(contexto, por_id[pk], usuario)
+        plan = planes_profesional.get(pk) or proponer_economia(contexto, por_id[pk], usuario)
         if plan['firma'] != firmas[str(pk)]:
             raise ValidationError('La propuesta económica cambió. Volvé a consultarla antes de confirmar.')
         planes[pk] = plan
@@ -337,8 +368,15 @@ def confirmar_economia(*, sesion_id, produccion_id, firmas, usuario, motivo,
         if por_id[pk]['revision_economica']:
             continue
         if plan['cambia']:
-            ajustes[pk] = aplicar_horario_consolidado(registro_id=pk, produccion_id=produccion_id,
-                firma=plan['datos']['firma_horario'], usuario=usuario, motivo=motivo, _preview=contexto['preview'])
+            ajustes[pk] = aplicar_horario_consolidado(
+                registro_id=pk,
+                produccion_id=produccion_id,
+                firma=plan['datos']['firma_horario'],
+                usuario=usuario,
+                motivo=motivo,
+                _preview=contexto['preview'],
+                _plan=plan['_plan_horario'],
+            )
     # Fotografiar el estado posterior a los ajustes, manteniendo el antes y
     # después mostrado. Una falla revierte el lote completo, incluidos ajustes.
     posterior = preparar_circuito(sesion, produccion_id)

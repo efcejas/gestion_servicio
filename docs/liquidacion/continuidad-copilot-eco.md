@@ -29,6 +29,8 @@ Incidente Heroku del 07/12 en `/liquidacion/sesiones/`: una resolución de jefat
 
 Incidente al confirmar economía después de anular una línea: la resolución de respaldo de otra práctica se invalidaba por comparar el monto/horario agregado del registro, aunque fecha, práctica y cantidad de esa línea seguían iguales. Corregido: la vigencia de respaldo sólo depende de los datos probatorios de la línea; monto/horario siguen vigentes dentro de la firma económica. Así, corregir/anular una línea permite recalcular y confirmar el registro restante sin perder su OK de respaldo.
 
+Incidente Heroku H12/R15 al aprobar un profesional: el dyno superaba 30 segundos y memoria por recalcular planes de todos los registros y luego repetir los visibles; durante POST se reconstruía además cada plan al aplicar. Optimizado con precarga EGES/Netterm y reutilización de planes firmados dentro de una sola transacción. El dyno debe reiniciarse sólo para recuperar disponibilidad; el fix, no el restart, resuelve la carga.
+
 **No ampliar a toda la liquidación ni pasar a TC** hasta que un profesional complete estos controles. En la próxima retoma anotar cuál fue el primer paso bloqueado y su evidencia, en vez de repetir validaciones ya documentadas.
 
 ## Objetivo inmediato acordado

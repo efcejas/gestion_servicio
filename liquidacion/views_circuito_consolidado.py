@@ -102,7 +102,11 @@ def economia_circuito(request, pk):
         for item in pagina:
             if item['etapa'] == 'economia' and etapa == 'economia':
                 try:
-                    item['propuesta'] = proponer_economia(contexto, item, request.user)
+                    item['propuesta'] = (
+                        aprobacion_profesional.get('_planes', {}).get(item['registro'].pk)
+                        if aprobacion_profesional
+                        else None
+                    ) or proponer_economia(contexto, item, request.user)
                     firmas[str(item['registro'].pk)] = item['propuesta']['firma']
                     total_actual += Decimal(item['propuesta']['datos']['monto_anterior'])
                     total_propuesto += Decimal(item['propuesta']['datos']['monto_nuevo'])
