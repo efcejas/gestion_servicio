@@ -1,16 +1,40 @@
 # Guía de continuidad para Codex y Copilot: Liquidación ECO
 
-Actualizado: 2026-12-07. Esta guía separa lo implementado de lo pendiente. Verificar el repositorio antes de actuar: no asumir que un commit publicado ya está desplegado en Heroku.
+Actualizado: 2026-12-08. Esta guía separa lo implementado de lo pendiente. Verificar el repositorio antes de actuar: no asumir que un commit publicado ya está desplegado en Heroku.
 
 ## Retoma rápida para Codex y Copilot
 
 Esta es la guía compartida de continuidad. Empezar por acá al cambiar de asistente y actualizarla al terminar: qué quedó hecho, qué se probó, qué falta y dónde retomar. No hace falta reconstruir el chat anterior.
 
-- **Rama:** `feature/liquidacion-copilot-specialization`. Verificar la punta de la rama y el estado del checkout antes de editar. Publicado en GitHub no significa desplegado; comprobar Heroku y la migración `0063` por separado.
+- **Rama:** `feature/liquidacion-copilot-specialization`. Verificar la punta de la rama y el estado del checkout antes de editar. Publicado en GitHub no significa desplegado; comprobar el SHA activo y las migraciones por separado.
 - **Ya disponible en el código:** producción mensual seleccionada como evidencia, revisión de respaldos separada de horarios e importes, propuestas económicas, confirmación por página y aprobación completa por profesional/mes. No interpretar respaldo confirmado como monto aprobado.
 - **Siguiente paso para noviembre:** validar en Heroku el flujo completo de un profesional. La aprobación completa firma todos sus elegibles del mes y muestra incluidos/excluidos/confirmados, total actual, propuesto y diferencia; no depende de la página ni de la búsqueda activa.
 - **Prueba de regresión pendiente:** el 6/12 se registró un error 500 al abrir «Revisar este caso» (`registro` no disponible al renderizar el nombre del informante). El código publicado pasa `registro` a la plantilla, pero no está confirmada la causa ni si sigue ocurriendo. Verificar por separado el SHA del release activo y la migración `0063`; luego probar con datos sintéticos que la ficha abra desde una excepción y que al volver conserve profesional, mes, filtro y tarjeta. No reproducir con registros reales ni dar por hecho que es el mismo incidente de los enlaces antiguos.
 - **Criterio de salida:** aprobación final del profesional y Excel verificable según los controles de la sesión, sin saltear discrepancias. Usar datos de prueba; no aplicar montos reales para probar. Dejar TC y recarga incremental para después.
+
+## Prioridad antes del 10/12: respaldos en lote y Excel personal
+
+**Estado (08/12):** el usuario confirmó que se aplicó la migración `0064` en Heroku; el SHA activo no se verificó de forma independiente. Al iniciar esta retoma, la punta en GitHub era `6356d775` (optimización de aprobación ECO por profesional). Lo que sigue es un pedido funcional acordado, **no está implementado ni desplegado**. El usuario estima aproximadamente 290 pendientes sin respaldo entre todos los profesionales; tomar el conteo real de la sesión de noviembre, no usar ese número como dato fijo.
+
+### 1. Confirmar respaldo desde la tarjeta, incluso con Netterm solo
+
+- Hoy «Revisar este caso» muestra candidatos de EGeS y Netterm, pero la acción de resolución manual está limitada a EGeS incluido en la consolidación. Agregar **«Confirmar respaldo con Netterm»** por práctica para jefatura, conservando profesional, mes, filtro, página y tarjeta al regresar.
+- Tratar mayúsculas, minúsculas, acentos y espacios como diferencias de formato, no como prueba de identidad. Candidato de alta confianza: único, activo, perteneciente a la consolidación seleccionada, realización e informe definitivo, práctica, fecha, cantidad y autoría compatibles, sin evidencia reutilizada para duplicar una práctica. Comprobar identidad con DNI o pedido vinculado inequívocamente; un nombre parcial/parecido solo nunca basta. Si la identidad, fecha, autoría, cantidad o práctica son ambiguas, no preseleccionar.
+- Guardar fuente, referencia de evidencia, período, práctica, usuario, fecha y motivo de la resolución. Mostrar **«Respaldo confirmado con Netterm»**. Pasa a **Horario e importes**; no cambia horario, monto, facturación ni pago por sí solo.
+
+### 2. Revisar pendientes en lote, sin revisar tarjeta por tarjeta
+
+- Vista previa de **todos los pendientes ECO de la sesión/mes**, de todos los profesionales y todas las páginas, con desglose por profesional, incluidos, excluidos y motivo. Hacer explícito si se aplica un filtro. El botón confirma únicamente los respaldos inequívocos mostrados en la vista previa; nunca todos los casos `sin respaldo` por defecto.
+- Separar **listos en lote**, **revisar portátil/otro período** y **sin evidencia o ambiguos**. Para un portátil sin EGeS/Netterm, revisar Visual/PACS y verificar paciente, fecha, práctica y profesional; registrar evidencia según permisos y circuito autorizado. Si parece de otro mes, buscar duplicados o liquidación previa antes de corregir el período; no mover ni liquidar automáticamente. No usar imágenes sin identificación/autoría suficiente ni eliminar registros protegidos.
+- Revalidar selección y coincidencias al confirmar; si cambian las fuentes o el conjunto, pedir nueva vista previa. Evitar duplicados y confirmaciones repetidas; preservar auditoría individual. Probar con volumen comparable a 300 pendientes y más de una página, sin volver a introducir tiempos de espera ni cálculos por fila repetidos. Los ambiguos quedan pendientes y no se incluyen como confirmados.
+
+### 3. Excel personal corregido antes del cierre definitivo
+
+- Reutilizar **Mis registros → Exportar Excel** (`exportar_excel_mis_registros`), que es distinto de las exportaciones administrativas preliminar y definitiva. Verificar el contenido actual en vez de asumir que ya separa pendientes o excluye correctamente líneas anuladas en todos los casos.
+- El profesional autenticado descarga **solo sus propios registros del período**, con las correcciones ya aplicadas. Identificar por separado lo pendiente y por qué, sin mezclarlo con totales confirmados; rotular **«Para revisión, no es liquidación definitiva»** mientras corresponda. Excluir prácticas anuladas, conservar las restantes y mostrar el importe correspondiente. No incluir propuestas no aplicadas en los montos confirmados.
+- Mantener los controles del Excel definitivo (estado de sesión, permisos y revisión ECO) y del pago. No cerrar, facturar ni pagar para habilitar la descarga personal. Revisar también autorización al entrar directamente por URL.
+
+**Orden recomendado para Codex:** primero corregir y probar el Excel personal para el plazo; en el mismo frente, agregar la confirmación de Netterm en tarjeta y luego el lote de alta confianza. Probar con datos sintéticos: caso Netterm que solo difiere en mayúsculas, nombre parcial ambiguo, portátil sin respaldo, otro mes ya liquidado, confirmación duplicada, conjunto modificado después de la vista previa, y un Excel con una corrección aplicada, un pendiente y una línea anulada dentro de un registro. Probar aislamiento entre dos profesionales y que ningún clic de respaldo aplique importes o habilite pago. Validar en un entorno de prueba antes de cualquier despliegue; no tocar datos reales, ni TC, ni recarga incremental en este cambio.
 
 ## Cierre piloto ECO de noviembre: orden y criterio de salida (07/12)
 
@@ -39,7 +63,7 @@ Completar y probar un circuito real de ecografía por profesional: producción c
 
 ## Flujo objetivo: de Estadísticas al Excel de cada profesional
 
-**Alcance:** documenta el flujo acordado con Enso para liquidar primero ECO/Doppler. Distinguirlo de lo que ya está implementado: hoy la confirmación económica en lote se limita a propuestas visibles por página; el OK final por profesional y la habilitación del Excel deben verificarse o implementarse en el circuito existente. No cambiar importes ni cerrar sesiones sólo por actualizar este documento.
+**Alcance:** documenta el flujo acordado con Enso para liquidar primero ECO/Doppler. Distinguirlo de lo que ya está implementado: la rama ya incluye la confirmación económica por página y por profesional; la confirmación manual con Netterm, el lote de respaldos y el Excel personal corregido siguen el alcance arriba. No cambiar importes ni cerrar sesiones sólo por actualizar este documento.
 
 1. **Una fuente de evidencia.** La producción mensual consolidada y confirmada de EGES + Netterm alimenta Estadísticas y se reutiliza como evidencia en Honorarios. Liquidación consume la consolidación elegida para el mes, con trazabilidad hasta la fuente y fila de origen; no toma los totales agregados del gráfico ni vuelve a importar los mismos estudios.
 2. **Comparar con lo declarado.** El profesional carga sus estudios y regiones; no ingresa el importe, que lo calcula el sistema. Conciliar por profesional, identidad del paciente, fecha, práctica/región y cantidad, con las reglas vigentes. Que coincida el número de pacientes no alcanza: deben coincidir las prácticas o regiones liquidables y no debe reutilizarse una misma evidencia para duplicar una práctica. Cuando la coincidencia es inequívoca, marcarla como elegible para validar en lote. Diferencias de identidad, fecha, autoría, cantidad o evidencia insuficiente quedan separadas para revisión individual, con el motivo visible.
@@ -222,6 +246,6 @@ Validación de cierre por profesional: 142 pruebas Django de circuito/respaldo/c
 
 La aprobación mensual se muestra al elegir cualquier profesional, incluso con cero elegibles: presenta confirmados/excluidos y los motivos concretos de exclusión. Cuando hay un conjunto mixto, permite aprobar los listos y mantiene las excepciones abiertas con detalle colapsado; no oculta el bloque por un `ValidationError` aislado.
 
-Implementación nueva pendiente de publicar: anulación por práctica (`RegistroEstudio`) dentro de un registro compuesto. No borra ni anula las otras líneas; recalcula monto/regiones, excluye la línea anulada de respaldo/exportación y guarda `AnulacionRegistroEstudio` inmutable. Requiere migración `0064_anulacion_registro_estudio`.
+Implementado y publicado en la rama: anulación por práctica (`RegistroEstudio`) dentro de un registro compuesto. No borra ni anula las otras líneas; recalcula monto/regiones, excluye la línea anulada de respaldo/exportación y guarda `AnulacionRegistroEstudio` inmutable. Requiere migración `0064_anulacion_registro_estudio`.
 
 Al terminar cada intervención, actualizar esta guía y el documento funcional con qué quedó implementado, qué sigue pendiente, pruebas ejecutadas, commit/push y despliegue realmente realizado. No guardar pacientes, documentos personales ni secretos en documentación o pruebas.
