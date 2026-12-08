@@ -458,6 +458,7 @@ def construir_preview_respaldo_fuentes(
                     ],
                     resolucion_jefatura=resolucion,
                     validacion_persistida={
+                        'resolucion_id': resolucion.pk,
                         'fecha_validacion': resolucion.fecha_resolucion,
                         'validado_por': resolucion.resolvio_por,
                     },

@@ -180,6 +180,47 @@ class CircuitoConsolidadoTest(FuentesSinteticasMixin, TestCase):
         self.assertEqual(pagina.context['produccion_validada'].pk, self.produccion.pk)
         self.assertContains(pagina, '2 · Horario e importes')
 
+    def test_lista_sesiones_acepta_resolucion_jefatura_como_respaldo_persistido(self):
+        from .models import ResolucionRespaldoRegistro
+
+        registros = self.preparar(confirmar_respaldo=False)
+        registro = registros[0]
+        preview = construir_preview_respaldo_fuentes(
+            sesion=self.sesion,
+            produccion_validada_id=self.produccion.pk,
+        )
+        linea = preview['resultados'][0]['lineas'][0]
+        relacion = registro.registroestudio_set.get(pk=linea['relacion_id'])
+        snapshot = {
+            'registro_id': registro.pk,
+            'fecha': registro.fecha_del_informe.isoformat(),
+            'estudio_id': relacion.estudio_id,
+            'estudio_codigo': relacion.estudio.codigo,
+            'estudio_nombre': relacion.estudio.nombre,
+            'cantidad': relacion.cantidad,
+            'horario': registro.horario,
+            'monto': str(registro.monto_calculado),
+        }
+        ResolucionRespaldoRegistro.objects.create(
+            registro=registro,
+            linea_estudio=relacion,
+            produccion=self.produccion,
+            fuente='EGES',
+            fila_id=1,
+            antes_json=snapshot,
+            despues_json=snapshot,
+            evidencia_json={'tipo_resolucion': 'AUTORIA_JEFATURA'},
+            motivo='Resolución sintética de autoría.',
+            resolvio_por=self.usuario,
+        )
+
+        self.client.force_login(self.usuario)
+        respuesta = self.client.get(reverse('liquidacion:sesiones_list'))
+
+        self.assertEqual(respuesta.status_code, 200)
+        # La garantía del regresivo es que la lista no falle al calcular firmas
+        # cuando la validación persistida proviene de una resolución dict-backed.
+
     def test_ficha_respaldo_recupera_consolidacion_vigente_desde_enlace_minimo(self):
         registros = self.preparar(confirmar_respaldo=False)
         self.client.force_login(self.usuario)

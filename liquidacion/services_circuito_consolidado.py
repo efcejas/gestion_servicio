@@ -86,10 +86,18 @@ def _vigencia(registro, lineas, produccion, catalogos, eges, *, incluir_catalogo
         'lineas': [[rel.pk, rel.estudio_id, rel.cantidad, rel.cantidad_liquidable, rel.contexto,
                     catalogos[rel.estudio_id] if incluir_catalogo else None] for rel in relaciones],
         'respaldos': [[linea['relacion_id'], linea['firma_validacion'],
-                       linea['validacion_persistida'].pk if linea['validacion_persistida'] else None]
+                       _id_validacion_respaldo(linea['validacion_persistida'])]
                       for linea in lineas],
         'cantidades_eges': sorted((item['fila_id'], str(eges[item['fila_id']].cantidad))
             for linea in lineas for item in linea['evidencia'] if item['origen'] == 'EGES' and item['fila_id'] in eges)})
+
+
+def _id_validacion_respaldo(validacion):
+    if not validacion:
+        return None
+    if isinstance(validacion, dict):
+        return validacion.get('resolucion_id') or validacion.get('id')
+    return validacion.pk
 
 
 def preparar_circuito(sesion, produccion_id):
@@ -136,7 +144,7 @@ def preparar_circuito(sesion, produccion_id):
         item['catalogo_firma'] = _firma(sorted((rel.estudio_id, catalogos[rel.estudio_id])
             for rel in registro.registroestudio_set.all()))
         item['respaldo_firma'] = _firma([(linea['relacion_id'], linea['firma_validacion'],
-            linea['validacion_persistida'].pk if linea['validacion_persistida'] else None) for linea in item['lineas']])
+            _id_validacion_respaldo(linea['validacion_persistida'])) for linea in item['lineas']])
         if item['motivos_circuito']:
             item['etapa'] = 'revisar'
         elif item['estado_respaldo'] != 'OK_RESPALDO':

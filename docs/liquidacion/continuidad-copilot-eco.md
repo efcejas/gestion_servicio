@@ -25,6 +25,8 @@ La rama publicada y el release activo son cosas distintas. **Este cierre no est�
 
 **Incidentes separados, no cerrados:** el 06/12 hubo un 500 al renderizar la ficha de respaldo. El 07/12 hubo dos alertas `ProtectedError` en intentos de eliminar un registro referenciado por `ResultadoControlEgesRegistro.registro`. No interpretar el segundo como un problema de acceso a la ficha ni como autorización para eliminar la relación protegida. El resultado esperado es que el circuito explique por qué el registro no se puede borrar y guíe a la corrección o anulación auditada, conservando la evidencia, si la sesión y los permisos lo permiten. Verificar este comportamiento en una base de prueba; no repetir la eliminación en Heroku.
 
+Incidente Heroku del 07/12 en `/liquidacion/sesiones/`: una resolución de jefatura quedaba representada como diccionario persistido en la UI, mientras `_vigencia` y `respaldo_firma` leían `.pk` como si siempre fuera una instancia ORM. Corregido mediante un identificador estable de validación (`resolucion_id` o `pk`) y regresión que renderiza la lista de sesiones con esa representación.
+
 **No ampliar a toda la liquidación ni pasar a TC** hasta que un profesional complete estos controles. En la próxima retoma anotar cuál fue el primer paso bloqueado y su evidencia, en vez de repetir validaciones ya documentadas.
 
 ## Objetivo inmediato acordado
