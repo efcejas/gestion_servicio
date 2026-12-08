@@ -36,6 +36,15 @@ Esta es la guía compartida de continuidad. Empezar por acá al cambiar de asist
 
 **Orden recomendado para Codex:** primero corregir y probar el Excel personal para el plazo; en el mismo frente, agregar la confirmación de Netterm en tarjeta y luego el lote de alta confianza. Probar con datos sintéticos: caso Netterm que solo difiere en mayúsculas, nombre parcial ambiguo, portátil sin respaldo, otro mes ya liquidado, confirmación duplicada, conjunto modificado después de la vista previa, y un Excel con una corrección aplicada, un pendiente y una línea anulada dentro de un registro. Probar aislamiento entre dos profesionales y que ningún clic de respaldo aplique importes o habilite pago. Validar en un entorno de prueba antes de cualquier despliegue; no tocar datos reales, ni TC, ni recarga incremental en este cambio.
 
+## Navegación desde Horario e importes a Respaldo
+
+Pendiente para Codex. Cuando una alerta de **Horario e importes** depende de resolver el respaldo de una práctica, el enlace **«Resolver en Respaldo»** debe abrir la solapa **Respaldo** en la misma sesión y período, con el profesional ya filtrado y la tarjeta de esa práctica exacta a la vista y resaltada. Usar el identificador estable de la línea de práctica, no el nombre del paciente, el orden de la lista ni solo el ID del registro (un registro puede incluir varias prácticas).
+
+- El filtro de Respaldo y su paginación deben incluir el caso de destino aunque no esté en la primera página. Si la práctica ya se resolvió, fue anulada o dejó de estar disponible, explicar por qué no aparece; no abrir una tarjeta parecida ni ampliar permisos.
+- Dar una vuelta explícita a **Horario e importes** que conserve período, profesional, búsqueda, filtros y página de origen y permita retomar la tarjeta cuando siga visible. Si el estado cambió y ya no coincide con el filtro, indicarlo sin aparentar que se perdió el caso.
+- El enlace solo navega: no confirma respaldo, no aplica cambios de horario ni importe y no autoriza el pago. No incluir datos personales en la URL.
+- Prueba de aceptación: entrar desde una alerta con filtros activos, con dos prácticas en un mismo registro y la práctica objetivo fuera de la primera página. Verificar que abra la tarjeta correcta de ese profesional, que se pueda volver con la vista de origen intacta y que el clic no cambie ningún dato. Probar también un caso resuelto entre la carga y el clic.
+
 ## Cierre piloto ECO de noviembre: orden y criterio de salida (07/12)
 
 La rama publicada y el release activo son cosas distintas. **Este cierre no está verificado.** Registrar evidencia de cada control como `pendiente`, `verificado` o `bloqueado`, sin identificar pacientes.
