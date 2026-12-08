@@ -183,6 +183,12 @@ class CircuitoConsolidadoTest(FuentesSinteticasMixin, TestCase):
     def test_lista_sesiones_acepta_resolucion_jefatura_como_respaldo_persistido(self):
         from .models import ResolucionRespaldoRegistro
 
+        self.eges(
+            dni_paciente='12345000',
+            fecha_turno=date(2026, 10, 9),
+            tipo_atencion='Citado',
+            estado_informe='Informado',
+        )
         registros = self.preparar(confirmar_respaldo=False)
         registro = registros[0]
         preview = construir_preview_respaldo_fuentes(
@@ -220,6 +226,73 @@ class CircuitoConsolidadoTest(FuentesSinteticasMixin, TestCase):
         self.assertEqual(respuesta.status_code, 200)
         # La garantía del regresivo es que la lista no falle al calcular firmas
         # cuando la validación persistida proviene de una resolución dict-backed.
+
+    def test_resolucion_de_respaldo_sobrevive_ajuste_economico_y_anulacion_otra_linea(self):
+        from .services_revision_respaldo import (
+            anular_practica_respaldo,
+            resolver_respaldo_jefatura,
+        )
+
+        self.eges(
+            dni_paciente='12345000',
+            fecha_turno=date(2026, 10, 9),
+            tipo_atencion='Citado',
+            estado_informe='Informado',
+        )
+        registros = self.preparar(confirmar_respaldo=False)
+        registro = registros[0]
+        relacion = registro.registroestudio_set.get()
+        preview = construir_preview_respaldo_fuentes(
+            sesion=self.sesion,
+            produccion_validada_id=self.produccion.pk,
+        )
+        linea = preview['resultados'][0]['lineas'][0]
+        from eges_import.models import EgesRow
+        eg = EgesRow.objects.get(dni_paciente=registro.dni_paciente)
+        resolver_respaldo_jefatura(
+            sesion_id=self.sesion.pk,
+            registro_id=registro.pk,
+            relacion_id=relacion.pk,
+            produccion_id=self.produccion.pk,
+            fila_id=eg.pk,
+            usuario=self.usuario,
+            motivo='Autoría confirmada antes del ajuste económico.',
+        )
+        adicional = Estudios.objects.create(
+            nombre='ECOGRAFIA RENAL',
+            codigo='180113',
+            tipo='ECO',
+            conteo_regiones=1,
+            precio_cober=Decimal('600'),
+            precio_otras_os=Decimal('600'),
+        )
+        extra = RegistroEstudio.objects.create(
+            registro=registro,
+            estudio=adicional,
+            cantidad=1,
+        )
+
+        anular_practica_respaldo(
+            sesion_id=self.sesion.pk,
+            registro_id=registro.pk,
+            relacion_id=extra.pk,
+            produccion_id=self.produccion.pk,
+            usuario=self.usuario,
+            motivo='Práctica extra no realizada.',
+        )
+        contexto = preparar_circuito(self.sesion, self.produccion.pk)
+        self.assertEqual(contexto['filas'][0]['estado_respaldo'], 'OK_RESPALDO')
+        self.assertTrue(contexto['filas'][0]['lineas'][0]['validacion_persistida'])
+        self.assertEqual(contexto['filas'][0]['etapa'], 'economia')
+
+        resultado = confirmar_economia(
+            sesion_id=self.sesion.pk,
+            produccion_id=self.produccion.pk,
+            firmas=self.propuestas(),
+            usuario=self.usuario,
+            motivo='Aprobación después de anular una línea.',
+        )
+        self.assertEqual(resultado['confirmadas'], 1)
 
     def test_ficha_respaldo_recupera_consolidacion_vigente_desde_enlace_minimo(self):
         registros = self.preparar(confirmar_respaldo=False)

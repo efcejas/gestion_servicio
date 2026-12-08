@@ -474,8 +474,6 @@ def resolucion_respaldo_vigente(evento, registro, relacion):
         registro.fecha_del_informe.isoformat() == despues.get('fecha')
         and relacion.estudio_id == despues.get('estudio_id')
         and relacion.cantidad == despues.get('cantidad')
-        and registro.horario == despues.get('horario')
-        and str(registro.monto_calculado) == str(despues.get('monto'))
     )
 
 

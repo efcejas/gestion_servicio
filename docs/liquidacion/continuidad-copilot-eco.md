@@ -27,6 +27,8 @@ La rama publicada y el release activo son cosas distintas. **Este cierre no est�
 
 Incidente Heroku del 07/12 en `/liquidacion/sesiones/`: una resolución de jefatura quedaba representada como diccionario persistido en la UI, mientras `_vigencia` y `respaldo_firma` leían `.pk` como si siempre fuera una instancia ORM. Corregido mediante un identificador estable de validación (`resolucion_id` o `pk`) y regresión que renderiza la lista de sesiones con esa representación.
 
+Incidente al confirmar economía después de anular una línea: la resolución de respaldo de otra práctica se invalidaba por comparar el monto/horario agregado del registro, aunque fecha, práctica y cantidad de esa línea seguían iguales. Corregido: la vigencia de respaldo sólo depende de los datos probatorios de la línea; monto/horario siguen vigentes dentro de la firma económica. Así, corregir/anular una línea permite recalcular y confirmar el registro restante sin perder su OK de respaldo.
+
 **No ampliar a toda la liquidación ni pasar a TC** hasta que un profesional complete estos controles. En la próxima retoma anotar cuál fue el primer paso bloqueado y su evidencia, en vez de repetir validaciones ya documentadas.
 
 ## Objetivo inmediato acordado
