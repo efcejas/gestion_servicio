@@ -16,6 +16,7 @@
     {% include 'liquidacion/includes/circuito_nav.html' %}
     {% if error %}<p role="alert" class="rounded bg-amber-100 p-4 text-amber-950">{{ error }}</p>{% endif %}
     {% if circuito %}
+    {% if profesional_id and etapa == 'economia' %}<h2>Estado de los registros de {{ resumen_profesional.nombre }}</h2>{% endif %}
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <span class="rounded-xl border border-amber-200 bg-white p-4 shadow-sm"><span class="text-xs font-bold uppercase tracking-wide text-amber-700">Diferencias de respaldo</span><strong class="mt-2 block text-3xl text-slate-950">{{ circuito.resumen.respaldo|default:0 }}</strong><span class="mt-1 block text-xs text-slate-500">Requieren evidencia</span></span>
         <span class="rounded-xl border border-indigo-200 bg-white p-4 shadow-sm"><span class="text-xs font-bold uppercase tracking-wide text-indigo-700">Por confirmar respaldo</span><strong class="mt-2 block text-3xl text-slate-950">{{ circuito.resumen.confirmar_respaldo|default:0 }}</strong><span class="mt-1 block text-xs text-slate-500">Evidencia encontrada</span></span>
@@ -66,6 +67,9 @@
         </section>{% endif %}
         {% if puede_descargar_excel_profesional %}
         <a class="inline-flex min-h-11 items-center justify-center rounded-xl bg-emerald-700 px-5 text-sm font-bold text-white hover:bg-emerald-800" href="{% url 'liquidacion:exportar_excel_liquidacion_definitiva' %}?mes={{ sesion.mes }}&año={{ sesion.año }}&medico={{ profesional_id }}">Descargar Excel definitivo del profesional →</a>
+        {% endif %}
+        {% if profesional_id and puede_confirmar and resumen_profesional.pendientes and not aprobacion_profesional %}
+        <a class="text-indigo-700 underline" href="?etapa=economia&amp;profesional={{ profesional_id }}&amp;preparar_lote=1&amp;mostrar={{ mostrar|urlencode }}&amp;q={{ busqueda|urlencode }}">Preparar aprobación mensual del profesional</a>
         {% endif %}
         {% if aprobacion_profesional and puede_confirmar %}
         {% if aprobacion_profesional.elegibles %}

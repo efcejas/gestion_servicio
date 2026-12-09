@@ -73,8 +73,15 @@ def economia_circuito(request, pk):
     contexto, error, pagina, firmas = None, '', None, {}
     aprobacion_profesional = None
     try:
-        contexto = preparar_circuito(sesion, seleccion.produccion_id)
+        alcance = profesional_id if etapa == 'economia' and profesional_id else None
+        contexto = preparar_circuito(sesion, seleccion.produccion_id, profesional_id=alcance)
         medicos = {str(item['registro'].medico_id): item['registro'].medico for item in contexto['filas']}
+        if alcance:
+            from django.contrib.auth import get_user_model
+            from .services_circuito_consolidado import TIPOS_ECO
+            ids = sesion.practicas.filter(anulado=False, registroestudio__estudio__tipo__in=TIPOS_ECO).values('medico_id')
+            medicos = {str(m.pk): m for m in get_user_model().objects.filter(pk__in=ids).only(
+                'pk', 'first_name', 'last_name', 'username')}
         profesionales = sorted(({'id': clave, 'nombre': medico.get_full_name() or medico.get_username()}
                                 for clave, medico in medicos.items()), key=lambda m: (m['nombre'].casefold(), m['id']))
         filas_profesional = [item for item in contexto['filas']
@@ -85,7 +92,7 @@ def economia_circuito(request, pk):
             resumen_profesional = {'nombre': (medicos[profesional_id].get_full_name() or medicos[profesional_id].get_username())
                                      if profesional_id in medicos else 'Profesional sin registros ECO en esta sesión',
                                   'total': total, 'confirmadas': confirmadas, 'pendientes': total - confirmadas}
-            if medicos.get(profesional_id) and etapa == 'economia':
+            if alcance and request.GET.get('preparar_lote') == '1' and medicos.get(profesional_id):
                 try:
                     aprobacion_profesional = preparar_aprobacion_profesional(
                         contexto,

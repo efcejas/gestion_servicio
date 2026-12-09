@@ -657,13 +657,41 @@ class CircuitoConsolidadoTest(FuentesSinteticasMixin, TestCase):
         self.assertEqual(pagina.context['resumen_profesional']['pendientes'], 0)
         self.assertContains(pagina, 'Revisión ECO completa para este profesional')
 
+    def test_lecturas_focalizadas_conservan_firma_y_ambiguedad_entre_profesionales(self):
+        registros = self.preparar(numero=2)
+        objetivo, otro = registros
+        otro_medico = get_user_model().objects.create_user(username='otro_sintetico', rol='medico_residente')
+        RegistroEstudiosPorMedico.objects.filter(pk=otro.pk).update(medico=otro_medico)
+        contexto = preparar_circuito(self.sesion, self.produccion.pk)
+        item = next(i for i in contexto['filas'] if i['registro'].pk == objetivo.pk)
+        firma_global = proponer_economia(contexto, item, self.usuario)['firma']
+        self.client.force_login(self.usuario)
+        economia = reverse('liquidacion:respaldo_fuentes_preview', args=[self.sesion.pk])
+        detalle = reverse('liquidacion:horario_consolidado', args=[objetivo.pk, self.produccion.pk])
+        filtros = {'etapa': 'economia', 'profesional': self.medico.pk, 'mostrar': 'todas'}
+        with patch('liquidacion.services_respaldo_fuentes.leer_produccion_validada',
+                   side_effect=AssertionError('Se cargó el consolidado mensual completo')), patch(
+                   'liquidacion.views_circuito_consolidado.preparar_aprobacion_profesional',
+                   side_effect=AssertionError('Se preparó el lote al abrir la página')):
+            pagina = self.client.get(economia, filtros)
+            self.assertEqual(pagina.context['firmas'], {str(objetivo.pk): firma_global})
+            self.assertEqual([i['registro'].pk for i in pagina.context['circuito']['filas']], [objetivo.pk])
+            self.assertEqual(len(pagina.context['profesionales']), 2)
+            self.assertContains(self.client.get(detalle), 'Confirmar horario y monto')
+            RegistroEstudiosPorMedico.objects.filter(pk=otro.pk).update(dni_paciente='0' + objetivo.dni_paciente)
+            pagina = self.client.get(economia, filtros)
+            self.assertFalse(pagina.context['firmas'])
+            self.assertContains(pagina, 'más de una línea profesional')
+            self.assertIsNone(self.client.get(detalle).context['plan'])
+        self.assertFalse(AjusteHorarioConsolidado.objects.exists())
+
     def test_prepara_y_confirma_todos_los_elegibles_del_profesional_sin_limite_de_pagina(self):
         self.preparar(numero=21)
         self.client.force_login(self.usuario)
         url = reverse('liquidacion:respaldo_fuentes_preview', args=[self.sesion.pk])
 
         pagina = self.client.get(url, {
-            'etapa': 'economia',
+            'etapa': 'economia', 'preparar_lote': '1',
             'mostrar': 'economia',
             'profesional': self.medico.pk,
         })
@@ -697,7 +725,7 @@ class CircuitoConsolidadoTest(FuentesSinteticasMixin, TestCase):
         self.client.force_login(self.usuario)
         url = reverse('liquidacion:respaldo_fuentes_preview', args=[self.sesion.pk])
         pagina = self.client.get(url, {
-            'etapa': 'economia',
+            'etapa': 'economia', 'preparar_lote': '1',
             'mostrar': 'economia',
             'profesional': self.medico.pk,
         })
@@ -733,7 +761,7 @@ class CircuitoConsolidadoTest(FuentesSinteticasMixin, TestCase):
         url = reverse('liquidacion:respaldo_fuentes_preview', args=[self.sesion.pk])
 
         pagina = self.client.get(url, {
-            'etapa': 'economia',
+            'etapa': 'economia', 'preparar_lote': '1',
             'mostrar': 'economia',
             'profesional': self.medico.pk,
         })
@@ -750,7 +778,7 @@ class CircuitoConsolidadoTest(FuentesSinteticasMixin, TestCase):
         response = self.client.get(
             reverse('liquidacion:respaldo_fuentes_preview', args=[self.sesion.pk]),
             {
-                'etapa': 'economia',
+                'etapa': 'economia', 'preparar_lote': '1',
                 'mostrar': 'todas',
                 'profesional': self.medico.pk,
             },

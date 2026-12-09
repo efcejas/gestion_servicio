@@ -1,6 +1,7 @@
 """Respaldo de existencia/autoria: solo lectura, sin recalculo ni validacion economica."""
 from collections import Counter, defaultdict
 from calendar import monthrange
+from itertools import chain
 from datetime import date
 from decimal import Decimal, InvalidOperation
 import hashlib
@@ -8,7 +9,8 @@ import json
 
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
+from django.utils.dateparse import parse_date, parse_time
 
 from eges_import.models import EgesRow, NettermFila, ProduccionValidada
 from eges_import.services_conciliacion import (
@@ -152,9 +154,44 @@ def _snapshot_linea_respaldo(
     return hashlib.sha256(serializado.encode('utf-8')).hexdigest(), json.loads(serializado)
 
 
+def _practicas_para_pacientes(produccion, claves):
+    """Proyectar sólo las prácticas candidatas del JSON inmutable en la base."""
+    if not claves:
+        return []
+    tabla = connection.ops.quote_name(ProduccionValidada._meta.db_table)
+    if connection.vendor == 'postgresql':
+        consulta = f"""
+            SELECT practica::text FROM {tabla} p,
+                jsonb_array_elements(p.resultado_json->'practicas') practica
+            WHERE p.id = %s AND (practica #>> '{{fila,paciente_clave}}' = ANY(%s)
+                OR practica #>> '{{netterm,paciente_clave}}' = ANY(%s))
+        """
+        parametros = [produccion.pk, list(claves), list(claves)]
+    elif connection.vendor == 'sqlite':
+        consulta = f"""
+            SELECT practica.value FROM {tabla} p,
+                json_each(p.resultado_json, '$.practicas') practica
+            WHERE p.id = %s AND (json_extract(practica.value, '$.fila.paciente_clave')
+                IN (SELECT value FROM json_each(%s)) OR json_extract(practica.value, '$.netterm.paciente_clave')
+                IN (SELECT value FROM json_each(%s)))
+        """
+        pacientes = json.dumps(list(claves))
+        parametros = [produccion.pk, pacientes, pacientes]
+    else:
+        raise ValidationError('La base no admite la consulta focalizada de producción.')
+    with connection.cursor() as cursor:
+        cursor.execute(consulta, parametros)
+        practicas = [json.loads(fila[0]) for fila in cursor]
+    for item in practicas:
+        item['fecha_produccion'] = parse_date(item['fecha_produccion'])
+        if item['fila'].get('hora_turno'):
+            item['fila']['hora_turno'] = parse_time(item['fila']['hora_turno'])
+    return practicas
+
+
 def construir_preview_respaldo_fuentes(
     *, sesion, batch_eges_ids=None, lote_netterm_ids=None, filtros=None,
-    produccion_validada_id=None,
+    produccion_validada_id=None, profesional_id=None, registro_id=None,
 ):
     desde = date(sesion.año, sesion.mes, 1)
     hasta = date(sesion.año, sesion.mes, monthrange(sesion.año, sesion.mes)[1])
@@ -163,13 +200,31 @@ def construir_preview_respaldo_fuentes(
     ).order_by('fecha_del_informe', 'pk')
     if registros_qs.count() > MAX_REGISTROS_RESPALDO:
         raise ValidationError('La sesión supera el límite de 10000 registros para este respaldo.')
-    # Se evalua toda la sesion antes de filtrar/paginar: un filtro no puede ocultar
-    # otro registro que pretenda reutilizar la misma evidencia.
-    registros = list(registros_qs)
+    focalizado = profesional_id is not None or registro_id is not None
+    objetivos = registros_qs
+    if profesional_id is not None:
+        objetivos = objetivos.filter(medico_id=profesional_id)
+    if registro_id is not None:
+        objetivos = objetivos.filter(pk=registro_id)
+    registros = list(objetivos)
+    competidores = []
+    if focalizado:
+        # La unicidad depende de paciente normalizado, fecha y práctica, aun
+        # cuando otro profesional declare el DNI con puntos o ceros iniciales.
+        claves = {(_paciente_clave(r.dni_paciente), r.fecha_del_informe) for r in registros}
+        ids = {r.pk for r in registros}
+        fechas = {fecha for clave, fecha in claves if clave}
+        candidatos = sesion.practicas.filter(anulado=False, fecha_del_informe__in=fechas).order_by().values_list(
+            'pk', 'dni_paciente', 'fecha_del_informe').iterator()
+        otros = [pk for pk, dni, fecha in candidatos if pk not in ids and (_paciente_clave(dni), fecha) in claves]
+        competidores = registros_qs.filter(pk__in=otros)
     produccion_validada = None
     if produccion_validada_id:
         try:
-            produccion_validada = ProduccionValidada.objects.get(pk=produccion_validada_id)
+            producciones = ProduccionValidada.objects.all()
+            if focalizado:
+                producciones = producciones.defer('resultado_json', 'decisiones_json')
+            produccion_validada = producciones.get(pk=produccion_validada_id)
         except (ProduccionValidada.DoesNotExist, TypeError, ValueError):
             raise ValidationError('La producción consolidada seleccionada no existe.') from None
         batch_eges_ids = produccion_validada.lotes_eges_ids
@@ -182,9 +237,10 @@ def construir_preview_respaldo_fuentes(
 
     indice = defaultdict(list)
     if produccion_validada:
-        snapshot = leer_produccion_validada(produccion_validada)
+        fuente = (_practicas_para_pacientes(produccion_validada, {k for k, _ in claves if k}) if focalizado
+                  else leer_produccion_validada(produccion_validada)['practicas'])
         practicas = [
-            item for item in snapshot['practicas']
+            item for item in fuente
             if desde <= item['fecha_produccion'] <= hasta
         ]
         eg_datos = {
@@ -276,7 +332,7 @@ def construir_preview_respaldo_fuentes(
         if produccion_validada
         else 'RESPALDO_REALIZADO_AUTORIA_V3'
     )
-    for registro in registros:
+    for registro in chain(registros, competidores):
         clave = _paciente_clave(registro.dni_paciente)
         for relacion in registro.registroestudio_set.all():
             posibles = []

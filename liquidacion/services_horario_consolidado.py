@@ -49,7 +49,7 @@ def evidencia_horario(registro, produccion, *, preview=None,
         raise ValidationError('Este ajuste horario aplica a residentes; los otros roles conservan sus reglas.')
     if preview is None:
         preview = construir_preview_respaldo_fuentes(sesion=registro.sesion_contable,
-                                                     produccion_validada_id=produccion.pk)
+                                                     produccion_validada_id=produccion.pk, registro_id=registro.pk)
     item = next((item for item in preview['resultados'] if item['registro'].pk == registro.pk), None)
     if not item or item['estado_respaldo'] != 'OK_RESPALDO':
         raise ValidationError('Todas las prácticas deben tener respaldo inequívoco.')
@@ -120,7 +120,7 @@ def construir_plan_horario_consolidado(*, registro_id, produccion_id, usuario, _
         raise ValidationError('Revertí el ajuste consolidado vigente antes de aplicar otro.')
     if registro.historial_horario_eges_residente.filter(accion='APLICAR', reversiones__isnull=True).exists():
         raise ValidationError('Revertí primero el ajuste horario EGES vigente.')
-    produccion = ProduccionValidada.objects.filter(pk=produccion_id).first()
+    produccion = ProduccionValidada.objects.defer('resultado_json', 'decisiones_json').filter(pk=produccion_id).first()
     if not produccion:
         raise ValidationError('La consolidación no existe o fue retirada.')
     evidencia = evidencia_horario(registro, produccion, preview=_preview)
@@ -207,7 +207,8 @@ def aplicar_plan_horario_validado(*, plan, usuario, motivo):
 
 
 def ajuste_consolidado_vigente(registro):
-    evento = registro.ajustes_horario_consolidado.filter(revertido=False).select_related('produccion').first()
+    evento = registro.ajustes_horario_consolidado.filter(revertido=False).select_related('produccion').defer(
+        'produccion__resultado_json', 'produccion__decisiones_json').first()
     if not evento or evento.produccion.retirado or registro.horario != evento.horario_nuevo:
         return False
     if registro.fecha_modificacion and registro.fecha_modificacion > evento.fecha:

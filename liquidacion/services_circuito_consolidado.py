@@ -24,7 +24,7 @@ POR_PAGINA = 20  # Registros, no líneas: toda la selección visible puede confi
 
 
 def seleccion_vigente(sesion):
-    return SeleccionLiquidacionConsolidada.objects.filter(sesion=sesion).select_related('produccion').order_by('-pk').first()
+    return SeleccionLiquidacionConsolidada.objects.filter(sesion=sesion).select_related('produccion').defer('produccion__resultado_json', 'produccion__decisiones_json').order_by('-pk').first()
 
 
 def _produccion(sesion, produccion_id):
@@ -32,7 +32,7 @@ def _produccion(sesion, produccion_id):
         produccion_id = int(produccion_id)
     except (TypeError, ValueError):
         raise ValidationError('Seleccioná una consolidación válida.') from None
-    produccion = ProduccionValidada.objects.filter(pk=produccion_id).first()
+    produccion = ProduccionValidada.objects.defer('resultado_json', 'decisiones_json').filter(pk=produccion_id).first()
     if not produccion:
         raise ValidationError('La consolidación no está disponible o fue retirada. Seleccioná una fuente vigente.')
     desde, hasta = date(sesion.año, sesion.mes, 1), date(sesion.año, sesion.mes, monthrange(sesion.año, sesion.mes)[1])
@@ -100,10 +100,11 @@ def _id_validacion_respaldo(validacion):
     return validacion.pk
 
 
-def preparar_circuito(sesion, produccion_id):
+def preparar_circuito(sesion, produccion_id, *, profesional_id=None):
     """Sin escrituras ni recálculos: revalida decisiones y separa pendientes."""
     produccion = _produccion(sesion, produccion_id)
-    preview = construir_preview_respaldo_fuentes(sesion=sesion, produccion_validada_id=produccion.pk)
+    preview = construir_preview_respaldo_fuentes(sesion=sesion, produccion_validada_id=produccion.pk,
+                                                profesional_id=profesional_id)
     filas = [item for item in preview['resultados'] if any(
         rel.estudio.tipo in TIPOS_ECO for rel in item['registro'].registroestudio_set.all())]
     relaciones = [rel for item in filas for rel in item['registro'].registroestudio_set.all()]
