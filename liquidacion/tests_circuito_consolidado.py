@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, time
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -32,12 +32,16 @@ class CircuitoConsolidadoTest(FuentesSinteticasMixin, TestCase):
         self.estudio = Estudios.objects.create(nombre='ECOGRAFIA COMPLETA DE ABDOMEN', codigo='180112',
             tipo='ECO', conteo_regiones=1, precio_cober=1000, precio_otras_os=1000)
 
-    def preparar(self, numero=1, confirmar_respaldo=True, seleccionar=True):
+    def preparar(self, numero=1, confirmar_respaldo=True, seleccionar=True, fila_eges=None):
         registros = []
         for indice in range(numero):
             documento = str(12345000 + indice)
-            self.netterm(pedido=str(indice), documento=documento, fecha_pedido=date(2026, 10, 8),
-                fecha_realizacion=date(2026, 10, 9), hora_realizacion='10:00:00')
+            if fila_eges is None:
+                self.netterm(pedido=str(indice), documento=documento, fecha_pedido=date(2026, 10, 8),
+                    fecha_realizacion=date(2026, 10, 9), hora_realizacion='10:00:00')
+            else:
+                self.eges(dni_paciente=documento, practica=self.estudio.nombre, codigo_practica=self.estudio.codigo,
+                          fecha_turno=date(2026, 10, 9), cantidad=1, **fila_eges)
             registro = RegistroEstudiosPorMedico.objects.create(sesion_contable=self.sesion, medico=self.medico,
                 nombre_paciente='SINTETICO', apellido_paciente='QA', dni_paciente=documento,
                 fecha_del_informe=date(2026, 10, 9), horario='EXTRA', monto_calculado=1000)
@@ -72,6 +76,57 @@ class CircuitoConsolidadoTest(FuentesSinteticasMixin, TestCase):
         return confirmar_economia(sesion_id=self.sesion.pk, produccion_id=self.produccion.pk,
             firmas=firmas or self.propuestas(), usuario=datos.pop('usuario', self.usuario),
             motivo=datos.pop('motivo', 'Revisión económica de prueba'), **datos)
+
+    def pagina_horario_confirmado(self, fila_eges=None):
+        if fila_eges is not None:
+            self.estudio.nombre = 'ECO MAMARIA'
+            self.estudio.save(update_fields=['nombre'])
+        self.preparar(confirmar_respaldo=False, fila_eges=fila_eges)
+        self.client.force_login(self.usuario)
+        preview = construir_preview_respaldo_fuentes(sesion=self.sesion, produccion_validada_id=self.produccion.pk)
+        linea = preview['resultados'][0]['lineas'][0]
+        respuesta = self.client.post(reverse('liquidacion:respaldo_fuentes_validar', args=[self.sesion.pk]), {
+            'relacion_id': linea['relacion_id'], 'firma_validacion': linea['firma_validacion'],
+            'produccion_validada_id': self.produccion.pk,
+            'lotes_eges': [self.batch.pk], 'lotes_netterm': [self.lote.pk],
+        })
+        self.assertEqual(respuesta.status_code, 302)
+        antes = list(RegistroEstudiosPorMedico.objects.values())
+        pagina = self.client.get(reverse('liquidacion:respaldo_fuentes_preview', args=[self.sesion.pk]),
+                                 {'etapa': 'economia'})
+        self.assertContains(pagina, 'Respaldo confirmado')
+        self.assertEqual(antes, list(RegistroEstudiosPorMedico.objects.values()))
+        self.assertFalse(AjusteHorarioConsolidado.objects.exists())
+        self.assertFalse(RevisionEconomicaConsolidada.objects.exists())
+        return pagina
+
+    def test_horario_mamaria_1918(self):
+        pagina = self.pagina_horario_confirmado(dict(tipo_atencion='Ambulatorio', tipo_turno=None, hora_turno=time(19, 18)))
+        item = pagina.context['pagina'][0]
+        self.assertIn('propuesta', item, item.get('error_economico'))
+        self.assertEqual(item['propuesta']['datos']['horario_nuevo'], 'EXTRA')
+        self.assertContains(pagina, 'Extra Residencia (100%) · Diferencia')
+        self.assertContains(pagina, 'EGES · Turno: 2026-10-09 · 19:18:00')
+
+    def test_horario_mamaria_intra(self):
+        pagina = self.pagina_horario_confirmado(dict(tipo_atencion='Ambulatorio', tipo_turno='Desconocido', hora_turno=time(11)))
+        self.assertEqual(pagina.context['pagina'][0]['propuesta']['datos']['horario_nuevo'], 'INTRA')
+
+    def test_horario_mamaria_sin_hora(self):
+        pagina = self.pagina_horario_confirmado(dict(tipo_atencion='Ambulatorio', tipo_turno=None, hora_turno=None))
+        self.assertNotIn('propuesta', pagina.context['pagina'][0])
+        self.assertContains(pagina, 'Hora Turno/Desde')
+
+    def test_horario_mamaria_atencion_ambigua(self):
+        pagina = self.pagina_horario_confirmado(dict(tipo_atencion='Sin clasificar', tipo_turno=None, hora_turno=time(19, 18)))
+        self.assertNotIn('propuesta', pagina.context['pagina'][0])
+        self.assertContains(pagina, 'El tipo de atención EGES')
+
+    def test_horario_netterm_confirmado(self):
+        pagina = self.pagina_horario_confirmado()
+        datos = pagina.context['pagina'][0]['propuesta']['datos']
+        self.assertEqual(datos['horario_nuevo'], 'INTRA')
+        self.assertEqual(datos['evidencia_horario']['fuentes'][0]['origen'], 'NETTERM')
 
     def test_previews_no_escriben_y_conservan_respaldo_separado_de_economia(self):
         self.preparar()

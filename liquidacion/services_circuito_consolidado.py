@@ -242,6 +242,7 @@ def proponer_economia(contexto, item, usuario):
         'firma': _firma(datos),
         'cambia': nuevo != actual or horario != registro.horario,
         'diferencia': nuevo - actual,
+        'horario_display': dict(registro.HORARIO_CHOICES).get(horario, horario),
         '_plan_horario': plan_horario,
     }
 

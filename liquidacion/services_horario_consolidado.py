@@ -76,7 +76,8 @@ def evidencia_horario(registro, produccion, *, preview=None,
                 fila = EgesRow.objects.get(pk=principal['fila_id'])
             if Decimal(str(fila.cantidad or 0)) != Decimal(str(cantidad)):
                 raise ValidationError('La cantidad EGES no coincide con la cantidad liquidable.')
-            horario, motivo = horario_residente_por_hora_inicio_eges(fila)
+            horario, motivo = horario_residente_por_hora_inicio_eges(
+                fila, eco_con_respaldo_confirmado=rel.estudio.tipo == 'ECO')
             fecha, hora = fila.fecha_turno, fila.hora_turno
             origen = 'EGES'
         else:
@@ -94,8 +95,11 @@ def evidencia_horario(registro, produccion, *, preview=None,
             horario = ('INTRA' if fecha.weekday() < 5 and not es_fecha_feriado_liquidacion(fecha)
                        and time(8) <= hora < time(17) else 'EXTRA')
             motivo, origen = 'Fecha y hora de realización Netterm.', 'NETTERM'
-        if horario not in {'INTRA', 'EXTRA'} or fecha != registro.fecha_del_informe:
-            raise ValidationError('El horario o la fecha de realización requiere revisión.')
+        if horario not in {'INTRA', 'EXTRA'}:
+            raise ValidationError(motivo)
+        if fecha != registro.fecha_del_informe:
+            raise ValidationError(f'La fecha de la práctica en {origen} ({fecha:%d/%m/%Y}) difiere '
+                                  f'de la fecha del informe ({registro.fecha_del_informe:%d/%m/%Y}); requiere validación.')
         horarios.add(horario)
         fuentes.append({'linea_id': rel.pk, 'origen': origen, 'fila_id': fila.pk,
                         'fecha': fecha.isoformat(), 'hora': hora.isoformat(), 'motivo': motivo,

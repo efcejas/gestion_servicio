@@ -238,13 +238,16 @@ def horario_esperado_por_eges(fila_eges, fechas_feriado=None):
     return 'EXTRA', 'Horario EGES fuera de 08:00 a 17:00.'
 
 
-def horario_residente_por_hora_inicio_eges(fila_eges, fechas_feriado=None):
+def horario_residente_por_hora_inicio_eges(fila_eges, fechas_feriado=None, *, eco_con_respaldo_confirmado=False):
     """Clasifica liquidacion residente usando solo la fecha y Hora Turno/Desde de EGES."""
     if not fila_eges or not fila_eges.fecha_turno or not fila_eges.hora_turno:
         return 'MANUAL', 'La fila EGES no tiene fecha y Hora Turno/Desde confiables.'
     categoria = tipo_atencion_residente_por_eges(fila_eges)
+    if (not categoria and eco_con_respaldo_confirmado
+            and _normalizar_texto(fila_eges.tipo_atencion) in {'ambulatorio', 'ambulatoria'}):
+        categoria = 'Ambulatorio'
     if not categoria:
-        return 'MANUAL', 'El tipo de atencion EGES no es Guardia, Citado o Espontaneo.'
+        return 'MANUAL', 'El tipo de atención EGES no permite clasificar la atención.'
 
     fecha_turno = fila_eges.fecha_turno
     es_feriado = (
