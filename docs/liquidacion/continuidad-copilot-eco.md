@@ -1,6 +1,6 @@
 # Guía de continuidad para Codex y Copilot: Liquidación ECO
 
-Actualizado: 2026-12-08. Esta guía separa lo implementado de lo pendiente. Verificar el repositorio antes de actuar: no asumir que un commit publicado ya está desplegado en Heroku.
+Actualizado: 2026-12-09. Esta guía separa lo implementado de lo pendiente. Verificar el repositorio antes de actuar: no asumir que un commit publicado ya está desplegado en Heroku.
 
 ## Retoma rápida para Codex y Copilot
 
@@ -12,7 +12,29 @@ Esta es la guía compartida de continuidad. Empezar por acá al cambiar de asist
 - **Prueba de regresión pendiente:** el 6/12 se registró un error 500 al abrir «Revisar este caso» (`registro` no disponible al renderizar el nombre del informante). El código publicado pasa `registro` a la plantilla, pero no está confirmada la causa ni si sigue ocurriendo. Verificar por separado el SHA del release activo y la migración `0063`; luego probar con datos sintéticos que la ficha abra desde una excepción y que al volver conserve profesional, mes, filtro y tarjeta. No reproducir con registros reales ni dar por hecho que es el mismo incidente de los enlaces antiguos.
 - **Criterio de salida:** aprobación final del profesional y Excel verificable según los controles de la sesión, sin saltear discrepancias. Usar datos de prueba; no aplicar montos reales para probar. Dejar TC y recarga incremental para después.
 
-## Prioridad antes del 10/12: respaldos en lote y Excel personal
+## Estado operativo y próximo refactor (09/12/2026)
+
+Este corte actualiza el estado de las notas históricas que siguen. El objetivo para otra intervención es **simplificar y estabilizar lo que ya funciona**, no reemplazar el circuito ni cambiar reglas de liquidación.
+
+| Frente | Comprobado | Pendiente |
+| --- | --- | --- |
+| Timeout en Horario e importes | Los logs reportados mostraron H12 y falta de memoria antes y después del arreglo horario. `d801cb85`, publicado en esta rama, limita la lista filtrada al profesional y el detalle al registro, sin perder cruces de evidencia compartida. En PostgreSQL local con 2.000 registros sintéticos, la lista pasó de 1,002 a 0,265 s y el detalle de 0,501 a 0,094 s, con propuestas iguales. Pasaron 133 pruebas. | Enso inició el despliegue manual. No se verificaron independientemente el SHA activo, la memoria total del dyno ni ambas rutas en Heroku. La vista sin filtro todavía reconstruye el período. |
+| Excel personal | Enso confirmó una descarga en Heroku desde una cuenta profesional: los datos estaban, pero la presentación dificultaba ver los totales. En una prueba HTTP local, el archivo devolvió solo los 40 registros propios pero reconstruyó los 2.000 de la sesión. El Excel se puede obtener antes de la aprobación económica y no equivale a liquidación definitiva. | Acotar la lectura al profesional autenticado y comprobar la vigencia de importes sin recalcular toda la sesión. Medir tiempo y memoria también con descargas simultáneas antes de anunciar disponibilidad general. |
+| Totales del Excel | Se reprodujo el defecto: en la hoja Prácticas el total registrado dependía del recálculo de fórmulas del visor y el confirmado podía quedar como texto. En la tarea de Codex quedó un parche **local, no publicado ni desplegado** (`9e3c22ca`, `fix/totales-excel-personal`). Guarda ambos totales como números, etiqueta el registrado y el ECO confirmado en Resumen y aclara cuando no hay confirmaciones. Pasaron 59 pruebas PostgreSQL y 7 SQLite. | Recuperar o revisar ese parche de forma independiente del cambio de rendimiento. Comparar el XLSX antes/después y validarlo en un visor que no recalcule fórmulas. |
+| Salvataje y aprobación masiva | Existe confirmación de respaldo por página, lote de candidatos inequívocos Netterm y aprobación económica por profesional. **No hay una acción global “aprobar todo tal como está”**: el lote económico puede cambiar franjas o importes, y un delta neto de $0 puede ocultar cambios por fila. El POST aún prepara tres veces el circuito completo; el parche de lectura no lo optimizó. No se ejecutó ninguna aprobación masiva como parte de esta revisión. | Para entregar sin cambiar lo registrado, usar el Excel personal como **provisorio**, distinguiendo montos registrados de confirmados y pendientes. No marcar lo incierto como respaldado, ni saltar controles de cierre. Si se diseña un lote futuro, mostrar alcance, recuentos y diferencias por registro y bloquear cambios no autorizados. |
+
+### Orden recomendado de trabajo
+
+1. **Excel personal:** conservar el contrato del archivo (solo registros propios, correcciones guardadas, pendientes separados, prácticas anuladas excluidas). Separar consulta y armado del XLSX; calcular por profesional sin perder controles de vigencia y evidencia compartida. Dejar visibles total registrado, guardias y confirmado ECO. Mantener la protección contra fórmulas en datos de usuario, la moneda y la lectura sin recálculo del visor.
+2. **Respaldo:** separar la identificación de candidatos, la verificación y la confirmación. Conservar normalización, autoría, evidencia compartida y trazabilidad. No volver a pedir la misma validación cuando el respaldo sigue vigente. Para un Doppler arterial bilateral o venoso bilateral, una práctica por tipo; si se hicieron ambos, son dos. No inferir bilateralidad por el número de filas ni cambiar producción desde Liquidación.
+3. **Horario e importes:** separar cálculo de propuestas, vista previa y confirmación; reducir reconstrucciones sin eliminar revalidación, permisos o rollback. Regresión clave: turno EGeS confirmado a las 19:18 propone Extra Residencia sin revalidar respaldo; EGeS aporta fecha/hora de turno y Netterm fecha/hora de realización. La fecha de informe no define la franja. Comparar por registro, no solo totales.
+4. **Cierre:** mantener el Excel definitivo y los controles de sesión independientes del Excel personal. Comparar los mismos bloqueos por pendientes, firmas y transiciones antes y después. **Estadísticas sigue siendo fuente de solo lectura para Liquidación**. TC va por su propio piloto: no liquidarlo con reglas ECO ni contar dos veces EGeS/Netterm.
+
+Para retomar: verificar HEAD, release y cambios locales de Copilot antes de integrar; no mezclarlos sin revisar. Trabajar por cambios chicos con muestras sintéticas de volumen, pruebas de paridad y verificación por la ruta real de usuario. No incluir datos identificables, tocar `main` ni desplegar automáticamente; el despliegue queda manual a cargo de Enso.
+
+## Antecedente del 08/12: respaldos en lote y Excel personal
+
+> Nota histórica del diseño previo. Para el estado actual consultar «Estado operativo y próximo refactor» más arriba.
 
 **Estado (08/12):** el usuario confirmó que se aplicó la migración `0064` en Heroku; el SHA activo no se verificó de forma independiente. Al iniciar esta retoma, la punta en GitHub era `6356d775` (optimización de aprobación ECO por profesional). Lo que sigue es un pedido funcional acordado, **no está implementado ni desplegado**. El usuario estima aproximadamente 290 pendientes sin respaldo entre todos los profesionales; tomar el conteo real de la sesión de noviembre, no usar ese número como dato fijo.
 
