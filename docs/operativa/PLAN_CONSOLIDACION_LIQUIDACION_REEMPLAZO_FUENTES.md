@@ -2,6 +2,24 @@
 
 Estado revisado al 03/12/2026: implementado en la rama `feature/eges-netterm`, conservando los cambios de Copilot. Estructura aplicada en local con respaldo. Sin retiros ni ajustes económicos ejecutados sobre datos reales. Avance preparado para commit e integración en `feature/liquidacion-copilot-specialization`; el despliegue de Heroku queda a cargo del usuario.
 
+## Próximo piloto: Tomografía en Estadísticas (10/12/2026)
+
+**Objetivo:** subir los Excel de EGeS y Netterm desde el flujo existente de **Estadísticas → Validar producción**, filtrar por TC y período de realización, y comprobar que el total refleje estudios efectivamente realizados. No crear otro módulo. Primero vista previa en entorno de prueba; no modificar Liquidación, honorarios, pagos, reglas de ECO, Consultorios ni producción.
+
+### Qué importar y contar
+
+1. Usar como piloto el export de EGeS **«TC octubre 26»** y el export de Netterm correspondiente. Conservar código, descripción, pedido/identificadores, fecha, estado y fuente para explicar el conteo. No subir los Excel reales ni datos de pacientes al repositorio; usar ejemplos anonimizados o ficticios en tests.
+2. Separar **prácticas**, **materiales**, **marcadores** y **casos a revisar**. Excluir del conteo contrastes de marca, medicación, descartables y soluciones según la pestaña «Materiales». El genérico **Contraste (3010000/0)** se vincula al estudio y lo marca como con contraste; no suma otra práctica. Si no se vincula con certeza, queda para revisión. No contar cancelados ni tomar un turno como prueba de realización.
+3. Consolidar por estudio, no por fila. Preferir EGeS para código y práctica; Netterm aporta realización y estudios sin EGeS cuando estén comprobados. Si es el mismo estudio en ambas fuentes, contar uno y conservar ambos respaldos. Si una TC de abdomen y pelvis está combinada en EGeS y desglosada en Netterm, contar una práctica combinada solo si se verifica que corresponde al mismo examen; conservar las tres referencias. Los emparejamientos ambiguos quedan visibles, sin fusionar automáticamente.
+4. **Estadísticas usa la fecha de realización** para el mes de producción; la fecha del turno de EGeS y la fecha del pedido de Netterm no equivalen a realización. Si no se puede determinar el período de realización con evidencia suficiente, mostrar el caso aparte. La fecha del informe definitivo para honorarios pertenece al circuito de Liquidación y no se modifica en este piloto.
+
+### Comprobación antes de habilitar
+
+- El relevamiento de EGeS de octubre encontró **1.987 filas**: **732** coincidían con «Materiales» y **79** eran el marcador genérico «Contraste». Las **1.176** restantes son filas candidatas, **no** el total de estudios. Volver a comprobar el desglose con el archivo utilizado y explicar discrepancias.
+- La vista previa debe mostrar filas por fuente, excluidas por materiales/cancelación, marcadores, coincidencias, estudios aportados solo por cada fuente y casos a revisar. Verificar que el total de TC no se duplique al incorporar Netterm ni al reimportar el mismo archivo.
+- Probar con una muestra controlada: TC que figura en ambas fuentes, TC que solo está en Netterm, TC de abdomen y pelvis combinada, material, marcador sin asociación inequívoca, y estudio realizado en octubre e informado en noviembre (cuenta en octubre en Estadísticas). Verificar que el conteo de ECO no cambie.
+- **Después del piloto**, relevar por separado Resonancia y Densitometría. Reutilizar el mecanismo de importación y validación, no copiar catálogos ni reglas de TC a las otras modalidades. La implementación y sus resultados quedan pendientes; esta sección solo documenta el alcance.
+
 ## Objetivo
 
 Usar la producción confirmada para contrastar los registros profesionales una sola vez. Permitir reemplazar un lote incorrecto identificando todos sus efectos, sin perder trazabilidad ni modificar pagos silenciosamente.
