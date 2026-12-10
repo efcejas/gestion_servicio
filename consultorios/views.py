@@ -7,6 +7,7 @@ import hashlib
 from datetime import date, datetime, time, timedelta
 
 from django.shortcuts import render, get_object_or_404, redirect
+from django.db.models import Q
 from django.http import QueryDict
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
@@ -774,7 +775,9 @@ def grilla_semanal(request):
     )
 
     todos_bloques = (
-        BloqueHorario.objects.vigentes(fecha_referencia)
+        BloqueHorario.objects.activos()
+        .filter(fecha_inicio_vigencia__lte=semana_fin)
+        .filter(Q(fecha_fin_vigencia__isnull=True) | Q(fecha_fin_vigencia__gte=semana_inicio))
         .select_related('profesional_interno', 'profesional_externo', 'profesional_asignado_temporal')
         .order_by('hora_inicio')
     )
@@ -782,6 +785,9 @@ def grilla_semanal(request):
     colores_por_profesional = {}
     indice = {}
     for bloque in todos_bloques:
+        fecha_celda = semana_inicio + timedelta(days=bloque.dia_semana)
+        if not bloque.esta_vigente(fecha_celda):
+            continue
         key_profesional = _key_profesional_bloque(bloque)
         estilos = colores_por_profesional.setdefault(
             key_profesional,

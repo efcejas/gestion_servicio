@@ -968,3 +968,33 @@ class ReportarAusenciaRangoViewTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertFalse(response.context['form'].is_valid())
         self.assertEqual(AusenciaCobertura.objects.filter(bloque=self.bloque).count(), 0)
+
+
+class GrillaSemanalVigenciaTest(TestCase):
+    def test_vigencia_por_celda_y_orden_de_los_turnos(self):
+        from django.urls import reverse
+
+        sala = Consultorio.objects.create(nombre='IM10')
+        lunes = date(2026, 12, 7)
+        viernes = lunes + timedelta(days=4)
+        for nombre, dia, hora, desde, hasta in [
+            ('Tarde', 0, 14, lunes, None),
+            ('Manana', 0, 8, lunes, lunes),
+            ('Viernes', 4, 9, viernes, None),
+            ('Futuro', 0, 18, viernes, None),
+            ('Vencido', 4, 16, lunes, lunes),
+        ]:
+            usuario = User.objects.create_user(username=nombre, first_name=nombre, perfil_completo=True)
+            BloqueHorario.objects.create(
+                consultorio=sala, profesional_interno=usuario, dia_semana=dia,
+                hora_inicio=time(hora), hora_fin=time(hora + 1),
+                fecha_inicio_vigencia=desde, fecha_fin_vigencia=hasta,
+            )
+        self.client.force_login(usuario)
+        for referencia in (lunes, viernes):
+            with self.subTest(referencia=referencia):
+                respuesta = self.client.get(reverse('consultorios:grilla_semanal'), {'fecha': referencia})
+                self.assertEqual(respuesta.status_code, 200)
+                dias = next(f['dias'] for f in respuesta.context['grilla'] if f['consultorio'] == sala)
+                self.assertEqual([b.profesional_interno.username for b in dias[0]['bloques']], ['Manana', 'Tarde'])
+                self.assertEqual([b.profesional_interno.username for b in dias[4]['bloques']], ['Viernes'])

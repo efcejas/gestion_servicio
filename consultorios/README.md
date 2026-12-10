@@ -276,3 +276,14 @@ python manage.py test consultorios
 - ✅ Reubicación sugerida de blandos
 - ✅ UI compacta y mejorada
 - ✅ Propagación de fecha en todas las vistas
+
+### Próxima etapa propuesta: agenda horaria de un consultorio
+
+La grilla semanal sigue siendo la vista general de los cuatro consultorios.
+Tras revisar esta primera etapa, se propone abrir desde cada consultorio una
+agenda de solo lectura con FullCalendar `timeGridWeek`, conservando la semana
+seleccionada. Guardias ya utiliza FullCalendar y el proyecto declara el plugin
+`@fullcalendar/timegrid`. La agenda debe mostrar los bloques del consultorio
+seleccionado con las mismas horas, profesionales y límites inclusivos de vigencia
+que su fila en la grilla. Antes de habilitarla, comparar ambas vistas para una
+misma semana, incluyendo dos turnos el lunes y un alta a mitad de semana.
