@@ -17,17 +17,6 @@
         </p>
       </div>
       
-      <div class="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-        Feriados según <a href="{{ url_fuente_feriados }}" class="underline">Argentina.gob.ar</a>.
-        La cobertura de feriados locales de CABA puede estar incompleta; los días no laborables pueden tener alcance limitado.
-        {% for calendario in calendarios_feriados %}
-          <p>{{ calendario.anio }}:
-            {% if calendario.actualizado %}última actualización {{ calendario.actualizado|date:"d/m/Y H:i" }}.{% else %}sin calendario válido disponible.{% endif %}
-            {{ calendario.advertencia }}
-          </p>
-        {% endfor %}
-      </div>
-
       <div class="flex w-full flex-wrap items-center gap-2">
         <a href="{{ url_semana_anterior }}"
            class="px-3 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-white text-sm font-medium border border-white/30 transition">
@@ -93,6 +82,24 @@
           </a>
         {% endif %}
       </div>
+      <details class="text-xs text-violet-100">
+        <summary class="cursor-pointer font-medium hover:text-white">
+          <i class="fa-regular fa-calendar"></i> Feriados · cobertura CABA limitada
+          {% for calendario in calendarios_feriados %}
+            {% if not calendario.actualizado %}<span class="ml-1 font-semibold text-amber-200">· Sin calendario {{ calendario.anio }}</span>
+            {% elif calendario.advertencia %}<span class="ml-1 font-semibold text-amber-200">· Revisar calendario {{ calendario.anio }}</span>{% endif %}
+          {% endfor %}
+        </summary>
+        <div class="mt-2 leading-relaxed">
+          <p>Fuente: <a href="{{ url_fuente_feriados }}" class="underline">Argentina.gob.ar</a>. Los días no laborables pueden tener alcance limitado.</p>
+          {% for calendario in calendarios_feriados %}
+            <p>{{ calendario.anio }}:
+              {% if calendario.actualizado %}última actualización {{ calendario.actualizado|date:"d/m/Y H:i" }}.{% else %}sin calendario válido disponible.{% endif %}
+              {{ calendario.advertencia }}
+            </p>
+          {% endfor %}
+        </div>
+      </details>
     </div>
   </div>
 

@@ -41,7 +41,7 @@ from .models import (
     TipoTitularBloque,
 )
 from .utils import ConflictDetector
-from .feriados import URL_FUENTE, obtener_calendario
+from .feriados import URL_FUENTE, feriados_en_periodo
 from .forms import BuscarDisponibilidadForm, BloqueHorarioForm, AusenciaCoberturaForm, ConsultorioForm, ProfesionalExternoForm
 from .forms import MigracionAgendaForm
 from .services import (
@@ -828,6 +828,8 @@ def agenda_consultorio(request, pk):
         'fecha_referencia_iso': fecha_referencia.isoformat(),
         'profesional_filtro': request.GET.get('profesional', ''),
         'eventos_api_url': reverse('consultorios:agenda_consultorio_api', args=[consultorio.pk]),
+        'feriados_api_url': reverse('consultorios:feriados_agenda_api'),
+        'url_fuente_feriados': URL_FUENTE,
         'url_grilla_retorno': f"{reverse('consultorios:grilla_semanal')}?{params.urlencode()}",
         'puede_gestionar_bloques': usuario_puede_gestionar_bloques(request.user),
         'puede_migrar_bloques': request.user.is_superuser,
@@ -849,6 +851,30 @@ def agenda_consultorio_api(request, pk):
         request.GET.get('profesional', '').strip(),
     )
     return JsonResponse(eventos, safe=False)
+
+
+@login_required
+def feriados_agenda_api(request):
+    try:
+        inicio = date.fromisoformat((request.GET.get('start') or '')[:10])
+        fin = date.fromisoformat((request.GET.get('end') or '')[:10])
+    except ValueError:
+        return JsonResponse({'error': 'Rango de fechas inválido.'}, status=400)
+    if fin <= inicio or (fin - inicio).days > 121:
+        return JsonResponse({'error': 'Rango de fechas inválido.'}, status=400)
+    feriados, calendarios = feriados_en_periodo(inicio, fin)
+    return JsonResponse({
+        'feriados': feriados,
+        'calendarios': [
+            {
+                'anio': calendario.anio,
+                'disponible': calendario.datos is not None,
+                'actualizado': calendario.actualizado,
+                'advertencia': calendario.advertencia,
+            }
+            for calendario in calendarios
+        ],
+    })
 
 
 @login_required
@@ -907,11 +933,10 @@ def grilla_semanal(request):
     semana_inicio = fecha_referencia - timedelta(days=dia_referencia_semana)
     semana_fin = semana_inicio + timedelta(days=6)
 
-    calendarios = [obtener_calendario(anio) for anio in sorted({semana_inicio.year, semana_fin.year})]
+    feriados, calendarios = feriados_en_periodo(semana_inicio, semana_fin + timedelta(days=1))
     feriados_por_fecha = {}
-    for calendario in calendarios:
-        for feriado in calendario.datos or []:
-            feriados_por_fecha.setdefault(feriado['fecha'], []).append(feriado)
+    for feriado in feriados:
+        feriados_por_fecha.setdefault(feriado['fecha'], []).append(feriado)
     excepciones = set(
         ExcepcionBloque.objects.filter(fecha__range=(semana_inicio, semana_fin))
         .values_list('bloque_id', 'fecha')

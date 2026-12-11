@@ -15,6 +15,7 @@ urlpatterns = [
     path('grilla/', views.grilla_semanal, name='grilla_semanal'),
     path('grilla/bloques/<int:pk>/cancelar-feriado/', views.cancelar_ocurrencia_feriado, name='cancelar_ocurrencia_feriado'),
     path('grilla/asignacion-rapida/', views.asignacion_rapida_bloques, name='asignacion_rapida_bloques'),
+    path('feriados/agenda/', views.feriados_agenda_api, name='feriados_agenda_api'),
     path('<int:pk>/agenda/', views.agenda_consultorio, name='agenda_consultorio'),
     path('<int:pk>/agenda/eventos/', views.agenda_consultorio_api, name='agenda_consultorio_api'),
 

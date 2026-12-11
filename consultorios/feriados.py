@@ -97,3 +97,20 @@ def obtener_calendario(anio):
             )
     calendario.refresh_from_db()
     return calendario
+
+
+def feriados_en_periodo(fecha_inicio, fecha_fin_exclusiva):
+    """Devuelve los feriados y calendarios de un intervalo [inicio, fin)."""
+    ultimo_dia = fecha_fin_exclusiva - timedelta(days=1)
+    calendarios = [
+        obtener_calendario(anio)
+        for anio in range(fecha_inicio.year, ultimo_dia.year + 1)
+    ]
+    desde, hasta = fecha_inicio.isoformat(), fecha_fin_exclusiva.isoformat()
+    feriados = [
+        feriado
+        for calendario in calendarios
+        for feriado in calendario.datos or []
+        if desde <= feriado['fecha'] < hasta
+    ]
+    return feriados, calendarios

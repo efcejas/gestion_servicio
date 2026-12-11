@@ -1710,6 +1710,55 @@ class FeriadosConsultoriosTest(TestCase):
         )
         self.client.force_login(self.usuario)
 
+    def test_api_feriados_agenda_comparte_calendario_y_respeta_rango(self):
+        from unittest.mock import patch
+        from django.urls import reverse
+
+        self.calendario.advertencia = 'Calendario desactualizado'
+        self.calendario.datos.append({
+            'fecha': '2026-12-07', 'nombre': 'Otro día ficticio',
+            'tipo': 'Día no laborable', 'no_laborable': True,
+        })
+        self.calendario.save(update_fields=['advertencia', 'datos'])
+        with patch('consultorios.feriados.requests.get') as consulta:
+            response = self.client.get(
+                reverse('consultorios:feriados_agenda_api'),
+                {'start': '2026-12-07', 'end': '2026-12-08'},
+            )
+        self.assertEqual(response.status_code, 200)
+        datos = response.json()
+        self.assertEqual([item['nombre'] for item in datos['feriados']], ['Feriado ficticio', 'Otro día ficticio'])
+        self.assertEqual(datos['calendarios'][0]['advertencia'], 'Calendario desactualizado')
+        self.assertTrue(datos['calendarios'][0]['disponible'])
+        consulta.assert_not_called()
+
+    def test_api_feriados_agenda_muestra_falta_de_datos_y_valida_rango(self):
+        from unittest.mock import patch
+        import requests
+        from django.urls import reverse
+
+        url = reverse('consultorios:feriados_agenda_api')
+        with patch('consultorios.feriados.requests.get', side_effect=requests.ConnectionError('caída')):
+            response = self.client.get(url, {'start': '2026-12-31', 'end': '2027-01-03'})
+        self.assertEqual(response.status_code, 200)
+        datos = response.json()
+        self.assertEqual(datos['feriados'], [])
+        self.assertEqual([item['anio'] for item in datos['calendarios']], [2026, 2027])
+        self.assertFalse(datos['calendarios'][1]['disponible'])
+        self.assertEqual(self.client.get(url, {'start': '2026-12-08', 'end': '2026-12-07'}).status_code, 400)
+        self.assertEqual(self.client.get(url, {'start': '2026-01-01', 'end': '2030-01-01'}).status_code, 400)
+
+    def test_grilla_muestra_aviso_compacto_sin_ocultar_la_advertencia(self):
+        from django.urls import reverse
+
+        self.calendario.advertencia = 'No se pudo actualizar la fuente oficial.'
+        self.calendario.save(update_fields=['advertencia'])
+        response = self.client.get(reverse('consultorios:grilla_semanal'), {'fecha': self.fecha.isoformat()})
+        self.assertContains(response, 'Feriados · cobertura CABA limitada')
+        self.assertContains(response, 'Revisar calendario 2026')
+        self.assertContains(response, self.calendario.advertencia)
+        self.assertContains(response, 'Argentina.gob.ar')
+
     def test_grilla_mantener_y_cancelar_una_quincena(self):
         from django.urls import reverse
         from .models import ExcepcionBloque, TareaAgendaEGES

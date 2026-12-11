@@ -38,6 +38,15 @@
     <span class="text-xs font-semibold uppercase tracking-wide text-gray-500">Profesionales en vista</span>
   </div>
 
+  <div class="mb-3 text-xs text-gray-600">
+    <details>
+      <summary class="cursor-pointer font-medium text-violet-700">Feriados · cobertura CABA limitada</summary>
+      <p class="mt-1">Fuente: <a href="{{ url_fuente_feriados }}" class="underline">Argentina.gob.ar</a>. Los días no laborables pueden tener alcance limitado.</p>
+      <div id="agenda-feriados-detalle" class="mt-1"></div>
+    </details>
+    <p id="agenda-feriados-estado" class="mt-1 font-medium text-amber-700" role="status"></p>
+  </div>
+
   <div class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
     <div id="agenda-loading" class="border-b border-gray-100 bg-violet-50 px-4 py-2 text-sm text-violet-700">
       Cargando agenda…
@@ -58,6 +67,30 @@
     color: #111827;
     font-size: 1.15rem;
     font-weight: 700;
+  }
+  #agenda-calendario .fc-col-header-cell.agenda-dia-feriado {
+    background-color: #fef3c7;
+  }
+  #agenda-calendario .fc-col-header-cell.agenda-dia-no-laborable {
+    background-color: #e0f2fe;
+  }
+  #agenda-calendario .agenda-feriado-etiqueta {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    margin: 0 3px 4px;
+    padding: 2px 3px;
+    border-radius: 4px;
+    background: #fde68a;
+    color: #78350f;
+    font-size: 10px;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+  #agenda-calendario .agenda-feriado-etiqueta.es-no-laborable {
+    background: #bae6fd;
+    color: #0c4a6e;
   }
   #agenda-calendario .fc-button {
     background: #fff;
@@ -141,8 +174,11 @@
     const calendarEl = document.getElementById('agenda-calendario');
     const loadingEl = document.getElementById('agenda-loading');
     const leyendaEl = document.getElementById('agenda-leyenda-profesionales');
+    const feriadosEstadoEl = document.getElementById('agenda-feriados-estado');
+    const feriadosDetalleEl = document.getElementById('agenda-feriados-detalle');
     const puedeGestionar = {{ puede_gestionar_bloques|yesno:"true,false" }};
     const apiUrl = '{{ eventos_api_url|escapejs }}';
+    const feriadosApiUrl = '{{ feriados_api_url|escapejs }}';
     const consultorioId = {{ consultorio.pk }};
     const profesionalFiltro = '{{ profesional_filtro|escapejs }}';
     const fechaInicial = '{{ fecha_referencia_iso|escapejs }}';
@@ -174,6 +210,62 @@
       });
       leyendaEl.classList.toggle('hidden', vistos.size === 0);
       leyendaEl.classList.toggle('flex', vistos.size > 0);
+    }
+
+    let consultaFeriados = 0;
+    function actualizarFeriados(info) {
+      const consulta = ++consultaFeriados;
+      const cabeceras = calendarEl.querySelectorAll('.fc-col-header-cell[data-date]');
+      cabeceras.forEach(function (cabecera) {
+        cabecera.classList.remove('agenda-dia-feriado', 'agenda-dia-no-laborable');
+        cabecera.querySelectorAll('.agenda-feriado-etiqueta').forEach(function (etiqueta) { etiqueta.remove(); });
+      });
+      feriadosEstadoEl.textContent = 'Cargando feriados…';
+      feriadosDetalleEl.textContent = '';
+      const parametros = new URLSearchParams({start: fechaLocal(info.start), end: fechaLocal(info.end)});
+      fetch(`${feriadosApiUrl}?${parametros.toString()}`, {headers: {'Accept': 'application/json'}})
+        .then(function (respuesta) {
+          if (!respuesta.ok) throw new Error('No se pudo consultar el calendario');
+          return respuesta.json();
+        })
+        .then(function (datos) {
+          if (consulta !== consultaFeriados) return;
+          const porFecha = new Map();
+          datos.feriados.forEach(function (feriado) {
+            if (!porFecha.has(feriado.fecha)) porFecha.set(feriado.fecha, []);
+            porFecha.get(feriado.fecha).push(feriado);
+          });
+          cabeceras.forEach(function (cabecera) {
+            const feriados = porFecha.get(cabecera.dataset.date) || [];
+            if (!feriados.length) return;
+            cabecera.classList.add(feriados.every(function (f) { return f.no_laborable; })
+              ? 'agenda-dia-no-laborable' : 'agenda-dia-feriado');
+            const contenido = cabecera.querySelector('.fc-scrollgrid-sync-inner') || cabecera;
+            feriados.forEach(function (feriado) {
+              const etiqueta = document.createElement('span');
+              etiqueta.className = 'agenda-feriado-etiqueta' + (feriado.no_laborable ? ' es-no-laborable' : '');
+              etiqueta.textContent = `${feriado.nombre} · ${feriado.tipo}`;
+              etiqueta.title = etiqueta.textContent;
+              contenido.appendChild(etiqueta);
+            });
+          });
+          const avisos = [];
+          datos.calendarios.forEach(function (calendario) {
+            if (!calendario.disponible) avisos.push(`Sin calendario válido para ${calendario.anio}.`);
+            if (calendario.advertencia) avisos.push(`${calendario.anio}: ${calendario.advertencia}`);
+            const linea = document.createElement('p');
+            const actualizacion = calendario.actualizado
+              ? `última actualización ${new Date(calendario.actualizado).toLocaleString('es-AR', {timeZone: 'America/Argentina/Buenos_Aires'})}.`
+              : 'sin calendario válido disponible.';
+            linea.textContent = `${calendario.anio}: ${actualizacion} ${calendario.advertencia}`;
+            feriadosDetalleEl.appendChild(linea);
+          });
+          feriadosEstadoEl.textContent = avisos.join(' ');
+        })
+        .catch(function () {
+          if (consulta !== consultaFeriados) return;
+          feriadosEstadoEl.textContent = 'No se pudieron cargar los feriados; verificá el calendario antes de planificar.';
+        });
     }
 
     let calendar;
@@ -214,6 +306,7 @@
       eventsSet: function () {
         actualizarLeyendaProfesionales();
       },
+      datesSet: actualizarFeriados,
       eventContent: function (info) {
         const wrapper = document.createElement('div');
         const nombre = document.createElement('div');

@@ -313,6 +313,8 @@ fuente falla, indica la fecha de actualización o que no hay datos. Los eventos
 locales cuyo alcance no se puede interpretar se omiten con una advertencia:
 la cobertura de CABA puede ser incompleta. Los días no laborables pueden
 tener condiciones particulares, indicadas en la fuente.
+La agenda FullCalendar utiliza el mismo calendario y señala los feriados y
+días no laborables en los encabezados al navegar entre semanas o días.
 
 Una cancelación requiere confirmación y registra una excepción para un bloque
 y fecha. La grilla y FullCalendar la identifican como cancelada; la recurrencia
