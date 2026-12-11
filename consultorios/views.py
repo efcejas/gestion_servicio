@@ -791,6 +791,7 @@ def agenda_consultorio(request, pk):
         'eventos_api_url': reverse('consultorios:agenda_consultorio_api', args=[consultorio.pk]),
         'url_grilla_retorno': f"{reverse('consultorios:grilla_semanal')}?{params.urlencode()}",
         'puede_gestionar_bloques': usuario_puede_gestionar_bloques(request.user),
+        'puede_migrar_bloques': request.user.is_superuser,
     })
 
 

@@ -26,8 +26,9 @@
 
   <div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm">
     <div class="flex flex-wrap items-center gap-3 text-xs text-gray-600">
-      <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-slate-700"></span>Dura / fija</span>
-      <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-sky-500"></span>Blanda / reubicable</span>
+      <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-sm border-2 border-slate-700 bg-white"></span>Dura / fija</span>
+      <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-sm border-2 border-dashed border-sky-600 bg-white"></span>Blanda / reubicable</span>
+      <span class="inline-flex items-center gap-1.5 text-emerald-700"><i class="fa-solid fa-plus-circle"></i>Hueco libre: crear bloque</span>
     </div>
     <p class="text-xs text-gray-500">
       {% if puede_gestionar_bloques %}Clic en un hueco para crear un bloque. Clic en un evento para editarlo.{% else %}Clic en un evento para ver el detalle.{% endif %}
@@ -76,15 +77,43 @@
     cursor: pointer;
   }
   #agenda-calendario .agenda-bloque-dura {
-    background: #334155;
-    border-left: 4px solid #0f172a;
+    border-left-width: 5px;
+    border-left-style: solid;
   }
   #agenda-calendario .agenda-bloque-blanda {
-    background: #0284c7;
-    border-left: 4px solid #0c4a6e;
+    border-left-width: 5px;
+    border-left-style: dashed;
   }
   #agenda-calendario .fc-event-main {
     padding: 3px 5px;
+  }
+  #agenda-calendario .fc-timegrid-col:hover .fc-timegrid-col-bg {
+    background-image: linear-gradient(135deg, rgba(16, 185, 129, 0.055) 25%, transparent 25%, transparent 50%, rgba(16, 185, 129, 0.055) 50%, rgba(16, 185, 129, 0.055) 75%, transparent 75%, transparent);
+    background-size: 12px 12px;
+  }
+  #agenda-calendario .agenda-acciones {
+    display: none;
+    align-items: center;
+    gap: 0.35rem;
+    margin-top: 0.2rem;
+    font-size: 10px;
+    line-height: 1rem;
+    color: rgba(255, 255, 255, 0.92);
+  }
+  #agenda-calendario .agenda-accion {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1rem;
+    height: 1rem;
+    border-radius: 0.25rem;
+    color: #fff;
+  }
+  #agenda-calendario .agenda-accion:hover {
+    background: rgba(255, 255, 255, 0.2);
+  }
+  #agenda-calendario .fc-event:hover .agenda-acciones {
+    display: flex;
   }
   @media (max-width: 640px) {
     #agenda-calendario .fc-header-toolbar {
@@ -94,6 +123,11 @@
     }
     #agenda-calendario .fc-timegrid-slot {
       height: 2.3rem;
+    }
+  }
+  @media (hover: none) {
+    #agenda-calendario .agenda-acciones {
+      display: flex;
     }
   }
 </style>
@@ -108,6 +142,7 @@
     const consultorioId = {{ consultorio.pk }};
     const profesionalFiltro = '{{ profesional_filtro|escapejs }}';
     const fechaInicial = '{{ fecha_referencia_iso|escapejs }}';
+    const puedeMigrar = {{ puede_migrar_bloques|yesno:"true,false" }};
 
     function fechaLocal(fecha) {
       return `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}-${String(fecha.getDate()).padStart(2, '0')}`;
@@ -158,7 +193,41 @@
         detalle.textContent = `${info.event.extendedProps.horario} · ${info.event.extendedProps.tipo}`;
         wrapper.appendChild(nombre);
         wrapper.appendChild(detalle);
+        if (puedeGestionar) {
+          const acciones = document.createElement('div');
+          acciones.className = 'agenda-acciones';
+          const siguiente = encodeURIComponent(window.location.href);
+          const enlaces = [
+            { clase: 'fa-solid fa-pen-to-square', titulo: 'Editar', url: `/consultorios/bloques/${info.event.extendedProps.bloqueId}/editar/?next=${siguiente}` },
+          ];
+          if (puedeMigrar) {
+            enlaces.push(
+              { clase: 'fa-solid fa-right-left', titulo: 'Mover', url: `/consultorios/bloques/${info.event.extendedProps.bloqueId}/migrar/` },
+              { clase: 'fa-solid fa-trash', titulo: 'Eliminar', url: `/consultorios/bloques/${info.event.extendedProps.bloqueId}/eliminar/` },
+            );
+          }
+          enlaces.forEach(function (item) {
+            const enlace = document.createElement('a');
+            const icono = document.createElement('i');
+            enlace.className = 'agenda-accion';
+            enlace.href = item.url;
+            enlace.title = item.titulo;
+            enlace.setAttribute('aria-label', item.titulo);
+            enlace.addEventListener('click', function (event) {
+              event.stopPropagation();
+            });
+            icono.className = item.clase;
+            enlace.appendChild(icono);
+            acciones.appendChild(enlace);
+          });
+          wrapper.appendChild(acciones);
+        }
         return { domNodes: [wrapper] };
+      },
+      eventDidMount: function (info) {
+        info.el.style.backgroundColor = info.event.extendedProps.color;
+        info.el.style.borderColor = info.event.extendedProps.borde;
+        info.el.title = `${info.event.extendedProps.profesional} · ${info.event.extendedProps.horario}.`;
       },
       eventClick: function (info) {
         info.jsEvent.preventDefault();

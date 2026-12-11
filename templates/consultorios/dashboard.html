@@ -170,16 +170,37 @@
 
   <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
     <a href="{% url 'consultorios:grilla_semanal' %}" class="rounded-xl border border-gray-200 bg-white p-5 transition hover:shadow-md">
-      <p class="font-semibold text-gray-900"><i class="fas fa-th mr-2 text-blue-600"></i>Grilla semanal</p>
-      <p class="mt-1 text-sm text-gray-500">Comparar consultorios y distribución diaria.</p>
+      <div class="flex items-start gap-3">
+        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-600">
+          <i class="fas fa-th"></i>
+        </span>
+        <div>
+          <p class="font-semibold text-gray-900">Grilla semanal</p>
+          <p class="mt-1 text-sm text-gray-500">Comparar consultorios y distribución diaria.</p>
+        </div>
+      </div>
     </a>
     <a href="{% url 'consultorios:ausencias_pendientes' %}" class="rounded-xl border border-gray-200 bg-white p-5 transition hover:shadow-md">
-      <p class="font-semibold text-gray-900"><i class="fas fa-exclamation-circle mr-2 text-amber-600"></i>Ausencias pendientes</p>
-      <p class="mt-1 text-sm text-gray-500">Resolver coberturas y agendas liberadas.</p>
+      <div class="flex items-start gap-3">
+        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-600">
+          <i class="fas fa-exclamation-circle"></i>
+        </span>
+        <div>
+          <p class="font-semibold text-gray-900">Ausencias pendientes</p>
+          <p class="mt-1 text-sm text-gray-500">Resolver coberturas y agendas liberadas.</p>
+        </div>
+      </div>
     </a>
     <a href="{% url 'consultorios:profesionales_lista' %}" class="rounded-xl border border-gray-200 bg-white p-5 transition hover:shadow-md">
-      <p class="font-semibold text-gray-900"><i class="fas fa-user-doctor mr-2 text-pink-600"></i>Profesionales</p>
-      <p class="mt-1 text-sm text-gray-500">Ver fichas, modalidades y bloques vinculados.</p>
+      <div class="flex items-start gap-3">
+        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-pink-100 text-pink-600">
+          <i class="fas fa-user-doctor"></i>
+        </span>
+        <div>
+          <p class="font-semibold text-gray-900">Profesionales</p>
+          <p class="mt-1 text-sm text-gray-500">Ver fichas, modalidades y bloques vinculados.</p>
+        </div>
+      </div>
     </a>
   </div>
 
@@ -187,12 +208,26 @@
     {% if request.user.is_superuser or rol == 'administrativo' or rol == 'jefe_servicio' %}
       <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <a href="{% url 'consultorios:bandeja_eges' %}" class="rounded-xl border border-cyan-100 bg-white p-5 transition hover:shadow-md">
-          <p class="font-semibold text-gray-900">Bandeja EGES</p>
-          <p class="mt-1 text-sm text-gray-500">Tareas pendientes de ejecución en EGES.</p>
+          <div class="flex items-start gap-3">
+            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-cyan-100 text-cyan-600">
+              <i class="fa-solid fa-list-check"></i>
+            </span>
+            <div>
+              <p class="font-semibold text-gray-900">Bandeja EGES</p>
+              <p class="mt-1 text-sm text-gray-500">Tareas pendientes de ejecución en EGES.</p>
+            </div>
+          </div>
         </a>
         <a href="{% url 'consultorios:solicitudes_extra_lista' %}" class="rounded-xl border border-violet-100 bg-white p-5 transition hover:shadow-md">
-          <p class="font-semibold text-gray-900">Agendas extra</p>
-          <p class="mt-1 text-sm text-gray-500">Solicitudes fuera del horario habitual.</p>
+          <div class="flex items-start gap-3">
+            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-violet-100 text-violet-600">
+              <i class="fa-solid fa-calendar-plus"></i>
+            </span>
+            <div>
+              <p class="font-semibold text-gray-900">Agendas extra</p>
+              <p class="mt-1 text-sm text-gray-500">Solicitudes fuera del horario habitual.</p>
+            </div>
+          </div>
         </a>
       </div>
     {% endif %}

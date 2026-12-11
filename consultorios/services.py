@@ -10,6 +10,8 @@ Estado actual:
   - TODO Fase 2: mover ConflictDetector desde utils.py a este módulo
 """
 
+import hashlib
+
 from django.contrib.auth import get_user_model
 from datetime import datetime, timedelta
 
@@ -34,6 +36,25 @@ TIPOS_TITULAR_BLANDO = {'R1', 'R2', 'R3', 'R4'}
 
 def bloque_es_blando(bloque: BloqueHorario) -> bool:
     return bloque.tipo_titular in TIPOS_TITULAR_BLANDO
+
+
+def color_profesional_bloque(bloque: BloqueHorario):
+    if bloque.profesional_interno_id:
+        clave = f'usuario:{bloque.profesional_interno_id}'
+    elif bloque.profesional_externo_id:
+        clave = f'externo:{bloque.profesional_externo_id}'
+    elif bloque.profesional_asignado_temporal_id:
+        clave = f'usuario:{bloque.profesional_asignado_temporal_id}'
+    else:
+        clave = f'bloque:{bloque.pk}'
+    digest = hashlib.sha256(clave.encode('utf-8')).hexdigest()
+    tono = int(digest[:8], 16) % 360
+    saturacion = 58 + (int(digest[8:10], 16) % 13)
+    luminosidad = 36 + (int(digest[10:12], 16) % 7)
+    return (
+        f'hsl({tono} {saturacion}% {luminosidad}%)',
+        f'hsl({tono} {saturacion}% {max(20, luminosidad - 10)}%)',
+    )
 
 
 def obtener_disponibilidad_en_vivo(fecha_hora=None) -> dict:
@@ -190,13 +211,18 @@ def eventos_agenda_consultorio(consultorio, fecha_inicio, fecha_fin, profesional
             if bloque.dia_semana != fecha.weekday() or not bloque.esta_vigente(fecha):
                 continue
             es_blando = bloque_es_blando(bloque)
+            color, borde = color_profesional_bloque(bloque)
             eventos.append({
                 'id': str(bloque.pk),
                 'title': bloque.nombre_profesional(),
                 'start': f'{fecha.isoformat()}T{bloque.hora_inicio.isoformat(timespec="minutes")}:00',
                 'end': f'{fecha.isoformat()}T{bloque.hora_fin.isoformat(timespec="minutes")}:00',
+                'backgroundColor': color,
+                'borderColor': borde,
                 'classNames': ['agenda-bloque-blanda' if es_blando else 'agenda-bloque-dura'],
                 'extendedProps': {
+                    'color': color,
+                    'borde': borde,
                     'bloqueId': bloque.pk,
                     'profesional': bloque.nombre_profesional(),
                     'actividad': bloque.get_tipo_actividad_display(),
