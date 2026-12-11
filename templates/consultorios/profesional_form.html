@@ -120,6 +120,61 @@
 
     <!-- Panel lateral -->
     <div class="space-y-4">
+      {% if object %}
+      <div class="bg-white border border-gray-100 rounded-xl shadow-sm">
+        <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-2">
+            <i class="fas fa-calendar-week text-violet-500"></i>
+            <h3 class="text-sm font-semibold text-gray-800">Bloques relacionados</h3>
+          </div>
+          <span class="rounded-full bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-700">
+            {{ bloques_relacionados|length }}
+          </span>
+        </div>
+        <div class="p-4 space-y-3">
+          <a href="{{ url_grilla_profesional }}"
+             class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-sm font-medium text-violet-700 hover:bg-violet-100 transition">
+            <i class="fas fa-table-cells-large"></i> Ver distribución en grilla
+          </a>
+
+          {% if bloques_relacionados %}
+            <div class="space-y-2">
+              {% for bloque in bloques_relacionados %}
+                <div class="rounded-lg border border-gray-100 bg-gray-50 p-3">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                      <p class="text-sm font-semibold text-gray-800">{{ bloque.consultorio.nombre }}</p>
+                      <p class="text-xs text-gray-600">
+                        {{ bloque.get_dia_semana_display }} · {{ bloque.hora_inicio|time:"H:i" }}–{{ bloque.hora_fin|time:"H:i" }}
+                      </p>
+                      <p class="mt-1 text-[11px] text-gray-500">
+                        Desde {{ bloque.fecha_inicio_vigencia|date:"d/m/Y" }}
+                        {% if bloque.fecha_fin_vigencia %}hasta {{ bloque.fecha_fin_vigencia|date:"d/m/Y" }}{% else %}sin fecha de fin{% endif %}
+                      </p>
+                    </div>
+                    <div class="text-right shrink-0">
+                      <span class="inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold
+                        {% if bloque.estado == 'ACTIVO' %}bg-emerald-100 text-emerald-700
+                        {% elif bloque.estado == 'PAUSADO' %}bg-amber-100 text-amber-700
+                        {% else %}bg-gray-200 text-gray-600{% endif %}">
+                        {{ bloque.get_estado_display }}
+                      </span>
+                      <a href="{% url 'consultorios:bloque_editar' bloque.pk %}?next={{ request.get_full_path|urlencode }}"
+                         class="mt-2 block text-xs text-blue-600 hover:underline">
+                        Editar bloque
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              {% endfor %}
+            </div>
+          {% else %}
+            <p class="text-sm text-gray-400 text-center py-3">Este profesional no tiene bloques relacionados.</p>
+          {% endif %}
+        </div>
+      </div>
+      {% endif %}
+
       <div class="bg-white border border-gray-100 rounded-xl shadow-sm">
         <div class="px-5 py-4 border-b border-gray-100 flex items-center gap-2">
           <i class="fas fa-info-circle text-blue-500"></i>

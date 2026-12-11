@@ -1,218 +1,201 @@
 {% extends 'consultorios/base_consultorios.html' %}
 {% load static %}
 
-{% block modulo_title %}Dashboard{% endblock %}
+{% block modulo_title %}Resumen operativo{% endblock %}
 
 {% block modulo_content %}
 <div>
-    <!-- Header -->
-    <div class="mb-6 bg-gradient-to-r from-teal-600 to-teal-800 rounded-xl shadow-lg p-6 text-white">
-        <div class="flex items-center justify-between">
-            <div>
-                <h1 class="text-3xl font-bold">📊 Resumen operativo</h1>
-                <p class="mt-1 text-teal-100">Estado actual de consultorios, bloques y actividad</p>
-            </div>
-            {% if puede_gestionar_bloques %}
-            <div class="flex items-center gap-2">
-                <a href="{% url 'consultorios:bloque_crear' %}"
-                   class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white/20 hover:bg-white/30 text-white text-sm font-medium border border-white/30 transition">
-                    <i class="fas fa-plus"></i> Nuevo bloque
-                </a>
-                <a href="{% url 'consultorios:consultorio_nuevo' %}"
-                   class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium transition">
-                    <i class="fas fa-hospital"></i> Nuevo consultorio
-                </a>
-            </div>
-            {% endif %}
-        </div>
-    </div>
-
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-        <div class="bg-white border border-gray-200 rounded-xl p-4">
-            <p class="text-xs uppercase tracking-wide text-gray-400">Consultorios</p>
-            <p class="text-2xl font-semibold text-gray-900 mt-1">{{ consultorios_activos }}/{{ total_consultorios }}</p>
-            <p class="text-xs text-gray-500 mt-1">activos</p>
-        </div>
-        <div class="bg-white border border-gray-200 rounded-xl p-4">
-            <p class="text-xs uppercase tracking-wide text-gray-400">Bloques</p>
-            <p class="text-2xl font-semibold text-gray-900 mt-1">{{ total_bloques }}</p>
-            <p class="text-xs text-gray-500 mt-1">en vigencia</p>
-        </div>
-        <div class="bg-white border border-gray-200 rounded-xl p-4">
-            <p class="text-xs uppercase tracking-wide text-gray-400">Profesionales externos</p>
-            <p class="text-2xl font-semibold text-gray-900 mt-1">{{ total_profesionales_externos }}</p>
-            <p class="text-xs text-gray-500 mt-1">activos</p>
-        </div>
-        <div class="bg-white border border-gray-200 rounded-xl p-4">
-            <p class="text-xs uppercase tracking-wide text-gray-400">Hoy · {{ dia_hoy }}</p>
-            <p class="text-2xl font-semibold text-gray-900 mt-1">{{ bloques_hoy|length }}</p>
-            <p class="text-xs text-gray-500 mt-1">bloques del dia</p>
-        </div>
-    </div>
-
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 mb-6">
-        <section class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-            <header class="px-5 py-4 border-b border-gray-100 bg-gradient-to-r from-blue-50 to-cyan-50">
-                <h2 class="text-sm font-bold text-gray-800 flex items-center gap-2"><i class="fas fa-fire text-orange-500"></i>Consultorios con mayor actividad</h2>
-            </header>
-            <div class="p-5">
-                {% if consultorios_top %}
-                    <div class="space-y-3">
-                        {% for consultorio in consultorios_top %}
-                            <a href="{% url 'consultorios:detalle' consultorio.pk %}"
-                               class="block p-3 border border-gray-200 rounded-lg hover:bg-gray-50 transition">
-                                <div class="flex items-center justify-between gap-3">
-                                    <div>
-                                        <h3 class="font-semibold text-gray-900">{{ consultorio.nombre }}</h3>
-                                        <p class="text-xs text-gray-500 mt-0.5">{{ consultorio.ubicacion|default:"Sin ubicacion" }}</p>
-                                    </div>
-                                    <div class="text-right">
-                                        <p class="text-xl font-semibold text-blue-700">{{ consultorio.total_bloques }}</p>
-                                        <p class="text-xs text-gray-500">bloques</p>
-                                    </div>
-                                </div>
-                            </a>
-                        {% endfor %}
-                    </div>
-                {% else %}
-                    <p class="text-sm text-gray-500 py-6 text-center">No hay consultorios con bloques activos.</p>
-                {% endif %}
-            </div>
-        </section>
-
-        <section class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-            <header class="px-5 py-4 border-b border-gray-100 bg-gradient-to-r from-teal-50 to-cyan-50">
-                <h2 class="text-sm font-bold text-gray-800 flex items-center gap-2"><i class="fas fa-list-check text-teal-600"></i>Bloques del día</h2>
-            </header>
-            <div class="p-5">
-                {% if bloques_hoy %}
-                    <div class="space-y-2 max-h-96 overflow-y-auto">
-                        {% for bloque in bloques_hoy %}
-                            <div class="p-3 border border-gray-200 rounded-lg">
-                                <div class="flex items-start justify-between gap-2">
-                                    <div>
-                                        <p class="font-medium text-gray-900 text-sm">{{ bloque.consultorio.nombre }}</p>
-                                        <p class="text-xs text-gray-600 mt-0.5">{{ bloque.nombre_profesional }}</p>
-                                        <p class="text-xs text-gray-500 mt-0.5">{{ bloque.get_tipo_actividad_display }}</p>
-                                    </div>
-                                    <div class="text-right">
-                                        <p class="text-sm font-semibold text-gray-800">{{ bloque.hora_inicio|time:"H:i" }}</p>
-                                        <p class="text-xs text-gray-500">{{ bloque.hora_fin|time:"H:i" }}</p>
-                                    </div>
-                                </div>
-                            </div>
-                        {% endfor %}
-                    </div>
-                {% else %}
-                    <p class="text-sm text-gray-500 py-6 text-center">No hay bloques programados para hoy.</p>
-                {% endif %}
-            </div>
-        </section>
-    </div>
-
-    {# ── Tarjetas operativas EGES (solo para admin / jefe) ── #}
-    {% with rol=request.user.rol %}
-    {% if request.user.is_superuser or rol == 'administrativo' or rol == 'jefe_servicio' %}
-    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
-        <a href="{% url 'consultorios:bandeja_eges' %}"
-           class="block bg-white border border-cyan-100 rounded-xl p-5 hover:shadow-md transition-shadow">
-            <div class="flex items-start justify-between gap-3">
-                <div class="flex items-start gap-3">
-                    <div class="p-3 bg-cyan-100 rounded-lg text-cyan-600">
-                        <i class="fa-solid fa-list-check text-lg"></i>
-                    </div>
-                    <div>
-                        <p class="font-semibold text-gray-900">Bandeja EGES</p>
-                        <p class="text-sm text-gray-500 mt-0.5">Tareas pendientes de ejecución en EGES.</p>
-                    </div>
-                </div>
-                {% if tareas_eges_pendientes %}
-                <span class="flex-shrink-0 inline-flex items-center justify-center w-8 h-8 text-sm font-bold text-white bg-cyan-500 rounded-full">
-                    {{ tareas_eges_pendientes }}
-                </span>
-                {% else %}
-                <span class="flex-shrink-0 inline-flex items-center justify-center w-8 h-8 text-sm font-bold text-green-600 bg-green-100 rounded-full">
-                    <i class="fa-solid fa-check text-xs"></i>
-                </span>
-                {% endif %}
-            </div>
-        </a>
-        <a href="{% url 'consultorios:solicitudes_extra_lista' %}"
-           class="block bg-white border border-violet-100 rounded-xl p-5 hover:shadow-md transition-shadow">
-            <div class="flex items-start justify-between gap-3">
-                <div class="flex items-start gap-3">
-                    <div class="p-3 bg-violet-100 rounded-lg text-violet-600">
-                        <i class="fa-solid fa-calendar-plus text-lg"></i>
-                    </div>
-                    <div>
-                        <p class="font-semibold text-gray-900">Agendas extra</p>
-                        <p class="text-sm text-gray-500 mt-0.5">Solicitudes de apertura fuera de horario habitual.</p>
-                    </div>
-                </div>
-                {% if solicitudes_extra_pendientes %}
-                <span class="flex-shrink-0 inline-flex items-center justify-center w-8 h-8 text-sm font-bold text-white bg-violet-500 rounded-full">
-                    {{ solicitudes_extra_pendientes }}
-                </span>
-                {% endif %}
-            </div>
-        </a>
-    </div>
-    {% endif %}
-    {% endwith %}
-
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+  <div class="mb-6 rounded-xl bg-gradient-to-r from-teal-600 to-teal-800 p-6 text-white shadow-lg">
+    <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <h1 class="text-3xl font-bold">Disponibilidad en vivo</h1>
+        <p class="mt-1 text-teal-100">
+          {{ disponibilidad_actual.fecha_hora|date:"l d/m" }} · {{ disponibilidad_actual.fecha_hora|time:"H:i" }}
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
         <a href="{% url 'consultorios:grilla_semanal' %}"
-           class="block bg-white border border-gray-100 rounded-xl p-5 hover:shadow-md transition-shadow">
-            <div class="flex items-start gap-3">
-                <div class="p-3 bg-blue-100 rounded-lg text-blue-600">
-                    <i class="fas fa-th text-lg"></i>
-                </div>
-                <div>
-                    <p class="font-semibold text-gray-900">Grilla semanal</p>
-                    <p class="text-sm text-gray-500 mt-0.5">Vista completa por consultorio y día.</p>
-                </div>
-            </div>
+           class="inline-flex items-center gap-2 rounded-lg border border-white/30 bg-white/20 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/30">
+          <i class="fas fa-table-cells-large"></i> Grilla semanal
         </a>
-        <a href="{% url 'consultorios:lista' %}"
-           class="block bg-white border border-gray-100 rounded-xl p-5 hover:shadow-md transition-shadow">
-            <div class="flex items-start gap-3">
-                <div class="p-3 bg-emerald-100 rounded-lg text-emerald-600">
-                    <i class="fas fa-list text-lg"></i>
-                </div>
-                <div>
-                    <p class="font-semibold text-gray-900">Consultorios</p>
-                    <p class="text-sm text-gray-500 mt-0.5">Lista con métricas y acceso al detalle.</p>
-                </div>
-            </div>
-        </a>
-        <a href="{% url 'consultorios:ausencias_pendientes' %}"
-           class="block bg-white border border-gray-100 rounded-xl p-5 hover:shadow-md transition-shadow">
-            <div class="flex items-start gap-3">
-                <div class="p-3 bg-amber-100 rounded-lg text-amber-600">
-                    <i class="fas fa-exclamation-circle text-lg"></i>
-                </div>
-                <div>
-                    <p class="font-semibold text-gray-900">Ausencias pendientes</p>
-                    <p class="text-sm text-gray-500 mt-0.5">Confirmar coberturas pendientes.</p>
-                </div>
-            </div>
-        </a>
-        {% with rol=request.user.rol %}
-        {% if request.user.is_superuser or rol == 'jefe_servicio' %}
-        <a href="{% url 'consultorios:agendas_descubiertas' %}"
-           class="block bg-white border border-rose-100 rounded-xl p-5 hover:shadow-md transition-shadow">
-            <div class="flex items-start gap-3">
-                <div class="p-3 bg-rose-100 rounded-lg text-rose-600">
-                    <i class="fa-solid fa-calendar-xmark text-lg"></i>
-                </div>
-                <div>
-                    <p class="font-semibold text-gray-900">Agendas descubiertas</p>
-                    <p class="text-sm text-gray-500 mt-0.5">Bloques sin cobertura en las próximas semanas.</p>
-                </div>
-            </div>
-        </a>
+        {% if puede_gestionar_bloques %}
+          <a href="{% url 'consultorios:bloque_crear' %}"
+             class="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-emerald-700">
+            <i class="fas fa-plus"></i> Nuevo bloque
+          </a>
         {% endif %}
-        {% endwith %}
+      </div>
     </div>
+  </div>
+
+  <div class="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+    <div class="rounded-xl border border-red-100 bg-red-50 p-4">
+      <p class="text-xs font-semibold uppercase tracking-wide text-red-600">Ocupados ahora</p>
+      <p class="mt-1 text-3xl font-bold text-red-700">{{ disponibilidad_actual.ocupados }}</p>
+    </div>
+    <div class="rounded-xl border border-emerald-100 bg-emerald-50 p-4">
+      <p class="text-xs font-semibold uppercase tracking-wide text-emerald-600">Libres ahora</p>
+      <p class="mt-1 text-3xl font-bold text-emerald-700">{{ disponibilidad_actual.libres }}</p>
+    </div>
+    <div class="rounded-xl border border-amber-100 bg-amber-50 p-4">
+      <p class="text-xs font-semibold uppercase tracking-wide text-amber-600">Sin disponibilidad</p>
+      <p class="mt-1 text-3xl font-bold text-amber-700">{{ disponibilidad_actual.sin_disponibilidad }}</p>
+    </div>
+    <a href="{% url 'consultorios:profesionales_lista' %}"
+       class="rounded-xl border border-gray-200 bg-white p-4 transition hover:border-pink-200 hover:shadow-sm">
+      <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">Profesionales activos</p>
+      <p class="mt-1 text-3xl font-bold text-gray-900">{{ profesionales_activos }}</p>
+      <p class="mt-1 text-xs text-pink-600">Ver profesionales →</p>
+    </a>
+  </div>
+
+  <section class="mb-6">
+    <div class="mb-3 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      <div>
+        <h2 class="text-lg font-bold text-gray-900">Estado actual por consultorio</h2>
+        <p class="text-sm text-gray-500">Las agendas blandas están marcadas para reconocer rápidamente qué puede reubicarse.</p>
+      </div>
+      <div class="flex items-center gap-3 text-xs text-gray-600">
+        <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-slate-700"></span> Dura / fija</span>
+        <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-sky-400"></span> Blanda / reubicable</span>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+      {% for item in disponibilidad_actual.consultorios %}
+        <article class="overflow-hidden rounded-xl border bg-white shadow-sm
+          {% if item.estado == 'LIBRE' %}border-emerald-200{% elif item.estado == 'OCUPADO' %}border-red-200{% else %}border-amber-200{% endif %}">
+          <div class="flex items-center justify-between gap-3 border-b px-5 py-4
+            {% if item.estado == 'LIBRE' %}bg-emerald-50{% elif item.estado == 'OCUPADO' %}bg-red-50{% else %}bg-amber-50{% endif %}">
+            <div>
+              <h3 class="font-bold text-gray-900">{{ item.consultorio.nombre }}</h3>
+              {% if item.consultorio.ubicacion %}
+                <p class="text-xs text-gray-500">{{ item.consultorio.ubicacion }}</p>
+              {% endif %}
+            </div>
+            <span class="rounded-full px-2.5 py-1 text-xs font-bold
+              {% if item.estado == 'LIBRE' %}bg-emerald-600 text-white
+              {% elif item.estado == 'OCUPADO' %}bg-red-600 text-white
+              {% else %}bg-amber-500 text-white{% endif %}">
+              {% if item.estado == 'SIN_EQUIPO' %}SIN EQUIPO{% else %}{{ item.estado }}{% endif %}
+            </span>
+          </div>
+
+          <div class="p-5">
+            {% if item.ocupando %}
+              <div class="space-y-3">
+                {% for bloque in item.ocupando %}
+                  <div class="rounded-lg border p-3
+                    {% if bloque.tipo_titular == 'R1' or bloque.tipo_titular == 'R2' or bloque.tipo_titular == 'R3' or bloque.tipo_titular == 'R4' %}
+                      border-sky-200 bg-sky-50
+                    {% else %}
+                      border-slate-200 bg-slate-50
+                    {% endif %}">
+                    <div class="flex items-start justify-between gap-3">
+                      <div>
+                        <p class="font-semibold text-gray-900">{{ bloque.nombre_profesional }}</p>
+                        <p class="mt-0.5 text-sm text-gray-600">
+                          {{ bloque.hora_inicio|time:"H:i" }}–{{ bloque.hora_fin|time:"H:i" }} · {{ bloque.get_tipo_actividad_display }}
+                        </p>
+                      </div>
+                      <span class="rounded-full px-2 py-0.5 text-[10px] font-bold
+                        {% if bloque.tipo_titular == 'R1' or bloque.tipo_titular == 'R2' or bloque.tipo_titular == 'R3' or bloque.tipo_titular == 'R4' %}
+                          bg-sky-200 text-sky-800
+                        {% else %}
+                          bg-slate-700 text-white
+                        {% endif %}">
+                        {% if bloque.tipo_titular == 'R1' or bloque.tipo_titular == 'R2' or bloque.tipo_titular == 'R3' or bloque.tipo_titular == 'R4' %}BLANDA{% else %}DURA{% endif %}
+                      </span>
+                    </div>
+                  </div>
+                {% endfor %}
+              </div>
+              <p class="mt-3 text-sm text-gray-500">
+                {% if item.hora_cambio %}Libre o próximo cambio a las {{ item.hora_cambio|time:"H:i" }}.{% endif %}
+              </p>
+            {% elif item.estado == 'LIBRE' %}
+              <div class="rounded-lg border border-emerald-200 bg-emerald-50 p-4">
+                <p class="font-semibold text-emerald-800">Disponible ahora</p>
+                {% if item.proximo_bloque %}
+                  <p class="mt-1 text-sm text-emerald-700">
+                    Próximo turno: {{ item.proximo_bloque.nombre_profesional }} a las {{ item.proximo_bloque.hora_inicio|time:"H:i" }}.
+                  </p>
+                {% else %}
+                  <p class="mt-1 text-sm text-emerald-700">Sin más bloques previstos para hoy.</p>
+                {% endif %}
+              </div>
+            {% else %}
+              <div class="rounded-lg border border-amber-200 bg-amber-50 p-4">
+                <p class="font-semibold text-amber-800">
+                  {% if item.estado == 'SIN_EQUIPO' %}No tiene un equipo vigente asignado.{% else %}El equipo asignado está fuera de servicio.{% endif %}
+                </p>
+              </div>
+            {% endif %}
+
+            <div class="mt-4 flex items-center gap-2">
+              <a href="{% url 'consultorios:agenda_consultorio' item.consultorio.pk %}?fecha={{ disponibilidad_actual.fecha_hora|date:'Y-m-d' }}"
+                 class="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-violet-600 px-3 py-2 text-sm font-medium text-white transition hover:bg-violet-700">
+                <i class="fas fa-calendar-week"></i> Agenda semanal
+              </a>
+              <a href="{% url 'consultorios:disponibilidad_dia' item.consultorio.pk disponibilidad_actual.fecha_hora.weekday %}?fecha={{ disponibilidad_actual.fecha_hora|date:'Y-m-d' }}"
+                 class="inline-flex items-center justify-center rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50">
+                Hoy
+              </a>
+            </div>
+          </div>
+        </article>
+      {% empty %}
+        <div class="col-span-full rounded-xl border border-gray-200 bg-white py-12 text-center text-gray-500">
+          No hay consultorios activos.
+        </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  {% if disponibilidad_actual.proximo_cambio %}
+    <section class="mb-6 rounded-xl border border-violet-100 bg-violet-50 p-4">
+      <div class="flex items-center gap-3">
+        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-violet-600 text-white"><i class="fas fa-clock"></i></span>
+        <div>
+          <p class="text-xs font-semibold uppercase tracking-wide text-violet-600">Próximo cambio</p>
+          <p class="font-semibold text-violet-950">
+            {{ disponibilidad_actual.proximo_cambio.fecha_hora|time:"H:i" }} ·
+            {{ disponibilidad_actual.proximo_cambio.consultorio.nombre }} ·
+            {{ disponibilidad_actual.proximo_cambio.descripcion }}
+          </p>
+        </div>
+      </div>
+    </section>
+  {% endif %}
+
+  <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+    <a href="{% url 'consultorios:grilla_semanal' %}" class="rounded-xl border border-gray-200 bg-white p-5 transition hover:shadow-md">
+      <p class="font-semibold text-gray-900"><i class="fas fa-th mr-2 text-blue-600"></i>Grilla semanal</p>
+      <p class="mt-1 text-sm text-gray-500">Comparar consultorios y distribución diaria.</p>
+    </a>
+    <a href="{% url 'consultorios:ausencias_pendientes' %}" class="rounded-xl border border-gray-200 bg-white p-5 transition hover:shadow-md">
+      <p class="font-semibold text-gray-900"><i class="fas fa-exclamation-circle mr-2 text-amber-600"></i>Ausencias pendientes</p>
+      <p class="mt-1 text-sm text-gray-500">Resolver coberturas y agendas liberadas.</p>
+    </a>
+    <a href="{% url 'consultorios:profesionales_lista' %}" class="rounded-xl border border-gray-200 bg-white p-5 transition hover:shadow-md">
+      <p class="font-semibold text-gray-900"><i class="fas fa-user-doctor mr-2 text-pink-600"></i>Profesionales</p>
+      <p class="mt-1 text-sm text-gray-500">Ver fichas, modalidades y bloques vinculados.</p>
+    </a>
+  </div>
+
+  {% with rol=request.user.rol %}
+    {% if request.user.is_superuser or rol == 'administrativo' or rol == 'jefe_servicio' %}
+      <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <a href="{% url 'consultorios:bandeja_eges' %}" class="rounded-xl border border-cyan-100 bg-white p-5 transition hover:shadow-md">
+          <p class="font-semibold text-gray-900">Bandeja EGES</p>
+          <p class="mt-1 text-sm text-gray-500">Tareas pendientes de ejecución en EGES.</p>
+        </a>
+        <a href="{% url 'consultorios:solicitudes_extra_lista' %}" class="rounded-xl border border-violet-100 bg-white p-5 transition hover:shadow-md">
+          <p class="font-semibold text-gray-900">Agendas extra</p>
+          <p class="mt-1 text-sm text-gray-500">Solicitudes fuera del horario habitual.</p>
+        </a>
+      </div>
+    {% endif %}
+  {% endwith %}
 </div>
 {% endblock %}

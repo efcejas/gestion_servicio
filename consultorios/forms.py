@@ -263,7 +263,7 @@ class ConsultorioForm(forms.ModelForm):
 
     class Meta:
         model = Consultorio
-        fields = ['nombre', 'ubicacion', 'capacidad_pacientes_hora', 'esta_activo', 'observaciones']
+        fields = ['nombre', 'ubicacion', 'esta_activo', 'observaciones']
         widgets = {
             'observaciones': forms.Textarea(attrs={'rows': 3}),
         }

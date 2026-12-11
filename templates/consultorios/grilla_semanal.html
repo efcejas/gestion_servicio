@@ -52,6 +52,11 @@
         </form>
 
         {% if profesional_filtro %}
+          <a href="{{ url_limpiar_filtro }}"
+             class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-white text-sm font-medium border border-white/30 transition"
+             title="Quitar el filtro profesional">
+            <i class="fa-solid fa-filter-circle-xmark"></i> Limpiar filtro
+          </a>
           <span class="px-3 py-2 rounded-lg bg-white/10 text-violet-100 text-sm border border-white/20"
                 title="Las franjas libres se desactivan al filtrar por profesional">
             <i class="fa-solid fa-filter"></i> Vista individual
@@ -178,7 +183,7 @@
 
               {# Columna consultorio sticky #}
               <td class="px-4 py-3 align-top sticky left-0 bg-white z-10 border-r border-gray-100" style="vertical-align: top;">
-                <a href="{% url 'consultorios:detalle' fila.consultorio.pk %}"
+                <a href="{% url 'consultorios:agenda_consultorio' fila.consultorio.pk %}?fecha={{ fecha_operativa_iso }}{% if profesional_filtro %}&profesional={{ profesional_filtro|urlencode }}{% endif %}"
                    class="font-semibold text-gray-800 hover:text-blue-600 transition text-sm leading-tight">
                   {{ fila.consultorio.nombre }}
                 </a>

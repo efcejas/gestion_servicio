@@ -1,0 +1,193 @@
+{% extends 'consultorios/base_consultorios.html' %}
+{% load static %}
+
+{% block modulo_title %}Agenda de {{ consultorio.nombre }}{% endblock %}
+
+{% block modulo_content %}
+<div>
+  <div class="mb-6 rounded-xl bg-gradient-to-r from-violet-600 to-violet-800 p-6 text-white shadow-lg">
+    <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <h1 class="text-3xl font-bold">Agenda horaria · {{ consultorio.nombre }}</h1>
+        <p class="mt-1 text-violet-100">Distribución semanal por franja horaria.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <a href="{{ url_grilla_retorno }}"
+           class="inline-flex items-center gap-2 rounded-lg border border-white/30 bg-white/20 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/30">
+          <i class="fas fa-table-cells-large"></i> Volver a grilla
+        </a>
+        <a href="{% url 'consultorios:detalle' consultorio.pk %}"
+           class="inline-flex items-center gap-2 rounded-lg border border-white/30 bg-white/20 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/30">
+          <i class="fas fa-hospital"></i> Ficha del consultorio
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <div class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm">
+    <div class="flex flex-wrap items-center gap-3 text-xs text-gray-600">
+      <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-slate-700"></span>Dura / fija</span>
+      <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-sky-500"></span>Blanda / reubicable</span>
+    </div>
+    <p class="text-xs text-gray-500">
+      {% if puede_gestionar_bloques %}Clic en un hueco para crear un bloque. Clic en un evento para editarlo.{% else %}Clic en un evento para ver el detalle.{% endif %}
+    </p>
+  </div>
+
+  <div class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+    <div id="agenda-loading" class="border-b border-gray-100 bg-violet-50 px-4 py-2 text-sm text-violet-700">
+      Cargando agenda…
+    </div>
+    <div id="agenda-calendario" class="p-3 sm:p-5"></div>
+  </div>
+</div>
+
+<style>
+  #agenda-calendario .fc {
+    --fc-border-color: #e5e7eb;
+    --fc-page-bg-color: #ffffff;
+    --fc-neutral-bg-color: #f9fafb;
+    --fc-today-bg-color: rgba(237, 233, 254, 0.65);
+    font-family: inherit;
+  }
+  #agenda-calendario .fc-toolbar-title {
+    color: #111827;
+    font-size: 1.15rem;
+    font-weight: 700;
+  }
+  #agenda-calendario .fc-button {
+    background: #fff;
+    border-color: #d1d5db;
+    color: #374151;
+    box-shadow: none;
+    text-transform: capitalize;
+  }
+  #agenda-calendario .fc-button:hover,
+  #agenda-calendario .fc-button.fc-button-active {
+    background: #6d28d9;
+    border-color: #6d28d9;
+    color: #fff;
+  }
+  #agenda-calendario .fc-timegrid-slot {
+    height: 2.7rem;
+  }
+  #agenda-calendario .fc-event {
+    border: 0;
+    cursor: pointer;
+  }
+  #agenda-calendario .agenda-bloque-dura {
+    background: #334155;
+    border-left: 4px solid #0f172a;
+  }
+  #agenda-calendario .agenda-bloque-blanda {
+    background: #0284c7;
+    border-left: 4px solid #0c4a6e;
+  }
+  #agenda-calendario .fc-event-main {
+    padding: 3px 5px;
+  }
+  @media (max-width: 640px) {
+    #agenda-calendario .fc-header-toolbar {
+      align-items: flex-start;
+      flex-direction: column;
+      gap: 0.6rem;
+    }
+    #agenda-calendario .fc-timegrid-slot {
+      height: 2.3rem;
+    }
+  }
+</style>
+
+<script src="{% static 'js/index.global.min.js' %}"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    const calendarEl = document.getElementById('agenda-calendario');
+    const loadingEl = document.getElementById('agenda-loading');
+    const puedeGestionar = {{ puede_gestionar_bloques|yesno:"true,false" }};
+    const apiUrl = '{{ eventos_api_url|escapejs }}';
+    const consultorioId = {{ consultorio.pk }};
+    const profesionalFiltro = '{{ profesional_filtro|escapejs }}';
+    const fechaInicial = '{{ fecha_referencia_iso|escapejs }}';
+
+    function fechaLocal(fecha) {
+      return `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}-${String(fecha.getDate()).padStart(2, '0')}`;
+    }
+
+    const calendar = new FullCalendar.Calendar(calendarEl, {
+      initialView: 'timeGridWeek',
+      initialDate: fechaInicial,
+      locale: 'es',
+      nowIndicator: true,
+      allDaySlot: false,
+      slotMinTime: '07:00:00',
+      slotMaxTime: '21:00:00',
+      scrollTime: '08:00:00',
+      expandRows: true,
+      dayMaxEvents: true,
+      firstDay: 1,
+      weekends: true,
+      headerToolbar: {
+        left: 'prev,next today',
+        center: 'title',
+        right: 'timeGridWeek,timeGridDay',
+      },
+      buttonText: {
+        today: 'Hoy',
+        week: 'Semana',
+        day: 'Día',
+      },
+      events: {
+        url: apiUrl,
+        extraParams: profesionalFiltro ? { profesional: profesionalFiltro } : {},
+        failure: function () {
+          loadingEl.textContent = 'No se pudo cargar la agenda.';
+          loadingEl.classList.remove('hidden');
+        },
+      },
+      loading: function (isLoading) {
+        loadingEl.classList.toggle('hidden', !isLoading);
+      },
+      eventContent: function (info) {
+        const wrapper = document.createElement('div');
+        const nombre = document.createElement('div');
+        const detalle = document.createElement('div');
+        wrapper.className = 'overflow-hidden';
+        nombre.className = 'truncate text-[11px] font-semibold text-white';
+        detalle.className = 'truncate text-[10px] text-white/85';
+        nombre.textContent = info.event.extendedProps.profesional;
+        detalle.textContent = `${info.event.extendedProps.horario} · ${info.event.extendedProps.tipo}`;
+        wrapper.appendChild(nombre);
+        wrapper.appendChild(detalle);
+        return { domNodes: [wrapper] };
+      },
+      eventClick: function (info) {
+        info.jsEvent.preventDefault();
+        const destino = puedeGestionar
+          ? `/consultorios/bloques/${info.event.extendedProps.bloqueId}/editar/`
+          : `/consultorios/${consultorioId}/dia/${info.event.start.getDay() === 0 ? 6 : info.event.start.getDay() - 1}/`;
+        const separador = destino.includes('?') ? '&' : '?';
+        window.location.href = destino + separador
+          + (puedeGestionar ? 'next=' + encodeURIComponent(window.location.href) : 'fecha=' + fechaLocal(info.event.start));
+      },
+      dateClick: function (info) {
+        if (!puedeGestionar) return;
+        const fecha = fechaLocal(info.date);
+        const dia = info.date.getDay() === 0 ? 6 : info.date.getDay() - 1;
+        const inicio = `${String(info.date.getHours()).padStart(2, '0')}:${String(info.date.getMinutes()).padStart(2, '0')}`;
+        const finDate = new Date(info.date.getTime() + 60 * 60 * 1000);
+        const fin = `${String(finDate.getHours()).padStart(2, '0')}:${String(finDate.getMinutes()).padStart(2, '0')}`;
+        const params = new URLSearchParams({
+          consultorio: consultorioId,
+          dia_semana: dia,
+          hora_inicio: inicio,
+          hora_fin: fin,
+          fecha_inicio_vigencia: fecha,
+          next: window.location.href,
+        });
+        window.location.href = `/consultorios/bloques/nuevo/?${params.toString()}`;
+      },
+    });
+    calendar.render();
+  });
+</script>
+{% endblock %}

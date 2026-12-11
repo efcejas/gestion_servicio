@@ -13,7 +13,7 @@
                 <p class="mt-2 text-sm text-violet-100">Semana operativa del {{ semana_inicio|date:"d/m/Y" }} al {{ semana_fin|date:"d/m/Y" }}. Referencia: {{ fecha_operativa|date:"d/m/Y" }}.</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-                <a href="{% url 'consultorios:grilla_semanal' %}?fecha={{ fecha_operativa_iso }}"
+                <a href="{% url 'consultorios:grilla_semanal' %}?fecha={{ fecha_operativa_iso }}{% if profesional_filtro %}&profesional={{ profesional_filtro|urlencode }}{% endif %}"
                    class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white/20 hover:bg-white/30 text-white text-sm font-medium border border-white/30 transition">
                     <i class="fas fa-table-cells-large"></i> Volver a la grilla
                 </a>
@@ -26,7 +26,7 @@
 
         <div class="flex gap-2 overflow-x-auto pb-1">
             {% for d in todos_dias %}
-                <a href="{% url 'consultorios:disponibilidad_dia' consultorio.pk d.value %}?fecha={{ fecha_operativa_iso }}"
+                <a href="{% url 'consultorios:disponibilidad_dia' consultorio.pk d.value %}?fecha={{ fecha_operativa_iso }}{% if profesional_filtro %}&profesional={{ profesional_filtro|urlencode }}{% endif %}"
                      class="px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition border
                                     {% if d.value == dia_semana %}
                                         bg-white text-violet-700 border-white
@@ -94,7 +94,7 @@
                                             <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">Dura</span>
                                         {% endif %}
                                         {% if puede_gestionar_bloques %}
-                                            <a href="{% url 'consultorios:bloque_editar' bloque.pk %}"
+                                            <a href="{% url 'consultorios:bloque_editar' bloque.pk %}?next={{ request.get_full_path|urlencode }}"
                                                  class="text-xs text-blue-600 hover:underline">Editar</a>
                                             {% if request.user.is_superuser %}
                                                 <a href="{% url 'consultorios:migrar_agenda' bloque.pk %}"

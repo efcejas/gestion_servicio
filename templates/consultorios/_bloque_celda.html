@@ -1,4 +1,4 @@
-<a href="{% url 'consultorios:disponibilidad_dia' consultorio.pk bloque.dia_semana %}?fecha={{ fecha_operativa_iso }}"
+<a href="{% url 'consultorios:disponibilidad_dia' consultorio.pk bloque.dia_semana %}?fecha={{ fecha_operativa_iso }}{% if profesional_filtro %}&profesional={{ profesional_filtro|urlencode }}{% endif %}"
   id="bloque-{{ bloque.pk }}"
   class="block px-2 py-1.5 rounded border {{ bg }} transition cursor-pointer {% if bloque.is_focus %}ring-2 ring-violet-500 ring-offset-2 shadow-lg{% endif %}"
    title="{{ bloque.nombre_profesional }} · {{ bloque.hora_inicio|time:'H:i' }}-{{ bloque.hora_fin|time:'H:i' }}">

@@ -6,7 +6,7 @@ from django.test import TestCase
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.utils import timezone
-from datetime import time, date, timedelta
+from datetime import datetime, time, date, timedelta
 
 from .models import (
     Consultorio,
@@ -22,6 +22,8 @@ from .models import (
     TipoLista,
 )
 from .utils import ConflictDetector
+from .forms import ConsultorioForm
+from .services import obtener_disponibilidad_en_vivo
 from equipos.models import EquipoImagen, AreaServicio
 
 User = get_user_model()
@@ -45,6 +47,10 @@ class ConsultorioModelTest(TestCase):
     def test_str_consultorio(self):
         """Test del método __str__"""
         self.assertIn("Eco 1", str(self.consultorio))
+
+    def test_form_consultorio_no_expone_capacidad_de_pacientes(self):
+        form = ConsultorioForm()
+        self.assertNotIn('capacidad_pacientes_hora', form.fields)
 
 
 class ProfesionalExternoModelTest(TestCase):
@@ -1066,6 +1072,10 @@ class GrillaSemanalVigenciaTest(TestCase):
         self.assertEqual(len(bloques), 2)
         self.assertNotIn(otro, [bloque.profesional_interno for bloque in bloques])
         self.assertIn('profesional=usuario%3A', respuesta.context['url_semana_siguiente'])
+        self.assertNotIn(
+            'profesional=',
+            respuesta.context['url_limpiar_filtro'],
+        )
 
         siguiente_semana = self.client.get(
             respuesta.context['url_semana_siguiente'],
@@ -1075,3 +1085,210 @@ class GrillaSemanalVigenciaTest(TestCase):
             f'usuario:{profesional.pk}',
         )
         self.assertFalse(siguiente_semana.context['tiene_bloques_filtrados'])
+
+
+class ProfesionalExternoBloquesTest(TestCase):
+    def setUp(self):
+        self.gestor = User.objects.create_user(
+            username='gestor_profesionales',
+            perfil_completo=True,
+            is_superuser=True,
+        )
+        self.consultorio = Consultorio.objects.create(nombre='Ficha profesional')
+        self.profesional = ProfesionalExterno.objects.create(
+            nombre='Mariana',
+            apellido='Quiroga',
+            matricula='FILTRO-001',
+        )
+        self.activo = BloqueHorario.objects.create(
+            consultorio=self.consultorio,
+            profesional_externo=self.profesional,
+            dia_semana=DiaSemana.LUNES,
+            hora_inicio=time(8),
+            hora_fin=time(12),
+            estado=EstadoBloque.ACTIVO,
+        )
+        self.finalizado = BloqueHorario.objects.create(
+            consultorio=self.consultorio,
+            profesional_externo=self.profesional,
+            dia_semana=DiaSemana.MARTES,
+            hora_inicio=time(8),
+            hora_fin=time(12),
+            estado=EstadoBloque.FINALIZADO,
+        )
+        self.client.force_login(self.gestor)
+
+    def test_lista_muestra_cantidad_y_acceso_a_grilla(self):
+        from django.urls import reverse
+
+        response = self.client.get(reverse('consultorios:profesionales_lista'))
+
+        self.assertEqual(response.status_code, 200)
+        profesional = response.context['profesionales'].get(pk=self.profesional.pk)
+        self.assertEqual(profesional.total_bloques, 2)
+        self.assertEqual(profesional.bloques_activos, 1)
+        self.assertContains(response, 'profesional=externo%3A')
+
+    def test_ficha_muestra_todos_los_bloques_relacionados(self):
+        from django.urls import reverse
+
+        response = self.client.get(
+            reverse('consultorios:profesional_editar', args=[self.profesional.pk])
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertQuerySetEqual(
+            response.context['bloques_relacionados'],
+            [self.activo, self.finalizado],
+            ordered=False,
+        )
+        self.assertIn(
+            f'profesional=externo%3A{self.profesional.pk}',
+            response.context['url_grilla_profesional'],
+        )
+
+
+class DashboardOperativoTest(TestCase):
+    def setUp(self):
+        self.usuario = User.objects.create_user(
+            username='resumen_operativo',
+            first_name='Ada',
+            last_name='Lovelace',
+            perfil_completo=True,
+            rol='medico_staff',
+        )
+        self.client.force_login(self.usuario)
+        self.ahora = datetime(
+            2026, 12, 7, 10, 0,
+            tzinfo=timezone.get_current_timezone(),
+        )
+
+        self.ocupado = Consultorio.objects.create(nombre='Operativo ocupado')
+        equipo_ocupado = EquipoImagen.objects.create(nombre='Equipo ocupado')
+        AsignacionEquipoConsultorio.objects.create(
+            consultorio=self.ocupado,
+            equipo=equipo_ocupado,
+            es_permanente=True,
+        )
+        BloqueHorario.objects.create(
+            consultorio=self.ocupado,
+            profesional_interno=self.usuario,
+            dia_semana=DiaSemana.LUNES,
+            hora_inicio=time(9),
+            hora_fin=time(12),
+            fecha_inicio_vigencia=date(2026, 12, 1),
+        )
+
+        self.libre = Consultorio.objects.create(nombre='Operativo libre')
+        equipo_libre = EquipoImagen.objects.create(nombre='Equipo libre')
+        AsignacionEquipoConsultorio.objects.create(
+            consultorio=self.libre,
+            equipo=equipo_libre,
+            es_permanente=True,
+        )
+        BloqueHorario.objects.create(
+            consultorio=self.libre,
+            profesional_interno=self.usuario,
+            dia_semana=DiaSemana.LUNES,
+            hora_inicio=time(14),
+            hora_fin=time(16),
+            fecha_inicio_vigencia=date(2026, 12, 1),
+        )
+
+        self.mantenimiento = Consultorio.objects.create(nombre='Operativo mantenimiento')
+        equipo_mantenimiento = EquipoImagen.objects.create(
+            nombre='Equipo mantenimiento',
+            en_servicio=False,
+        )
+        AsignacionEquipoConsultorio.objects.create(
+            consultorio=self.mantenimiento,
+            equipo=equipo_mantenimiento,
+            es_permanente=True,
+        )
+
+    def test_resumen_clasifica_ocupado_libre_y_mantenimiento(self):
+        resumen = obtener_disponibilidad_en_vivo(self.ahora)
+
+        estados = {
+            item['consultorio'].nombre: item['estado']
+            for item in resumen['consultorios']
+        }
+        self.assertEqual(estados['Operativo ocupado'], 'OCUPADO')
+        self.assertEqual(estados['Operativo libre'], 'LIBRE')
+        self.assertEqual(estados['Operativo mantenimiento'], 'MANTENIMIENTO')
+        self.assertEqual(resumen['ocupados'], 1)
+        self.assertEqual(resumen['libres'], 1)
+        self.assertEqual(resumen['sin_disponibilidad'], 1)
+
+    def test_dashboard_muestra_resumen_en_vivo_y_totales(self):
+        from django.urls import reverse
+        from unittest.mock import patch
+
+        with patch('consultorios.views.obtener_disponibilidad_en_vivo') as obtener:
+            obtener.return_value = obtener_disponibilidad_en_vivo(self.ahora)
+            response = self.client.get(reverse('consultorios:dashboard'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Disponibilidad en vivo')
+        self.assertContains(response, 'Profesionales activos')
+        self.assertContains(response, 'Agenda semanal')
+
+
+class AgendaSemanalConsultorioTest(TestCase):
+    def setUp(self):
+        self.gestor = User.objects.create_user(
+            username='gestor_agenda',
+            perfil_completo=True,
+            is_superuser=True,
+        )
+        self.consultorio = Consultorio.objects.create(nombre='Agenda FullCalendar')
+        self.profesional = ProfesionalExterno.objects.create(
+            nombre='María',
+            apellido='Calendar',
+            matricula='FC-001',
+        )
+        self.bloque = BloqueHorario.objects.create(
+            consultorio=self.consultorio,
+            profesional_externo=self.profesional,
+            tipo_titular='R1',
+            dia_semana=DiaSemana.LUNES,
+            hora_inicio=time(8),
+            hora_fin=time(12),
+            fecha_inicio_vigencia=date(2026, 12, 1),
+            fecha_fin_vigencia=date(2026, 12, 14),
+        )
+        self.client.force_login(self.gestor)
+
+    def test_api_repite_bloque_dentro_de_vigencia_y_resalta_blando(self):
+        from django.urls import reverse
+
+        response = self.client.get(
+            reverse('consultorios:agenda_consultorio_api', args=[self.consultorio.pk]),
+            {'start': '2026-12-07', 'end': '2026-12-16'},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        eventos = response.json()
+        self.assertEqual(len(eventos), 2)
+        self.assertEqual(eventos[0]['start'], '2026-12-07T08:00:00')
+        self.assertEqual(eventos[1]['start'], '2026-12-14T08:00:00')
+        self.assertIn('agenda-bloque-blanda', eventos[0]['classNames'])
+
+    def test_vista_conserva_fecha_y_filtro(self):
+        from django.urls import reverse
+
+        response = self.client.get(
+            reverse('consultorios:agenda_consultorio', args=[self.consultorio.pk]),
+            {
+                'fecha': '2026-12-14',
+                'profesional': f'externo:{self.profesional.pk}',
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['fecha_referencia'], date(2026, 12, 14))
+        self.assertContains(response, 'timeGridWeek')
+        self.assertIn(
+            f'profesional=externo%3A{self.profesional.pk}',
+            response.context['url_grilla_retorno'],
+        )

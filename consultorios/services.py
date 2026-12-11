@@ -11,7 +11,7 @@ Estado actual:
 """
 
 from django.contrib.auth import get_user_model
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from django.db import transaction
 from django.db.models import Count, Q
@@ -21,11 +21,194 @@ from consultorios.models import (
     AsignacionEquipoConsultorio,
     AusenciaCobertura,
     BloqueHorario,
+    Consultorio,
     EstadoAusenciaCobertura,
     EstadoBloque,
 )
 
 User = get_user_model()
+
+
+TIPOS_TITULAR_BLANDO = {'R1', 'R2', 'R3', 'R4'}
+
+
+def bloque_es_blando(bloque: BloqueHorario) -> bool:
+    return bloque.tipo_titular in TIPOS_TITULAR_BLANDO
+
+
+def obtener_disponibilidad_en_vivo(fecha_hora=None) -> dict:
+    """Resume el estado operativo actual de cada consultorio activo."""
+    ahora = timezone.localtime(fecha_hora) if fecha_hora else timezone.localtime()
+    fecha = ahora.date()
+    hora = ahora.time().replace(second=0, microsecond=0)
+    dia_semana = ahora.weekday()
+
+    consultorios = list(
+        Consultorio.objects.activos()
+        .prefetch_related('asignaciones_equipos__equipo')
+        .order_by('nombre')
+    )
+    bloques = list(
+        BloqueHorario.objects.vigentes(fecha)
+        .filter(dia_semana=dia_semana)
+        .select_related(
+            'consultorio',
+            'profesional_interno',
+            'profesional_externo',
+            'profesional_asignado_temporal',
+            'equipo',
+        )
+        .order_by('hora_inicio')
+    )
+    bloques_por_consultorio = {}
+    for bloque in bloques:
+        bloques_por_consultorio.setdefault(bloque.consultorio_id, []).append(bloque)
+
+    resultados = []
+    proximo_cambio = None
+    for consultorio in consultorios:
+        bloques_dia = bloques_por_consultorio.get(consultorio.pk, [])
+        ocupando = [
+            bloque
+            for bloque in bloques_dia
+            if bloque.hora_inicio <= hora < bloque.hora_fin
+        ]
+        proximos = [bloque for bloque in bloques_dia if bloque.hora_inicio > hora]
+        asignaciones = list(consultorio.asignaciones_equipos.all())
+        equipos = [
+            asignacion.equipo
+            for asignacion in asignaciones
+            if asignacion.es_permanente
+            or (
+                asignacion.fecha_inicio
+                and asignacion.fecha_inicio <= fecha
+                and asignacion.fecha_fin
+                and fecha <= asignacion.fecha_fin
+            )
+        ]
+        equipos_operativos = [equipo for equipo in equipos if equipo.en_servicio]
+
+        if ocupando:
+            estado = 'OCUPADO'
+        elif not equipos:
+            estado = 'SIN_EQUIPO'
+        elif not equipos_operativos:
+            estado = 'MANTENIMIENTO'
+        else:
+            estado = 'LIBRE'
+
+        bloques_duros = [bloque for bloque in ocupando if not bloque_es_blando(bloque)]
+        bloques_blandos = [bloque for bloque in ocupando if bloque_es_blando(bloque)]
+        horarios_fin = [bloque.hora_fin for bloque in ocupando]
+        proximo_bloque = proximos[0] if proximos else None
+        if horarios_fin:
+            cambio = min(horarios_fin)
+            descripcion_cambio = 'puede liberar'
+        elif proximo_bloque:
+            cambio = proximo_bloque.hora_inicio
+            descripcion_cambio = 'próximo turno'
+        else:
+            cambio = None
+            descripcion_cambio = 'sin cambios previstos'
+
+        if cambio:
+            fecha_cambio = datetime.combine(fecha, cambio, tzinfo=ahora.tzinfo)
+            candidato = {
+                'fecha_hora': fecha_cambio,
+                'consultorio': consultorio,
+                'descripcion': descripcion_cambio,
+            }
+            if not proximo_cambio or fecha_cambio < proximo_cambio['fecha_hora']:
+                proximo_cambio = candidato
+
+        resultados.append({
+            'consultorio': consultorio,
+            'estado': estado,
+            'ocupando': ocupando,
+            'bloques_duros': bloques_duros,
+            'bloques_blandos': bloques_blandos,
+            'proximo_bloque': proximo_bloque,
+            'equipos_operativos': equipos_operativos,
+            'hora_cambio': cambio,
+            'descripcion_cambio': descripcion_cambio,
+        })
+
+    return {
+        'fecha_hora': ahora,
+        'consultorios': resultados,
+        'ocupados': sum(item['estado'] == 'OCUPADO' for item in resultados),
+        'libres': sum(item['estado'] == 'LIBRE' for item in resultados),
+        'sin_disponibilidad': sum(
+            item['estado'] in {'SIN_EQUIPO', 'MANTENIMIENTO'} for item in resultados
+        ),
+        'proximo_cambio': proximo_cambio,
+    }
+
+
+def eventos_agenda_consultorio(consultorio, fecha_inicio, fecha_fin, profesional_filtro=''):
+    """Construye eventos FullCalendar para una ventana de fechas inclusiva."""
+    if fecha_fin < fecha_inicio:
+        return []
+    if (fecha_fin - fecha_inicio).days > 120:
+        fecha_fin = fecha_inicio + timedelta(days=120)
+
+    bloques = (
+        BloqueHorario.objects.activos()
+        .filter(fecha_inicio_vigencia__lte=fecha_fin)
+        .filter(Q(fecha_fin_vigencia__isnull=True) | Q(fecha_fin_vigencia__gte=fecha_inicio))
+        .filter(consultorio=consultorio)
+        .select_related(
+            'profesional_interno',
+            'profesional_externo',
+            'profesional_asignado_temporal',
+        )
+        .order_by('dia_semana', 'hora_inicio')
+    )
+
+    if profesional_filtro.startswith('usuario:'):
+        try:
+            usuario_id = int(profesional_filtro.split(':', 1)[1])
+        except (TypeError, ValueError):
+            return []
+        bloques = bloques.filter(
+            Q(profesional_interno_id=usuario_id)
+            | Q(profesional_asignado_temporal_id=usuario_id)
+        )
+    elif profesional_filtro.startswith('externo:'):
+        try:
+            externo_id = int(profesional_filtro.split(':', 1)[1])
+        except (TypeError, ValueError):
+            return []
+        bloques = bloques.filter(profesional_externo_id=externo_id)
+    elif profesional_filtro:
+        return []
+
+    eventos = []
+    fecha = fecha_inicio
+    while fecha <= fecha_fin:
+        for bloque in bloques:
+            if bloque.dia_semana != fecha.weekday() or not bloque.esta_vigente(fecha):
+                continue
+            es_blando = bloque_es_blando(bloque)
+            eventos.append({
+                'id': str(bloque.pk),
+                'title': bloque.nombre_profesional(),
+                'start': f'{fecha.isoformat()}T{bloque.hora_inicio.isoformat(timespec="minutes")}:00',
+                'end': f'{fecha.isoformat()}T{bloque.hora_fin.isoformat(timespec="minutes")}:00',
+                'classNames': ['agenda-bloque-blanda' if es_blando else 'agenda-bloque-dura'],
+                'extendedProps': {
+                    'bloqueId': bloque.pk,
+                    'profesional': bloque.nombre_profesional(),
+                    'actividad': bloque.get_tipo_actividad_display(),
+                    'tipo': 'Blanda' if es_blando else 'Dura',
+                    'horario': (
+                        f'{bloque.hora_inicio.strftime("%H:%M")}–'
+                        f'{bloque.hora_fin.strftime("%H:%M")}'
+                    ),
+                },
+            })
+        fecha += timedelta(days=1)
+    return eventos
 
 
 # ---------------------------------------------------------------------------

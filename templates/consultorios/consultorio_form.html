@@ -45,11 +45,6 @@
               {{ form.ubicacion }}
               {% if form.ubicacion.errors %}<p class="text-xs text-red-600 mt-1">{{ form.ubicacion.errors.0 }}</p>{% endif %}
             </div>
-            <div>
-              <label class="block text-sm font-semibold text-gray-700 mb-1">Capacidad <span class="text-gray-400 font-normal">(pacientes/hora)</span></label>
-              {{ form.capacidad_pacientes_hora }}
-              {% if form.capacidad_pacientes_hora.errors %}<p class="text-xs text-red-600 mt-1">{{ form.capacidad_pacientes_hora.errors.0 }}</p>{% endif %}
-            </div>
             <div class="flex items-center pt-6">
               <label class="inline-flex items-center gap-2 text-sm font-semibold text-gray-700 cursor-pointer">
                 {{ form.esta_activo }}

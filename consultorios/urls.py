@@ -14,6 +14,8 @@ urlpatterns = [
     # Grilla semanal (todos los consultorios × 7 días)
     path('grilla/', views.grilla_semanal, name='grilla_semanal'),
     path('grilla/asignacion-rapida/', views.asignacion_rapida_bloques, name='asignacion_rapida_bloques'),
+    path('<int:pk>/agenda/', views.agenda_consultorio, name='agenda_consultorio'),
+    path('<int:pk>/agenda/eventos/', views.agenda_consultorio_api, name='agenda_consultorio_api'),
 
     # Gestión de bloques
     path('bloques/nuevo/', views.BloqueHorarioCreateView.as_view(), name='bloque_crear'),

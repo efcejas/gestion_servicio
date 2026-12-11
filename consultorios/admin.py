@@ -25,7 +25,6 @@ class ConsultorioAdmin(admin.ModelAdmin):
     list_display = [
         'nombre_con_estado',
         'ubicacion',
-        'capacidad_pacientes_hora',
         'cantidad_equipos',
         'cantidad_bloques_activos',
         'fecha_creacion',
@@ -39,7 +38,7 @@ class ConsultorioAdmin(admin.ModelAdmin):
             'fields': ('nombre', 'ubicacion', 'esta_activo')
         }),
         ('Configuración', {
-            'fields': ('capacidad_pacientes_hora', 'observaciones')
+            'fields': ('observaciones',)
         }),
         ('Metadatos', {
             'fields': ('fecha_creacion', 'fecha_modificacion'),

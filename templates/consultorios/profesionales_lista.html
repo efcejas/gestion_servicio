@@ -42,6 +42,7 @@
             <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Matrícula</th>
             <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Categoría</th>
             <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Estado</th>
+            <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Bloques</th>
             <th class="px-4 py-3"></th>
           </tr>
         </thead>
@@ -59,10 +60,18 @@
                   <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-500">Inactivo</span>
                 {% endif %}
               </td>
-              <td class="px-4 py-3 text-right">
+              <td class="px-4 py-3">
+                <span class="text-gray-700 font-medium">{{ p.bloques_activos }}</span>
+                <span class="text-xs text-gray-400">activos / {{ p.total_bloques }} total</span>
+              </td>
+              <td class="px-4 py-3 text-right whitespace-nowrap">
+                <a href="{% url 'consultorios:grilla_semanal' %}?profesional=externo%3A{{ p.pk }}"
+                   class="text-xs text-violet-600 hover:underline mr-3">
+                  Ver en grilla
+                </a>
                 {% if puede_gestionar %}
                 <a href="{% url 'consultorios:profesional_editar' p.pk %}"
-                   class="text-xs text-blue-600 hover:underline">Editar</a>
+                   class="text-xs text-blue-600 hover:underline">Ficha</a>
                 {% endif %}
               </td>
             </tr>

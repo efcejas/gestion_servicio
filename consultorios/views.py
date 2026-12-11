@@ -7,8 +7,9 @@ import hashlib
 from datetime import date, datetime, time, timedelta
 
 from django.shortcuts import render, get_object_or_404, redirect
-from django.db.models import Q
-from django.http import QueryDict
+from django.db.models import Count, Q
+from django.http import JsonResponse, QueryDict
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.views.generic import DeleteView, DetailView, ListView, CreateView, UpdateView
@@ -42,6 +43,8 @@ from .forms import MigracionAgendaForm
 from .services import (
     ConsultoriosError,
     aplicar_migracion_agenda,
+    eventos_agenda_consultorio,
+    obtener_disponibilidad_en_vivo,
     reactivar_bloque_blando_migrado,
     sugerir_cobertura,
     evaluar_migracion_agenda,
@@ -231,6 +234,17 @@ def usuario_puede_gestionar_bloques(user):
     }
 
 
+def _destino_retorno(request, destino_predeterminado):
+    destino = (request.POST.get('next') or request.GET.get('next') or '').strip()
+    if destino and url_has_allowed_host_and_scheme(
+        destino,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return destino
+    return destino_predeterminado
+
+
 class GestionBloquesMixin(LoginRequiredMixin, UserPassesTestMixin):
     """Restringe la gestión de bloques a perfiles operativos autorizados."""
 
@@ -397,13 +411,14 @@ class BloqueHorarioCreateView(GestionBloquesMixin, CreateView):
         return super().form_valid(form)
 
     def get_success_url(self):
-        return reverse(
+        predeterminado = reverse(
             'consultorios:disponibilidad_dia',
             kwargs={
                 'pk': self.object.consultorio_id,
                 'dia_semana': self.object.dia_semana,
             }
         )
+        return _destino_retorno(self.request, predeterminado)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -417,6 +432,7 @@ class BloqueHorarioCreateView(GestionBloquesMixin, CreateView):
             context['modo_tomar_franja'] = True
             context['franja_hora_inicio'] = hora_inicio
             context['franja_hora_fin'] = hora_fin
+        context['next_url'] = self.request.GET.get('next') or self.request.POST.get('next', '')
         context['titulo'] = 'Crear Bloque Horario'
         context['boton_accion'] = 'Crear bloque'
         return context
@@ -429,18 +445,20 @@ class BloqueHorarioUpdateView(GestionBloquesMixin, UpdateView):
     template_name = 'consultorios/bloque_form.html'
 
     def get_success_url(self):
-        return reverse(
+        predeterminado = reverse(
             'consultorios:disponibilidad_dia',
             kwargs={
                 'pk': self.object.consultorio_id,
                 'dia_semana': self.object.dia_semana,
             }
         )
+        return _destino_retorno(self.request, predeterminado)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context['titulo'] = 'Editar Bloque Horario'
         context['boton_accion'] = 'Guardar cambios'
+        context['next_url'] = self.request.GET.get('next') or self.request.POST.get('next', '')
         return context
 
 
@@ -619,6 +637,7 @@ def disponibilidad_consultorio_dia(request, pk, dia_semana):
         dia_nombre = f"Día {dia_semana}"
 
     fecha_referencia = _parse_fecha_operativa(request.GET.get('fecha')) or timezone.now().date()
+    profesional_filtro = (request.GET.get('profesional') or '').strip()
     semana_inicio = fecha_referencia - timedelta(days=fecha_referencia.weekday())
     semana_fin = semana_inicio + timedelta(days=6)
 
@@ -676,6 +695,7 @@ def disponibilidad_consultorio_dia(request, pk, dia_semana):
         'todos_dias': todos_dias,
         'fecha_operativa': fecha_referencia,
         'fecha_operativa_iso': fecha_referencia.isoformat(),
+        'profesional_filtro': profesional_filtro,
         'semana_inicio': semana_inicio,
         'semana_fin': semana_fin,
         'puede_gestionar_bloques': usuario_puede_gestionar_bloques(request.user),
@@ -689,11 +709,23 @@ def dashboard_consultorios(request):
     """
     Dashboard general de consultorios con resumen visual.
     """
-    # Estadísticas generales
+    disponibilidad_actual = obtener_disponibilidad_en_vivo()
     total_consultorios = Consultorio.objects.count()
     consultorios_activos = Consultorio.objects.activos().count()
     total_bloques = BloqueHorario.objects.vigentes(timezone.now().date()).count()
-    total_profesionales_externos = ProfesionalExterno.objects.activos().count()
+    profesionales_activos = (
+        User.objects.filter(
+            is_active=True,
+            perfil_completo=True,
+            rol__in={
+                'medico_staff',
+                'jefe_residentes',
+                'instructor_residentes',
+                'medico_residente',
+            },
+        ).count()
+        + ProfesionalExterno.objects.activos().count()
+    )
     
     # Consultorios con más bloques
     consultorios_top = Consultorio.objects.disponibilidad_resumida().filter(esta_activo=True).order_by('-total_bloques')[:5]
@@ -724,10 +756,12 @@ def dashboard_consultorios(request):
     ]
     
     context = {
+        'disponibilidad_actual': disponibilidad_actual,
         'total_consultorios': total_consultorios,
         'consultorios_activos': consultorios_activos,
         'total_bloques': total_bloques,
-        'total_profesionales_externos': total_profesionales_externos,
+        'total_profesionales_externos': profesionales_activos,
+        'profesionales_activos': profesionales_activos,
         'consultorios_top': consultorios_top,
         'bloques_hoy': bloques_hoy,
         'dia_hoy': DiaSemana(dia_semana_hoy).label,
@@ -736,6 +770,45 @@ def dashboard_consultorios(request):
     }
     
     return render(request, 'consultorios/dashboard.html', context)
+
+
+@login_required
+def agenda_consultorio(request, pk):
+    consultorio = get_object_or_404(
+        Consultorio.objects.prefetch_related('asignaciones_equipos__equipo'),
+        pk=pk,
+    )
+    fecha_referencia = _parse_fecha_operativa(request.GET.get('fecha')) or timezone.localdate()
+    params = QueryDict(mutable=True)
+    params['fecha'] = fecha_referencia.isoformat()
+    if request.GET.get('profesional'):
+        params['profesional'] = request.GET['profesional']
+    return render(request, 'consultorios/agenda_semanal.html', {
+        'consultorio': consultorio,
+        'fecha_referencia': fecha_referencia,
+        'fecha_referencia_iso': fecha_referencia.isoformat(),
+        'profesional_filtro': request.GET.get('profesional', ''),
+        'eventos_api_url': reverse('consultorios:agenda_consultorio_api', args=[consultorio.pk]),
+        'url_grilla_retorno': f"{reverse('consultorios:grilla_semanal')}?{params.urlencode()}",
+        'puede_gestionar_bloques': usuario_puede_gestionar_bloques(request.user),
+    })
+
+
+@login_required
+def agenda_consultorio_api(request, pk):
+    consultorio = get_object_or_404(Consultorio, pk=pk)
+    try:
+        fecha_inicio = date.fromisoformat((request.GET.get('start') or '')[:10])
+        fecha_fin = date.fromisoformat((request.GET.get('end') or '')[:10])
+    except ValueError:
+        return JsonResponse({'error': 'Rango de fechas inválido.'}, status=400)
+    eventos = eventos_agenda_consultorio(
+        consultorio,
+        fecha_inicio,
+        fecha_fin - timedelta(days=1),
+        request.GET.get('profesional', '').strip(),
+    )
+    return JsonResponse(eventos, safe=False)
 
 
 @login_required
@@ -901,6 +974,8 @@ def grilla_semanal(request):
     params_mostrar_libres['libres'] = '1'
     params_ocultar_libres = params_base.copy()
     params_ocultar_libres.pop('libres', None)
+    params_limpiar_filtro = params_base.copy()
+    params_limpiar_filtro.pop('profesional', None)
 
     context = {
         'grilla': grilla,
@@ -922,6 +997,7 @@ def grilla_semanal(request):
         'url_semana_actual': f"{reverse('consultorios:grilla_semanal')}?{params_hoy.urlencode()}",
         'url_mostrar_libres': f"{reverse('consultorios:grilla_semanal')}?{params_mostrar_libres.urlencode()}",
         'url_ocultar_libres': f"{reverse('consultorios:grilla_semanal')}?{params_ocultar_libres.urlencode()}",
+        'url_limpiar_filtro': f"{reverse('consultorios:grilla_semanal')}?{params_limpiar_filtro.urlencode()}",
         'puede_gestionar_bloques': usuario_puede_gestionar_bloques(request.user),
         'bloque_enfocado': bloque_enfocado,
         'bloque_origen_migrado': bloque_origen_migrado,
@@ -1330,7 +1406,13 @@ def profesionales_lista(request):
     """Lista de profesionales externos. Cualquier usuario logueado puede ver; solo gestores pueden editar."""
     puede_gestionar = usuario_puede_gestionar_bloques(request.user)
 
-    profesionales = ProfesionalExterno.objects.order_by('apellido', 'nombre').select_related()
+    profesionales = ProfesionalExterno.objects.order_by('apellido', 'nombre').annotate(
+        total_bloques=Count('bloques_horarios'),
+        bloques_activos=Count(
+            'bloques_horarios',
+            filter=Q(bloques_horarios__estado=EstadoBloque.ACTIVO),
+        ),
+    )
     solo_activos = request.GET.get('activos', '1') == '1'
     if solo_activos:
         profesionales = profesionales.filter(esta_activo=True)
@@ -1370,6 +1452,17 @@ class ProfesionalExternoUpdateView(GestionBloquesMixin, UpdateView):
         ctx = super().get_context_data(**kwargs)
         ctx['titulo'] = f'Editar — {self.object.nombre_completo()}'
         ctx['boton_accion'] = 'Guardar cambios'
+        ctx['bloques_relacionados'] = self.object.bloques_horarios.select_related(
+            'consultorio',
+            'profesional_interno',
+            'profesional_externo',
+            'profesional_asignado_temporal',
+        ).order_by('estado', 'dia_semana', 'hora_inicio', '-fecha_inicio_vigencia')
+        params = QueryDict(mutable=True)
+        params['profesional'] = f'externo:{self.object.pk}'
+        ctx['url_grilla_profesional'] = (
+            f"{reverse('consultorios:grilla_semanal')}?{params.urlencode()}"
+        )
         return ctx
 
 
