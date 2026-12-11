@@ -9,6 +9,8 @@ from django.core.exceptions import ValidationError
 from .models import (
     BloqueHorario,
     Consultorio,
+    DiaSemana,
+    EstadoBloque,
     MotivoAusencia,
     ProfesionalExterno,
     SolicitudAgendaExtra,
@@ -19,6 +21,38 @@ from .models import (
 from .utils import ConflictDetector
 
 User = get_user_model()
+
+
+class BuscarDisponibilidadForm(forms.Form):
+    dia_semana = forms.TypedChoiceField(choices=DiaSemana.choices, coerce=int)
+    hora_inicio = forms.TimeField()
+    hora_fin = forms.TimeField()
+    fecha_inicio_vigencia = forms.DateField()
+    fecha_fin_vigencia = forms.DateField(required=False)
+    frecuencia = forms.ChoiceField(choices=FrecuenciaBloque.choices)
+    fecha_referencia_recurrencia = forms.DateField(required=False)
+
+    def clean(self):
+        datos = super().clean()
+        inicio = datos.get('hora_inicio')
+        fin = datos.get('hora_fin')
+        desde = datos.get('fecha_inicio_vigencia')
+        hasta = datos.get('fecha_fin_vigencia')
+        referencia = datos.get('fecha_referencia_recurrencia')
+        dia = datos.get('dia_semana')
+
+        if inicio and fin and inicio >= fin:
+            self.add_error('hora_fin', 'La hora de fin debe ser posterior al inicio.')
+        if desde and hasta and hasta < desde:
+            self.add_error('fecha_fin_vigencia', 'El fin de vigencia no puede ser anterior al inicio.')
+        if datos.get('frecuencia') == FrecuenciaBloque.QUINCENAL:
+            if not referencia:
+                self.add_error('fecha_referencia_recurrencia', 'Indicá la fecha de referencia quincenal.')
+            elif dia is not None and referencia.weekday() != dia:
+                self.add_error('fecha_referencia_recurrencia', 'La referencia debe coincidir con el día elegido.')
+            elif (desde and referencia < desde) or (hasta and referencia > hasta):
+                self.add_error('fecha_referencia_recurrencia', 'La referencia debe estar dentro de la vigencia.')
+        return datos
 
 
 class BloqueHorarioForm(forms.ModelForm):
@@ -174,6 +208,11 @@ class BloqueHorarioForm(forms.ModelForm):
                 if tipo_titular == TipoTitularBloque.JEFES_RESIDENTES:
                     if rol_asignado not in {'jefe_residentes', 'instructor_residentes'}:
                         raise ValidationError('Para jefes, el nombre asignado debe ser jefe de residentes o instructor de residentes.')
+
+        # Los bloques activos se validan en BloqueHorario.clean(), que Django
+        # también ejecuta al validar este ModelForm.
+        if cleaned_data.get('estado') not in (EstadoBloque.PAUSADO, EstadoBloque.FINALIZADO):
+            return cleaned_data
 
         if not all([consultorio, dia_semana is not None, hora_inicio, hora_fin]):
             return cleaned_data

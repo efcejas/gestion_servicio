@@ -1195,6 +1195,287 @@ class BloqueQuincenalTest(TestCase):
         })
 
 
+class BloqueHorarioConflictosFormularioTest(TestCase):
+    def setUp(self):
+        self.consultorio = Consultorio.objects.create(nombre='IM13 ficticio')
+        self.gestor = User.objects.create_user(
+            username='gestor_conflictos', is_superuser=True, perfil_completo=True,
+        )
+        self.profesional = User.objects.create_user(
+            username='nuevo_conflictos', rol='medico_staff', perfil_completo=True,
+        )
+        self.otro = User.objects.create_user(
+            username='existente_conflictos', first_name='Profesional',
+            last_name='Ejemplo', rol='medico_staff', perfil_completo=True,
+        )
+        self.bloque = BloqueHorario.objects.create(
+            consultorio=self.consultorio, profesional_interno=self.otro,
+            dia_semana=DiaSemana.MARTES, hora_inicio=time(16), hora_fin=time(18),
+            fecha_inicio_vigencia=date(2026, 12, 1),
+        )
+        self.client.force_login(self.gestor)
+        self.datos = {
+            'consultorio': self.consultorio.pk,
+            'tipo_titular': 'NOMINAL',
+            'profesional_interno': self.profesional.pk,
+            'dia_semana': DiaSemana.MARTES,
+            'hora_inicio': '14:00',
+            'hora_fin': '17:00',
+            'fecha_inicio_vigencia': '2026-12-01',
+            'frecuencia': 'QUINCENAL',
+            'fecha_referencia_recurrencia': '2026-12-15',
+            'tipo_actividad': 'ECO_GENERAL',
+            'tipo_lista': 'LISTA_STAFF',
+            'prioridad_cobertura': 3,
+            'estado': EstadoBloque.ACTIVO,
+        }
+
+    def enviar(self):
+        from django.urls import reverse
+
+        return self.client.post(reverse('consultorios:bloque_crear'), self.datos)
+
+    def test_un_bloque_conflictivo_muestra_un_aviso_y_no_guarda(self):
+        respuesta = self.enviar()
+
+        self.assertEqual(respuesta.status_code, 200)
+        errores = respuesta.context['form'].non_field_errors()
+        self.assertEqual(len(errores), 1, list(errores))
+        self.assertContains(respuesta, str(errores[0]), count=1)
+        self.assertEqual(BloqueHorario.objects.count(), 1)
+
+    def test_bloques_distintos_con_igual_texto_se_distinguen(self):
+        self.bloque.fecha_fin_vigencia = date(2026, 12, 31)
+        self.bloque.save(update_fields=['fecha_fin_vigencia'])
+        segundo = BloqueHorario.objects.create(
+            consultorio=self.consultorio, profesional_interno=self.otro,
+            dia_semana=DiaSemana.MARTES, hora_inicio=time(16), hora_fin=time(18),
+            fecha_inicio_vigencia=date(2027, 1, 1),
+        )
+
+        respuesta = self.enviar()
+
+        errores = respuesta.context['form'].non_field_errors()
+        self.assertEqual(len(errores), 2, list(errores))
+        self.assertTrue(any(f'#{self.bloque.pk}' in error for error in errores))
+        self.assertTrue(any(f'#{segundo.pk}' in error for error in errores))
+        self.assertEqual(BloqueHorario.objects.count(), 2)
+
+    def test_conflictos_de_sala_y_profesional_no_se_ocultan(self):
+        self.datos['profesional_interno'] = self.otro.pk
+
+        respuesta = self.enviar()
+
+        errores = respuesta.context['form'].non_field_errors()
+        self.assertEqual(len(errores), 2, list(errores))
+        self.assertTrue(any('Conflicto en' in error for error in errores))
+        self.assertTrue(any('Conflicto de profesional' in error for error in errores))
+        self.assertEqual(BloqueHorario.objects.count(), 1)
+
+    def test_bloque_pausado_con_conflicto_sigue_rechazado(self):
+        self.datos['estado'] = EstadoBloque.PAUSADO
+
+        respuesta = self.enviar()
+
+        self.assertEqual(len(respuesta.context['form'].non_field_errors()), 1)
+        self.assertEqual(BloqueHorario.objects.count(), 1)
+
+    def test_edicion_conflictiva_muestra_un_aviso_y_no_modifica_bloque(self):
+        from django.urls import reverse
+
+        editable = BloqueHorario.objects.create(
+            consultorio=self.consultorio, profesional_interno=self.profesional,
+            dia_semana=DiaSemana.MARTES, hora_inicio=time(14), hora_fin=time(15),
+            fecha_inicio_vigencia=date(2026, 12, 1),
+        )
+
+        respuesta = self.client.post(
+            reverse('consultorios:bloque_editar', args=[editable.pk]), self.datos,
+        )
+
+        self.assertEqual(len(respuesta.context['form'].non_field_errors()), 1)
+        editable.refresh_from_db()
+        self.assertEqual(editable.hora_fin, time(15))
+
+    def test_bloque_sin_superposicion_se_guarda(self):
+        self.datos['hora_fin'] = '16:00'
+
+        respuesta = self.enviar()
+
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertEqual(BloqueHorario.objects.count(), 2)
+
+
+class BuscarDisponibilidadBloqueTest(TestCase):
+    def setUp(self):
+        from django.urls import reverse
+
+        self.url = reverse('consultorios:buscar_disponibilidad')
+        self.gestor = User.objects.create_user(
+            username='busqueda_gestor', rol='administrativo', perfil_completo=True,
+        )
+        self.profesional = User.objects.create_user(
+            username='busqueda_profesional', rol='medico_staff', perfil_completo=True,
+        )
+        self.client.force_login(self.gestor)
+        self.im13 = Consultorio.objects.create(nombre='IM13 ficticio')
+        self.libre = Consultorio.objects.create(nombre='Sala libre ficticia')
+        self.sin_equipo = Consultorio.objects.create(nombre='Sala sin equipo ficticia')
+        for sala in (self.im13, self.libre):
+            equipo = EquipoImagen.objects.create(
+                nombre=f'Ecógrafo {sala.nombre}', area=AreaServicio.ECOGRAFIA,
+            )
+            AsignacionEquipoConsultorio.objects.create(
+                consultorio=sala, equipo=equipo, es_permanente=True,
+                fecha_inicio=date(2026, 12, 1),
+            )
+        self.bloque = BloqueHorario.objects.create(
+            consultorio=self.im13, profesional_interno=self.profesional,
+            dia_semana=DiaSemana.MARTES, hora_inicio=time(16), hora_fin=time(18),
+            fecha_inicio_vigencia=date(2026, 12, 1),
+            frecuencia='QUINCENAL', fecha_referencia_recurrencia=date(2026, 12, 15),
+        )
+        self.datos = {
+            'dia_semana': DiaSemana.MARTES,
+            'hora_inicio': '14:00',
+            'hora_fin': '17:00',
+            'fecha_inicio_vigencia': '2026-12-15',
+            'fecha_fin_vigencia': '2026-12-22',
+            'frecuencia': 'SEMANAL',
+        }
+
+    def buscar(self, **cambios):
+        return self.client.get(self.url, {**self.datos, **cambios})
+
+    def test_salas_y_franjas_difieren_por_semana(self):
+        respuesta = self.buscar()
+        self.assertEqual(respuesta.status_code, 200)
+        datos = respuesta.json()
+        self.assertEqual(datos['fechas'], ['2026-12-15', '2026-12-22'])
+        salas = {sala['nombre']: sala for sala in datos['consultorios']}
+        im13 = salas[self.im13.nombre]
+        self.assertEqual(im13['estado'], 'parcial')
+        self.assertEqual(im13['franjas'], [{'inicio': '14:00', 'fin': '16:00'}])
+        self.assertEqual(im13['dias'][0]['estado'], 'parcial')
+        self.assertIn(f'#{self.bloque.pk}', im13['dias'][0]['motivos'][0])
+        self.assertEqual(im13['dias'][1]['estado'], 'libre')
+        self.assertEqual(salas[self.libre.nombre]['estado'], 'libre')
+        self.assertEqual(salas[self.libre.nombre]['franjas'], [{'inicio': '14:00', 'fin': '17:00'}])
+        self.assertEqual(salas[self.sin_equipo.nombre]['estado'], 'bloqueado')
+        self.assertIn('Sin ecógrafo', salas[self.sin_equipo.nombre]['dias'][0]['motivos'][0])
+        self.assertEqual(BloqueHorario.objects.count(), 1)
+
+    def test_referencia_quincenal_selecciona_solo_sus_fechas(self):
+        a = self.buscar(
+            frecuencia='QUINCENAL', fecha_referencia_recurrencia='2026-12-15',
+            fecha_fin_vigencia='2026-12-29',
+        ).json()
+        b = self.buscar(
+            frecuencia='QUINCENAL', fecha_referencia_recurrencia='2026-12-22',
+            fecha_fin_vigencia='2026-12-29',
+        ).json()
+        self.assertEqual(a['fechas'], ['2026-12-15', '2026-12-29'])
+        self.assertEqual(b['fechas'], ['2026-12-22'])
+        sala_a = next(s for s in a['consultorios'] if s['id'] == self.im13.pk)
+        sala_b = next(s for s in b['consultorios'] if s['id'] == self.im13.pk)
+        self.assertEqual(sala_a['estado'], 'parcial')
+        self.assertEqual(sala_b['estado'], 'libre')
+
+    def test_franja_elegible_es_la_interseccion_de_las_fechas(self):
+        BloqueHorario.objects.create(
+            consultorio=self.im13, profesional_interno=self.profesional,
+            dia_semana=DiaSemana.MARTES, hora_inicio=time(14), hora_fin=time(15),
+            fecha_inicio_vigencia=date(2026, 12, 1),
+            frecuencia='QUINCENAL', fecha_referencia_recurrencia=date(2026, 12, 22),
+        )
+        sala = next(s for s in self.buscar().json()['consultorios'] if s['id'] == self.im13.pk)
+        self.assertEqual(sala['dias'][0]['franjas'], [{'inicio': '14:00', 'fin': '16:00'}])
+        self.assertEqual(sala['dias'][1]['franjas'], [{'inicio': '15:00', 'fin': '17:00'}])
+        self.assertEqual(sala['franjas'], [{'inicio': '15:00', 'fin': '16:00'}])
+
+    def test_sin_fin_limita_y_explica_el_periodo(self):
+        datos = self.buscar(fecha_fin_vigencia='').json()
+        self.assertTrue(datos['truncado'])
+        self.assertEqual(datos['desde'], '2026-12-15')
+        self.assertEqual(datos['hasta'], '2027-03-08')
+        self.assertEqual(len(datos['fechas']), 12)
+
+    def test_equipo_desconocido_o_compartido_no_se_presenta_como_libre(self):
+        equipo = self.libre.asignaciones_equipos.get().equipo
+        AsignacionEquipoConsultorio.objects.create(
+            consultorio=self.im13, equipo=equipo, es_permanente=True,
+            fecha_inicio=date(2026, 12, 1),
+        )
+        desconocido = EquipoImagen.objects.create(nombre='Equipo sin área', area=AreaServicio.OTRO)
+        AsignacionEquipoConsultorio.objects.create(
+            consultorio=self.sin_equipo, equipo=desconocido, es_permanente=True,
+            fecha_inicio=date(2026, 12, 1),
+        )
+        salas = {s['id']: s for s in self.buscar().json()['consultorios']}
+        for sala in (self.libre, self.sin_equipo):
+            self.assertEqual(salas[sala.pk]['estado'], 'bloqueado')
+            self.assertIn('Sin datos', salas[sala.pk]['dias'][0]['motivos'][0])
+
+    def test_equipo_fuera_de_servicio_y_asignacion_temporal(self):
+        asignacion = self.libre.asignaciones_equipos.get()
+        asignacion.es_permanente = False
+        asignacion.fecha_fin = date(2026, 12, 15)
+        asignacion.save()
+        salas = {s['id']: s for s in self.buscar().json()['consultorios']}
+        self.assertEqual(salas[self.libre.pk]['dias'][0]['estado'], 'libre')
+        self.assertEqual(salas[self.libre.pk]['dias'][1]['estado'], 'bloqueado')
+        self.assertFalse(salas[self.libre.pk]['franjas'])
+        asignacion.equipo.en_servicio = False
+        asignacion.equipo.save()
+        salas = {s['id']: s for s in self.buscar().json()['consultorios']}
+        self.assertIn('fuera de servicio', salas[self.libre.pk]['dias'][0]['motivos'][0])
+
+    def test_equipo_utilizado_en_otra_sala_se_considera_dato_inconsistente(self):
+        equipo = self.libre.asignaciones_equipos.get().equipo
+        self.bloque.equipo = equipo
+        self.bloque.save(update_fields=['equipo'])
+        salas = {s['id']: s for s in self.buscar().json()['consultorios']}
+        sala = salas[self.libre.pk]
+        self.assertEqual(sala['dias'][0]['estado'], 'bloqueado')
+        self.assertIn('Sin datos', sala['dias'][0]['motivos'][0])
+        self.assertEqual(sala['dias'][1]['estado'], 'libre')
+        self.assertFalse(sala['franjas'])
+
+    def test_guardar_rechaza_conflicto_fuera_del_horizonte_buscado(self):
+        from django.urls import reverse
+
+        BloqueHorario.objects.create(
+            consultorio=self.libre, profesional_interno=self.profesional,
+            dia_semana=DiaSemana.MARTES, hora_inicio=time(16), hora_fin=time(18),
+            fecha_inicio_vigencia=date(2027, 4, 6),
+        )
+        datos = self.buscar(fecha_fin_vigencia='').json()
+        sala = next(s for s in datos['consultorios'] if s['id'] == self.libre.pk)
+        self.assertTrue(datos['truncado'])
+        self.assertEqual(sala['estado'], 'libre')
+        nuevo = User.objects.create_user(
+            username='busqueda_nuevo', rol='medico_staff', perfil_completo=True,
+        )
+        respuesta = self.client.post(reverse('consultorios:bloque_crear'), {
+            **self.datos, 'fecha_fin_vigencia': '', 'consultorio': self.libre.pk,
+            'tipo_titular': 'NOMINAL', 'profesional_interno': nuevo.pk,
+            'tipo_actividad': 'ECO_GENERAL', 'tipo_lista': 'LISTA_STAFF',
+            'prioridad_cobertura': 3, 'estado': EstadoBloque.ACTIVO,
+        })
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertTrue(respuesta.context['form'].non_field_errors())
+        self.assertEqual(BloqueHorario.objects.count(), 2)
+
+    def test_rechaza_referencia_invalida_y_usuarios_sin_permiso(self):
+        respuesta = self.buscar(frecuencia='QUINCENAL', fecha_referencia_recurrencia='2026-12-16')
+        self.assertEqual(respuesta.status_code, 400)
+        self.assertIn('fecha_referencia_recurrencia', respuesta.json()['errores'])
+        self.client.force_login(User.objects.create_user(
+            username='busqueda_residente', rol='medico_residente', perfil_completo=True,
+        ))
+        self.assertEqual(self.buscar().status_code, 403)
+
+
 class ProfesionalExternoBloquesTest(TestCase):
     def setUp(self):
         self.gestor = User.objects.create_user(

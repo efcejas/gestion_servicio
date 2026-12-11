@@ -13,11 +13,12 @@ Estado actual:
 import hashlib
 
 from django.contrib.auth import get_user_model
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from django.db import transaction
 from django.db.models import Count, Q
 from django.utils import timezone
+from equipos.models import AreaServicio
 
 from consultorios.models import (
     AsignacionEquipoConsultorio,
@@ -71,6 +72,143 @@ PALETA_PROFESIONALES = [
 
 def bloque_es_blando(bloque: BloqueHorario) -> bool:
     return bloque.tipo_titular in TIPOS_TITULAR_BLANDO
+
+
+def _franjas_libres(inicio, fin, bloques):
+    cursor = inicio
+    libres = []
+    for bloque in sorted(bloques, key=lambda item: item.hora_inicio):
+        if bloque.hora_fin <= cursor or bloque.hora_inicio >= fin:
+            continue
+        if bloque.hora_inicio > cursor:
+            libres.append((cursor, min(bloque.hora_inicio, fin)))
+        cursor = max(cursor, bloque.hora_fin)
+        if cursor >= fin:
+            break
+    if cursor < fin:
+        libres.append((cursor, fin))
+    return [{'inicio': desde.strftime('%H:%M'), 'fin': hasta.strftime('%H:%M')} for desde, hasta in libres]
+
+
+def buscar_disponibilidad_bloque(*, dia_semana, hora_inicio, hora_fin,
+                                 fecha_inicio_vigencia, fecha_fin_vigencia,
+                                 frecuencia, fecha_referencia_recurrencia):
+    """Evalúa ocurrencias y equipamiento registrado, sin reservar recursos."""
+    dias_maximos = 365 * 5 if fecha_fin_vigencia else 83
+    margen = min(dias_maximos, (date.max - fecha_inicio_vigencia).days)
+    limite = fecha_inicio_vigencia + timedelta(days=margen)
+    hasta = min(fecha_fin_vigencia, limite) if fecha_fin_vigencia else limite
+    truncado = not fecha_fin_vigencia or fecha_fin_vigencia > hasta
+    dias_primera = (dia_semana - fecha_inicio_vigencia.weekday()) % 7
+    fechas = []
+    if dias_primera <= (hasta - fecha_inicio_vigencia).days:
+        fecha = fecha_inicio_vigencia + timedelta(days=dias_primera)
+        while fecha <= hasta:
+            if frecuencia != FrecuenciaBloque.QUINCENAL or (
+                fecha - fecha_referencia_recurrencia
+            ).days % 14 == 0:
+                fechas.append(fecha)
+            if (hasta - fecha).days < 7:
+                break
+            fecha += timedelta(days=7)
+
+    consultorios = list(Consultorio.objects.activos().order_by('nombre'))
+    asignaciones = list(
+        AsignacionEquipoConsultorio.objects.select_related('equipo')
+        .filter(fecha_inicio__lte=hasta)
+        .filter(Q(es_permanente=True) | Q(fecha_fin__isnull=True) | Q(fecha_fin__gte=fecha_inicio_vigencia))
+    )
+    bloques = list(
+        BloqueHorario.objects.activos()
+        .filter(dia_semana=dia_semana, hora_inicio__lt=hora_fin, hora_fin__gt=hora_inicio,
+                fecha_inicio_vigencia__lte=hasta)
+        .filter(Q(fecha_fin_vigencia__isnull=True) | Q(fecha_fin_vigencia__gte=fecha_inicio_vigencia))
+        .select_related('profesional_interno', 'profesional_externo', 'profesional_asignado_temporal')
+    )
+
+    resultados = []
+    for consultorio in consultorios:
+        dias = []
+        todos_bloqueos = {}
+        equipo_en_todas = bool(fechas)
+        for fecha in fechas:
+            vigentes = [
+                asignacion for asignacion in asignaciones
+                if asignacion.fecha_inicio <= fecha and (
+                    asignacion.es_permanente or not asignacion.fecha_fin or fecha <= asignacion.fecha_fin
+                )
+            ]
+            asignados = [a for a in vigentes if a.consultorio_id == consultorio.pk]
+            equipos = []
+            datos_incompletos = False
+            fuera_servicio = False
+            for asignacion in asignados:
+                equipo = asignacion.equipo
+                if equipo.area not in AreaServicio.values or equipo.area == AreaServicio.OTRO or (
+                    not asignacion.es_permanente and not asignacion.fecha_fin
+                ):
+                    datos_incompletos = True
+                    continue
+                if equipo.area != AreaServicio.ECOGRAFIA:
+                    continue
+                if any(a.equipo_id == equipo.pk and a.consultorio_id != consultorio.pk for a in vigentes):
+                    datos_incompletos = True
+                    continue
+                if any(
+                    bloque.equipo_id == equipo.pk and bloque.consultorio_id != consultorio.pk
+                    and bloque.esta_vigente(fecha)
+                    for bloque in bloques
+                ):
+                    datos_incompletos = True
+                    continue
+                if not equipo.en_servicio:
+                    fuera_servicio = True
+                    continue
+                equipos.append(equipo.nombre)
+
+            conflictos = [
+                bloque for bloque in bloques
+                if bloque.consultorio_id == consultorio.pk and bloque.esta_vigente(fecha)
+            ]
+            motivos = [
+                f'Solapamiento: bloque #{bloque.pk}, {bloque.nombre_profesional()}, '
+                f'{bloque.hora_inicio:%H:%M}–{bloque.hora_fin:%H:%M}.'
+                for bloque in conflictos
+            ]
+            if not equipos:
+                equipo_en_todas = False
+                if datos_incompletos:
+                    motivos.append('Sin datos confiables del equipo o asignaciones contradictorias.')
+                elif fuera_servicio:
+                    motivos.append('Ecógrafo fuera de servicio.')
+                else:
+                    motivos.append('Sin ecógrafo compatible asignado para esta fecha.')
+            libres = _franjas_libres(hora_inicio, hora_fin, conflictos) if equipos else []
+            estado = (
+                'bloqueado' if not libres else
+                'libre' if not conflictos else 'parcial'
+            )
+            dias.append({
+                'fecha': fecha.isoformat(), 'estado': estado, 'franjas': libres,
+                'motivos': motivos, 'equipos': sorted(set(equipos)),
+            })
+            todos_bloqueos.update({bloque.pk: bloque for bloque in conflictos})
+
+        comunes = _franjas_libres(hora_inicio, hora_fin, todos_bloqueos.values()) if equipo_en_todas else []
+        estado = (
+            'bloqueado' if not comunes else
+            'libre' if not todos_bloqueos else 'parcial'
+        )
+        resultados.append({
+            'id': consultorio.pk, 'nombre': consultorio.nombre, 'estado': estado,
+            'franjas': comunes, 'dias': dias,
+        })
+
+    return {
+        'desde': fecha_inicio_vigencia.isoformat(), 'hasta': hasta.isoformat(),
+        'truncado': truncado, 'fechas': [fecha.isoformat() for fecha in fechas],
+        'consultorios': resultados,
+    }
 
 
 def color_profesional_bloque(bloque: BloqueHorario):

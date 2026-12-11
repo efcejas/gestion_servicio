@@ -75,14 +75,9 @@
             <div class="p-2 bg-blue-100 rounded-lg text-blue-600">
               <i class="fas fa-clock text-sm"></i>
             </div>
-            <h2 class="text-sm font-semibold text-gray-800">Horario y lugar</h2>
+            <h2 class="text-sm font-semibold text-gray-800">Horario y vigencia</h2>
           </div>
           <div class="p-6 grid grid-cols-2 gap-4">
-            <div>
-              <label class="block text-sm font-semibold text-gray-700 mb-1">Consultorio</label>
-              {{ form.consultorio }}
-              {% if form.consultorio.errors %}<p class="text-xs text-red-600 mt-1">{{ form.consultorio.errors.0 }}</p>{% endif %}
-            </div>
             <div>
               <label class="block text-sm font-semibold text-gray-700 mb-1">Día de semana</label>
               {{ form.dia_semana }}
@@ -97,6 +92,43 @@
               <label class="block text-sm font-semibold text-gray-700 mb-1">Hora fin</label>
               {{ form.hora_fin }}
               {% if form.hora_fin.errors %}<p class="text-xs text-red-600 mt-1">{{ form.hora_fin.errors.0 }}</p>{% endif %}
+            </div>
+            <div>
+              <label class="block text-sm font-semibold text-gray-700 mb-1">Inicio de vigencia</label>
+              {{ form.fecha_inicio_vigencia }}
+              {% if form.fecha_inicio_vigencia.errors %}<p class="text-xs text-red-600 mt-1">{{ form.fecha_inicio_vigencia.errors.0 }}</p>{% endif %}
+            </div>
+            <div>
+              <label class="block text-sm font-semibold text-gray-700 mb-1">Fin de vigencia <span class="text-gray-400 font-normal">(opcional)</span></label>
+              {{ form.fecha_fin_vigencia }}
+              {% if form.fecha_fin_vigencia.errors %}<p class="text-xs text-red-600 mt-1">{{ form.fecha_fin_vigencia.errors.0 }}</p>{% endif %}
+            </div>
+            <div>
+              <label class="block text-sm font-semibold text-gray-700 mb-1">Frecuencia</label>
+              {{ form.frecuencia }}
+              <p class="mt-1 text-xs text-gray-500">Semanal o en semanas alternas.</p>
+              {% if form.frecuencia.errors %}<p class="text-xs text-red-600 mt-1">{{ form.frecuencia.errors.0 }}</p>{% endif %}
+            </div>
+            <div>
+              <label class="block text-sm font-semibold text-gray-700 mb-1">Próxima agenda de referencia</label>
+              {{ form.fecha_referencia_recurrencia }}
+              <p class="mt-1 text-xs text-gray-500">Para cada 15 días, esta fecha define la semana inicial.</p>
+              {% if form.fecha_referencia_recurrencia.errors %}<p class="text-xs text-red-600 mt-1">{{ form.fecha_referencia_recurrencia.errors.0 }}</p>{% endif %}
+            </div>
+            {% if not object %}
+            <div class="col-span-2 rounded-lg border border-blue-200 bg-blue-50 p-4">
+              <p class="text-sm text-blue-900">Completá día, horario y vigencia antes de buscar un consultorio.</p>
+              <button type="button" id="buscar-disponibilidad" data-url="{% url 'consultorios:buscar_disponibilidad' %}"
+                      class="mt-3 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800">
+                Buscar disponibilidad
+              </button>
+              <div id="resultado-disponibilidad" class="mt-3 space-y-3 text-sm text-gray-800" aria-live="polite"></div>
+            </div>
+            {% endif %}
+            <div class="col-span-2">
+              <label class="block text-sm font-semibold text-gray-700 mb-1">Consultorio</label>
+              {{ form.consultorio }}
+              {% if form.consultorio.errors %}<p class="text-xs text-red-600 mt-1">{{ form.consultorio.errors.0 }}</p>{% endif %}
             </div>
           </div>
         </div>
@@ -185,26 +217,6 @@
                 {{ form.permite_cobertura_residente }}
                 <span>Permite cobertura por residentes</span>
               </label>
-            </div>
-            <div>
-              <label class="block text-sm font-semibold text-gray-700 mb-1">Inicio de vigencia</label>
-              {{ form.fecha_inicio_vigencia }}
-            </div>
-            <div>
-              <label class="block text-sm font-semibold text-gray-700 mb-1">Fin de vigencia <span class="text-gray-400 font-normal">(opcional)</span></label>
-              {{ form.fecha_fin_vigencia }}
-            </div>
-            <div>
-              <label class="block text-sm font-semibold text-gray-700 mb-1">Frecuencia</label>
-              {{ form.frecuencia }}
-              <p class="mt-1 text-xs text-gray-500">Semanal o en semanas alternas.</p>
-              {% if form.frecuencia.errors %}<p class="text-xs text-red-600 mt-1">{{ form.frecuencia.errors.0 }}</p>{% endif %}
-            </div>
-            <div>
-              <label class="block text-sm font-semibold text-gray-700 mb-1">Próxima agenda de referencia</label>
-              {{ form.fecha_referencia_recurrencia }}
-              <p class="mt-1 text-xs text-gray-500">Para cada 15 días, esta fecha define la semana inicial.</p>
-              {% if form.fecha_referencia_recurrencia.errors %}<p class="text-xs text-red-600 mt-1">{{ form.fecha_referencia_recurrencia.errors.0 }}</p>{% endif %}
             </div>
           </div>
         </div>
@@ -317,6 +329,139 @@
     diaSemana.addEventListener('change', actualizarReferencia);
     inicioVigencia.addEventListener('change', actualizarReferencia);
     actualizarReferencia();
+  })();
+
+  (function () {
+    const boton = document.getElementById('buscar-disponibilidad');
+    const resultado = document.getElementById('resultado-disponibilidad');
+    if (!boton || !resultado) return;
+
+    const campos = [
+      'dia_semana', 'hora_inicio', 'hora_fin', 'fecha_inicio_vigencia',
+      'fecha_fin_vigencia', 'frecuencia', 'fecha_referencia_recurrencia',
+    ];
+    let version = 0;
+    function elemento(tag, texto, clase) {
+      const nodo = document.createElement(tag);
+      nodo.textContent = texto;
+      if (clase) nodo.className = clase;
+      return nodo;
+    }
+    function fechaLegible(fecha) {
+      return fecha.split('-').reverse().join('/');
+    }
+    function textoFranjas(franjas) {
+      return franjas.map(function (franja) {
+        return `${franja.inicio}–${franja.fin}`;
+      }).join(', ');
+    }
+    campos.forEach(function (nombre) {
+      const campo = document.getElementById(`id_${nombre}`);
+      campo.addEventListener('change', function () {
+        version += 1;
+        resultado.replaceChildren();
+      });
+    });
+
+    boton.addEventListener('click', async function () {
+      const busqueda = ++version;
+      const params = new URLSearchParams();
+      campos.forEach(function (nombre) {
+        params.set(nombre, document.getElementById(`id_${nombre}`).value);
+      });
+      resultado.replaceChildren(elemento('p', 'Buscando disponibilidad…'));
+      try {
+        const respuesta = await fetch(`${boton.dataset.url}?${params.toString()}`, {
+          headers: { 'Accept': 'application/json' },
+        });
+        const datos = await respuesta.json();
+        if (busqueda !== version) return;
+        resultado.replaceChildren();
+        if (!respuesta.ok) {
+          const errores = datos.errores
+            ? Object.values(datos.errores).flat().map(function (error) { return error.message; })
+            : ['No se pudo consultar la disponibilidad.'];
+          errores.forEach(function (error) {
+            resultado.appendChild(elemento('p', error, 'text-red-700'));
+          });
+          return;
+        }
+
+        resultado.appendChild(elemento(
+          'p',
+          `Período revisado: ${fechaLegible(datos.desde)} al ${fechaLegible(datos.hasta)}. `
+            + `${datos.fechas.length} fecha${datos.fechas.length === 1 ? '' : 's'} de agenda.`
+            + (datos.truncado ? ' No se verificaron fechas posteriores.' : ''),
+          'font-semibold'
+        ));
+        resultado.appendChild(elemento(
+          'p',
+          'Se usa cualquier ecógrafo compatible registrado en la sala y su estado actual, no el equipo seleccionado en el formulario. '
+            + 'No se conocen mantenimientos futuros ni compatibilidad específica por práctica. '
+            + 'La agenda del profesional se controla al guardar.',
+          'text-xs text-gray-600'
+        ));
+        if (!datos.consultorios.length) {
+          resultado.appendChild(elemento('p', 'No hay consultorios activos registrados.'));
+        }
+        datos.consultorios.forEach(function (consultorio) {
+          const tarjeta = elemento('div', '', 'rounded-lg border border-gray-200 bg-white p-3');
+          const etiquetas = {
+            libre: 'Libre en las fechas revisadas',
+            parcial: 'Franja parcial común',
+            bloqueado: 'Sin franja común disponible',
+          };
+          tarjeta.appendChild(elemento('p', `${consultorio.nombre} — ${etiquetas[consultorio.estado]}`, 'font-semibold'));
+          const primerBloqueo = consultorio.dias.find(function (dia) { return dia.motivos.length; });
+          if (primerBloqueo) {
+            tarjeta.appendChild(elemento(
+              'p', `${fechaLegible(primerBloqueo.fecha)}: ${primerBloqueo.motivos.join(' ')}`,
+              'mt-1 text-xs text-amber-800'
+            ));
+          }
+          consultorio.franjas.forEach(function (franja) {
+            const elegir = elemento('button', `Elegir ${franja.inicio}–${franja.fin}`,
+              'mr-2 mt-2 rounded border border-emerald-600 px-3 py-1 text-emerald-800 hover:bg-emerald-50');
+            elegir.type = 'button';
+            elegir.addEventListener('click', function () {
+              document.getElementById('id_consultorio').value = String(consultorio.id);
+              document.getElementById('id_hora_inicio').value = franja.inicio;
+              document.getElementById('id_hora_fin').value = franja.fin;
+              version += 1;
+              resultado.replaceChildren(elemento(
+                'p',
+                `Seleccionado ${consultorio.nombre}, ${franja.inicio}–${franja.fin}. `
+                  + `Revisado del ${fechaLegible(datos.desde)} al ${fechaLegible(datos.hasta)}. `
+                  + (datos.truncado ? 'No se verificaron fechas posteriores. ' : '')
+                  + 'Revisá el equipo elegido y los demás datos; la selección no reserva ni guarda.',
+                'font-semibold text-emerald-800'
+              ));
+            });
+            tarjeta.appendChild(elegir);
+          });
+          const detalles = document.createElement('details');
+          detalles.className = 'mt-2 text-xs';
+          detalles.appendChild(elemento('summary', 'Ver fechas, equipos y bloqueos', 'cursor-pointer font-semibold'));
+          const lista = elemento('ul', '', 'mt-2 space-y-1');
+          consultorio.dias.forEach(function (dia) {
+            let texto = `${fechaLegible(dia.fecha)}: `;
+            texto += dia.franjas.length ? `libre ${textoFranjas(dia.franjas)}.` : 'sin franja disponible.';
+            if (dia.equipos.length) texto += ` Equipo: ${dia.equipos.join(', ')}.`;
+            if (dia.motivos.length) texto += ` ${dia.motivos.join(' ')}`;
+            lista.appendChild(elemento('li', texto));
+          });
+          detalles.appendChild(lista);
+          tarjeta.appendChild(detalles);
+          resultado.appendChild(tarjeta);
+        });
+      } catch (error) {
+        if (busqueda === version) {
+          resultado.replaceChildren(elemento(
+            'p', 'No se pudo consultar la disponibilidad. Intentá nuevamente.', 'text-red-700'
+          ));
+        }
+      }
+    });
   })();
 </script>
 {% endblock %}

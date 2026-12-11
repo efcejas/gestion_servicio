@@ -19,6 +19,7 @@ urlpatterns = [
 
     # Gestión de bloques
     path('bloques/nuevo/', views.BloqueHorarioCreateView.as_view(), name='bloque_crear'),
+    path('bloques/disponibilidad/', views.buscar_disponibilidad, name='buscar_disponibilidad'),
     path('bloques/<int:pk>/editar/', views.BloqueHorarioUpdateView.as_view(), name='bloque_editar'),
     path('bloques/<int:pk>/eliminar/', views.BloqueHorarioDeleteView.as_view(), name='bloque_eliminar'),
     path('bloques/<int:pk>/migrar/', views.MigracionAgendaView.as_view(), name='migrar_agenda'),

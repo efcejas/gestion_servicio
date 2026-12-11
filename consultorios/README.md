@@ -87,6 +87,19 @@ Bloques blandos pausados
 
 ## ➕ Crear Bloque desde Grilla
 
+En **Nuevo bloque**, completa día, horario, vigencia y frecuencia antes de
+usar **Buscar disponibilidad**. La búsqueda muestra fechas efectivas,
+consultorios con franja completa o parcial común y motivos de bloqueo.
+Elegir una opción solo completa consultorio y horario; al guardar se vuelven
+a validar los conflictos. Si la vigencia es abierta, se revisan 12 semanas;
+para períodos extensos, se revisan hasta cinco años. El resultado indica
+si quedan fechas posteriores sin comprobar.
+
+La búsqueda considera ecógrafos registrados en el área Ecografía, en servicio
+y asignados a la sala para cada fecha. Las asignaciones contradictorias o con
+datos incompletos no se consideran disponibles. El estado es el actual: el
+sistema no registra mantenimiento futuro ni compatibilidad por práctica.
+
 ### Opción A: Franja Libre
 ```
 Grilla → Ver franjas libres → [Tomar] en franja elegida

@@ -38,11 +38,12 @@ from .models import (
     TipoTitularBloque,
 )
 from .utils import ConflictDetector
-from .forms import BloqueHorarioForm, AusenciaCoberturaForm, ConsultorioForm, ProfesionalExternoForm
+from .forms import BuscarDisponibilidadForm, BloqueHorarioForm, AusenciaCoberturaForm, ConsultorioForm, ProfesionalExternoForm
 from .forms import MigracionAgendaForm
 from .services import (
     ConsultoriosError,
     aplicar_migracion_agenda,
+    buscar_disponibilidad_bloque,
     eventos_agenda_consultorio,
     obtener_disponibilidad_en_vivo,
     reactivar_bloque_blando_migrado,
@@ -250,6 +251,21 @@ class GestionBloquesMixin(LoginRequiredMixin, UserPassesTestMixin):
 
     def test_func(self):
         return usuario_puede_gestionar_bloques(self.request.user)
+
+
+@login_required
+def buscar_disponibilidad(request):
+    if not usuario_puede_gestionar_bloques(request.user):
+        raise PermissionDenied
+    form = BuscarDisponibilidadForm(request.GET)
+    if not form.is_valid():
+        return JsonResponse({'errores': form.errors.get_json_data()}, status=400)
+    resultado = buscar_disponibilidad_bloque(**form.cleaned_data)
+    if not resultado['fechas']:
+        return JsonResponse({
+            'errores': {'__all__': [{'message': 'No hay fechas de agenda en el período indicado.'}]}
+        }, status=400)
+    return JsonResponse(resultado)
 
 
 class ConsultoriosListView(LoginRequiredMixin, ListView):

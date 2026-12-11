@@ -134,7 +134,7 @@ class ConflictDetector:
             for conflicto in conflictos_consultorio:
                 prof_nombre = conflicto.nombre_profesional()
                 resultado['mensajes'].append(
-                    f"Conflicto en {consultorio.nombre}: {prof_nombre} ya tiene un bloque "
+                    f"Conflicto en {consultorio.nombre}: {prof_nombre} ya tiene el bloque #{conflicto.pk} "
                     f"el {conflicto.get_dia_semana_display()} de {conflicto.hora_inicio} a {conflicto.hora_fin}"
                 )
         
@@ -180,7 +180,7 @@ class ConflictDetector:
             
             for conflicto in conflictos_profesional:
                 resultado['mensajes'].append(
-                    f"Conflicto de profesional: {prof_nombre} ya está asignado en "
+                    f"Conflicto de profesional: {prof_nombre} ya está asignado en el bloque #{conflicto.pk} de "
                     f"{conflicto.consultorio.nombre} el {conflicto.get_dia_semana_display()} "
                     f"de {conflicto.hora_inicio} a {conflicto.hora_fin}"
                 )
