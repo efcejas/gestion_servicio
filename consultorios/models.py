@@ -293,6 +293,11 @@ class EstadoBloque(models.TextChoices):
     FINALIZADO = 'FINALIZADO', 'Finalizado'
 
 
+class FrecuenciaBloque(models.TextChoices):
+    SEMANAL = 'SEMANAL', 'Todas las semanas'
+    QUINCENAL = 'QUINCENAL', 'Cada 15 días'
+
+
 class DiaSemana(models.IntegerChoices):
     """Días de la semana (0=Lunes, 6=Domingo)"""
     LUNES = 0, 'Lunes'
@@ -384,6 +389,19 @@ class BloqueHorario(models.Model):
         blank=True,
         null=True,
         help_text="Fecha hasta la cual este bloque está vigente (vacío = indefinido)"
+    )
+
+    frecuencia = models.CharField(
+        max_length=20,
+        choices=FrecuenciaBloque.choices,
+        default=FrecuenciaBloque.SEMANAL,
+        help_text="Frecuencia con la que se repite el bloque"
+    )
+
+    fecha_referencia_recurrencia = models.DateField(
+        blank=True,
+        null=True,
+        help_text="Próxima fecha real del bloque usada como referencia para la recurrencia"
     )
     
     # Tipo de actividad y estado
@@ -514,6 +532,31 @@ class BloqueHorario(models.Model):
                 "La fecha de inicio de vigencia no puede ser posterior a la fecha de fin."
             )
 
+        if self.frecuencia == FrecuenciaBloque.QUINCENAL:
+            if not self.fecha_referencia_recurrencia:
+                raise ValidationError({
+                    'fecha_referencia_recurrencia':
+                        'La frecuencia quincenal requiere una próxima fecha de referencia.'
+                })
+            if self.fecha_referencia_recurrencia.weekday() != self.dia_semana:
+                raise ValidationError({
+                    'fecha_referencia_recurrencia':
+                        'La fecha de referencia debe coincidir con el día de semana del bloque.'
+                })
+            if self.fecha_referencia_recurrencia < self.fecha_inicio_vigencia:
+                raise ValidationError({
+                    'fecha_referencia_recurrencia':
+                        'La fecha de referencia no puede ser anterior al inicio de vigencia.'
+                })
+            if (
+                self.fecha_fin_vigencia
+                and self.fecha_referencia_recurrencia > self.fecha_fin_vigencia
+            ):
+                raise ValidationError({
+                    'fecha_referencia_recurrencia':
+                        'La fecha de referencia debe estar dentro de la vigencia.'
+                })
+
         # Validaciones de clasificación operativa
         if self.tipo_lista == TipoLista.LISTA_RESIDENTE_POOL and not self.permite_cobertura_residente:
             raise ValidationError(
@@ -577,6 +620,13 @@ class BloqueHorario(models.Model):
             return False
         
         if self.fecha_fin_vigencia and fecha > self.fecha_fin_vigencia:
+            return False
+
+        if (
+            self.frecuencia == FrecuenciaBloque.QUINCENAL
+            and self.fecha_referencia_recurrencia
+            and (fecha - self.fecha_referencia_recurrencia).days % 14 != 0
+        ):
             return False
         
         return True

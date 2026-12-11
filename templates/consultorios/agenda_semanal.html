@@ -190,7 +190,7 @@
         nombre.className = 'truncate text-[11px] font-semibold text-white';
         detalle.className = 'truncate text-[10px] text-white/85';
         nombre.textContent = info.event.extendedProps.profesional;
-        detalle.textContent = `${info.event.extendedProps.horario} · ${info.event.extendedProps.tipo}`;
+        detalle.textContent = `${info.event.extendedProps.horario} · ${info.event.extendedProps.tipo} · ${info.event.extendedProps.frecuencia}`;
         wrapper.appendChild(nombre);
         wrapper.appendChild(detalle);
         if (puedeGestionar) {

@@ -194,6 +194,18 @@
               <label class="block text-sm font-semibold text-gray-700 mb-1">Fin de vigencia <span class="text-gray-400 font-normal">(opcional)</span></label>
               {{ form.fecha_fin_vigencia }}
             </div>
+            <div>
+              <label class="block text-sm font-semibold text-gray-700 mb-1">Frecuencia</label>
+              {{ form.frecuencia }}
+              <p class="mt-1 text-xs text-gray-500">Semanal o en semanas alternas.</p>
+              {% if form.frecuencia.errors %}<p class="text-xs text-red-600 mt-1">{{ form.frecuencia.errors.0 }}</p>{% endif %}
+            </div>
+            <div>
+              <label class="block text-sm font-semibold text-gray-700 mb-1">Próxima agenda de referencia</label>
+              {{ form.fecha_referencia_recurrencia }}
+              <p class="mt-1 text-xs text-gray-500">Para cada 15 días, esta fecha define la semana inicial.</p>
+              {% if form.fecha_referencia_recurrencia.errors %}<p class="text-xs text-red-600 mt-1">{{ form.fecha_referencia_recurrencia.errors.0 }}</p>{% endif %}
+            </div>
           </div>
         </div>
 
@@ -259,7 +271,7 @@
           </div>
           <div class="flex gap-3">
             <i class="fas fa-calendar-check text-emerald-400 mt-0.5 shrink-0"></i>
-            <p><span class="font-semibold text-gray-700">Vigencia:</span> el bloque sólo aparece activo entre las fechas indicadas.</p>
+            <p><span class="font-semibold text-gray-700">Vigencia:</span> el bloque sólo aparece activo entre las fechas indicadas. Para frecuencia quincenal, la próxima fecha define si pertenece a la semana A o B.</p>
           </div>
         </div>
       </div>
@@ -275,4 +287,36 @@
   </div>
 
 </div>
+<script>
+  (function () {
+    const frecuencia = document.getElementById('id_frecuencia');
+    const diaSemana = document.getElementById('id_dia_semana');
+    const inicioVigencia = document.getElementById('id_fecha_inicio_vigencia');
+    const referencia = document.getElementById('id_fecha_referencia_recurrencia');
+
+    if (!frecuencia || !diaSemana || !inicioVigencia || !referencia) return;
+
+    function proximaFechaCoincidente() {
+      if (!inicioVigencia.value || diaSemana.value === '') return '';
+      const inicio = new Date(`${inicioVigencia.value}T12:00:00`);
+      const diaDeseado = Number(diaSemana.value);
+      const diaActual = (inicio.getDay() + 6) % 7;
+      const delta = (diaDeseado - diaActual + 7) % 7;
+      inicio.setDate(inicio.getDate() + delta);
+      return `${inicio.getFullYear()}-${String(inicio.getMonth() + 1).padStart(2, '0')}-${String(inicio.getDate()).padStart(2, '0')}`;
+    }
+
+    function actualizarReferencia() {
+      if (frecuencia.value !== 'QUINCENAL') return;
+      if (!referencia.value) {
+        referencia.value = proximaFechaCoincidente();
+      }
+    }
+
+    frecuencia.addEventListener('change', actualizarReferencia);
+    diaSemana.addEventListener('change', actualizarReferencia);
+    inicioVigencia.addEventListener('change', actualizarReferencia);
+    actualizarReferencia();
+  })();
+</script>
 {% endblock %}

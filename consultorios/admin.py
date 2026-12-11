@@ -220,6 +220,8 @@ class BloqueHorarioAdmin(admin.ModelAdmin):
         'permite_cobertura_residente',
         'consultorio',
         'fecha_inicio_vigencia',
+        'frecuencia',
+        'fecha_referencia_recurrencia',
     ]
     search_fields = [
         'consultorio__nombre',
@@ -249,7 +251,12 @@ class BloqueHorarioAdmin(admin.ModelAdmin):
             'fields': ('dia_semana', 'hora_inicio', 'hora_fin', 'duracion_display')
         }),
         ('Vigencia', {
-            'fields': ('fecha_inicio_vigencia', 'fecha_fin_vigencia')
+            'fields': (
+                'fecha_inicio_vigencia',
+                'fecha_fin_vigencia',
+                'frecuencia',
+                'fecha_referencia_recurrencia',
+            )
         }),
         ('Configuración Operativa', {
             'fields': (

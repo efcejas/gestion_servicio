@@ -26,6 +26,7 @@ from consultorios.models import (
     Consultorio,
     EstadoAusenciaCobertura,
     EstadoBloque,
+    FrecuenciaBloque,
 )
 
 User = get_user_model()
@@ -81,6 +82,7 @@ def obtener_disponibilidad_en_vivo(fecha_hora=None) -> dict:
         )
         .order_by('hora_inicio')
     )
+    bloques = [bloque for bloque in bloques if bloque.esta_vigente(fecha)]
     bloques_por_consultorio = {}
     for bloque in bloques:
         bloques_por_consultorio.setdefault(bloque.consultorio_id, []).append(bloque)
@@ -227,6 +229,11 @@ def eventos_agenda_consultorio(consultorio, fecha_inicio, fecha_fin, profesional
                     'profesional': bloque.nombre_profesional(),
                     'actividad': bloque.get_tipo_actividad_display(),
                     'tipo': 'Blanda' if es_blando else 'Dura',
+                    'frecuencia': (
+                        'Cada 15 días'
+                        if bloque.frecuencia == FrecuenciaBloque.QUINCENAL
+                        else 'Semanal'
+                    ),
                     'horario': (
                         f'{bloque.hora_inicio.strftime("%H:%M")}–'
                         f'{bloque.hora_fin.strftime("%H:%M")}'
@@ -450,6 +457,11 @@ def evaluar_migracion_agenda(
         .select_related('profesional_interno', 'profesional_externo', 'profesional_asignado_temporal')
         .order_by('hora_inicio')
     )
+    bloques_conflictivos = [
+        bloque
+        for bloque in bloques_conflictivos
+        if bloque.esta_vigente(fecha_destino)
+    ]
 
     bloques_blandos = [bloque for bloque in bloques_conflictivos if _es_bloque_blando(bloque)]
     bloques_duros = [bloque for bloque in bloques_conflictivos if bloque not in bloques_blandos]
@@ -639,6 +651,8 @@ def aplicar_migracion_agenda(
             prioridad_cobertura=bloque_origen.prioridad_cobertura,
             competencia_requerida=bloque_origen.competencia_requerida,
             estado=EstadoBloque.ACTIVO,
+            frecuencia=bloque_origen.frecuencia,
+            fecha_referencia_recurrencia=fecha_destino,
             observaciones=(
                 f"{(bloque_origen.observaciones or '').strip()}\n"
                 f"[MIGRACION] Creado desde bloque #{bloque_origen.pk}."

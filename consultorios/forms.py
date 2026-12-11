@@ -14,6 +14,7 @@ from .models import (
     SolicitudAgendaExtra,
     TipoActividad,
     TipoTitularBloque,
+    FrecuenciaBloque,
 )
 from .utils import ConflictDetector
 
@@ -37,6 +38,8 @@ class BloqueHorarioForm(forms.ModelForm):
             'hora_fin',
             'fecha_inicio_vigencia',
             'fecha_fin_vigencia',
+            'frecuencia',
+            'fecha_referencia_recurrencia',
             'tipo_actividad',
             'tipo_lista',
             'permite_cobertura_residente',
@@ -50,6 +53,10 @@ class BloqueHorarioForm(forms.ModelForm):
             'hora_fin': forms.TimeInput(attrs={'type': 'time'}),
             'fecha_inicio_vigencia': forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'}),
             'fecha_fin_vigencia': forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'}),
+            'fecha_referencia_recurrencia': forms.DateInput(
+                format='%Y-%m-%d',
+                attrs={'type': 'date'},
+            ),
             'observaciones': forms.Textarea(attrs={'rows': 3}),
             'competencia_requerida': forms.TextInput(attrs={'placeholder': 'Ej: Puncion mamaria, Elastografia'}),
         }
@@ -94,6 +101,15 @@ class BloqueHorarioForm(forms.ModelForm):
                 self.initial['fecha_inicio_vigencia'] = self.instance.fecha_inicio_vigencia.strftime('%Y-%m-%d')
             if self.instance.fecha_fin_vigencia:
                 self.initial['fecha_fin_vigencia'] = self.instance.fecha_fin_vigencia.strftime('%Y-%m-%d')
+            if self.instance.fecha_referencia_recurrencia:
+                self.initial['fecha_referencia_recurrencia'] = (
+                    self.instance.fecha_referencia_recurrencia.strftime('%Y-%m-%d')
+                )
+
+        if not self.instance.pk and 'fecha_referencia_recurrencia' not in self.initial:
+            self.initial['fecha_referencia_recurrencia'] = self.initial.get(
+                'fecha_inicio_vigencia'
+            )
 
     def clean(self):
         cleaned_data = super().clean()
@@ -106,6 +122,33 @@ class BloqueHorarioForm(forms.ModelForm):
         dia_semana = cleaned_data.get('dia_semana')
         hora_inicio = cleaned_data.get('hora_inicio')
         hora_fin = cleaned_data.get('hora_fin')
+        frecuencia = cleaned_data.get('frecuencia')
+        fecha_referencia_recurrencia = cleaned_data.get('fecha_referencia_recurrencia')
+
+        if frecuencia == FrecuenciaBloque.QUINCENAL:
+            if not fecha_referencia_recurrencia:
+                self.add_error(
+                    'fecha_referencia_recurrencia',
+                    'Indicá la próxima fecha del bloque como referencia.',
+                )
+            elif dia_semana is not None and fecha_referencia_recurrencia.weekday() != dia_semana:
+                self.add_error(
+                    'fecha_referencia_recurrencia',
+                    'La fecha debe coincidir con el día de semana seleccionado.',
+                )
+            else:
+                inicio_vigencia = cleaned_data.get('fecha_inicio_vigencia')
+                fin_vigencia = cleaned_data.get('fecha_fin_vigencia')
+                if inicio_vigencia and fecha_referencia_recurrencia < inicio_vigencia:
+                    self.add_error(
+                        'fecha_referencia_recurrencia',
+                        'No puede ser anterior al inicio de vigencia.',
+                    )
+                if fin_vigencia and fecha_referencia_recurrencia > fin_vigencia:
+                    self.add_error(
+                        'fecha_referencia_recurrencia',
+                        'Debe estar dentro de la vigencia.',
+                    )
 
         if tipo_titular == TipoTitularBloque.NOMINAL:
             if not profesional_interno and not profesional_externo:
@@ -145,6 +188,8 @@ class BloqueHorarioForm(forms.ModelForm):
             excluir_id=self.instance.id if self.instance and self.instance.id else None,
             fecha_inicio_vigencia=cleaned_data.get('fecha_inicio_vigencia'),
             fecha_fin_vigencia=cleaned_data.get('fecha_fin_vigencia'),
+            frecuencia=frecuencia,
+            fecha_referencia_recurrencia=fecha_referencia_recurrencia,
         )
 
         if conflictos['tiene_conflictos']:

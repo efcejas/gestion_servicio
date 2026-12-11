@@ -1087,6 +1087,114 @@ class GrillaSemanalVigenciaTest(TestCase):
         self.assertFalse(siguiente_semana.context['tiene_bloques_filtrados'])
 
 
+class BloqueQuincenalTest(TestCase):
+    def setUp(self):
+        self.consultorio = Consultorio.objects.create(nombre='Quincenal')
+        self.profesional_a = User.objects.create_user(
+            username='quincenal_a',
+            perfil_completo=True,
+            rol='medico_staff',
+        )
+        self.profesional_b = User.objects.create_user(
+            username='quincenal_b',
+            perfil_completo=True,
+            rol='medico_staff',
+        )
+        self.lunes_a = date(2026, 12, 7)
+        self.lunes_b = date(2026, 12, 14)
+        self.bloque_a = BloqueHorario.objects.create(
+            consultorio=self.consultorio,
+            profesional_interno=self.profesional_a,
+            dia_semana=DiaSemana.LUNES,
+            hora_inicio=time(8),
+            hora_fin=time(12),
+            fecha_inicio_vigencia=date(2026, 12, 1),
+            frecuencia='QUINCENAL',
+            fecha_referencia_recurrencia=self.lunes_a,
+        )
+
+    def test_ocurre_solo_cada_catorce_dias_desde_referencia(self):
+        self.assertTrue(self.bloque_a.esta_vigente(self.lunes_a))
+        self.assertFalse(self.bloque_a.esta_vigente(self.lunes_b))
+        self.assertTrue(self.bloque_a.esta_vigente(self.lunes_a + timedelta(days=14)))
+
+    def test_semanas_alternas_no_entran_en_conflicto(self):
+        bloque_b = BloqueHorario(
+            consultorio=self.consultorio,
+            profesional_interno=self.profesional_b,
+            dia_semana=DiaSemana.LUNES,
+            hora_inicio=time(8),
+            hora_fin=time(12),
+            fecha_inicio_vigencia=date(2026, 12, 1),
+            frecuencia='QUINCENAL',
+            fecha_referencia_recurrencia=self.lunes_b,
+        )
+
+        bloque_b.full_clean()
+
+    def test_misma_quincena_si_entra_en_conflicto(self):
+        bloque_b = BloqueHorario(
+            consultorio=self.consultorio,
+            profesional_interno=self.profesional_b,
+            dia_semana=DiaSemana.LUNES,
+            hora_inicio=time(8),
+            hora_fin=time(12),
+            fecha_inicio_vigencia=date(2026, 12, 1),
+            frecuencia='QUINCENAL',
+            fecha_referencia_recurrencia=self.lunes_a + timedelta(days=14),
+        )
+
+        with self.assertRaises(ValidationError):
+            bloque_b.full_clean()
+
+    def test_referencia_debe_coincidir_con_dia_semana(self):
+        bloque = BloqueHorario(
+            consultorio=self.consultorio,
+            profesional_interno=self.profesional_b,
+            dia_semana=DiaSemana.MARTES,
+            hora_inicio=time(8),
+            hora_fin=time(12),
+            fecha_inicio_vigencia=date(2026, 12, 1),
+            frecuencia='QUINCENAL',
+            fecha_referencia_recurrencia=self.lunes_b,
+        )
+
+        with self.assertRaises(ValidationError):
+            bloque.full_clean()
+
+    def test_calendario_solo_incluye_semana_correspondiente(self):
+        from .services import eventos_agenda_consultorio
+
+        BloqueHorario.objects.create(
+            consultorio=self.consultorio,
+            profesional_interno=self.profesional_b,
+            dia_semana=DiaSemana.LUNES,
+            hora_inicio=time(8),
+            hora_fin=time(12),
+            fecha_inicio_vigencia=date(2026, 12, 1),
+            frecuencia='QUINCENAL',
+            fecha_referencia_recurrencia=self.lunes_b,
+        )
+
+        semana_a = eventos_agenda_consultorio(
+            self.consultorio,
+            self.lunes_a,
+            self.lunes_a + timedelta(days=6),
+        )
+        semana_b = eventos_agenda_consultorio(
+            self.consultorio,
+            self.lunes_b,
+            self.lunes_b + timedelta(days=6),
+        )
+
+        self.assertEqual({evento['extendedProps']['profesional'] for evento in semana_a}, {
+            self.profesional_a.get_full_name() or self.profesional_a.username
+        })
+        self.assertEqual({evento['extendedProps']['profesional'] for evento in semana_b}, {
+            self.profesional_b.get_full_name() or self.profesional_b.username
+        })
+
+
 class ProfesionalExternoBloquesTest(TestCase):
     def setUp(self):
         self.gestor = User.objects.create_user(

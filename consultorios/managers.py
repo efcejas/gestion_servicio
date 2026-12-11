@@ -178,7 +178,10 @@ class BloqueHorarioManager(models.Manager):
         while fecha_actual <= fecha_limite:
             dia_semana = fecha_actual.weekday()
             bloques_dia = self.vigentes(fecha_actual).filter(dia_semana=dia_semana)
-            bloques_proximos.extend(bloques_dia)
+            bloques_proximos.extend(
+                bloque for bloque in bloques_dia
+                if bloque.esta_vigente(fecha_actual)
+            )
             fecha_actual += timedelta(days=1)
         
         return bloques_proximos

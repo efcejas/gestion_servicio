@@ -269,7 +269,11 @@ class ConsultoriosListView(LoginRequiredMixin, ListView):
         hoy = timezone.now().date()
         context['total_consultorios'] = Consultorio.objects.count()
         context['consultorios_activos'] = Consultorio.objects.activos().count()
-        context['total_bloques_activos'] = BloqueHorario.objects.vigentes(hoy).count()
+        context['total_bloques_activos'] = sum(
+            1
+            for bloque in BloqueHorario.objects.vigentes(hoy)
+            if bloque.esta_vigente(hoy)
+        )
         context['puede_gestionar_bloques'] = usuario_puede_gestionar_bloques(self.request.user)
         return context
 
@@ -290,7 +294,7 @@ class ConsultorioDetailView(LoginRequiredMixin, DetailView):
         # Obtener bloques activos agrupados por día
         dias_semana = []
         for dia in DiaSemana:
-            bloques = BloqueHorario.objects.vigentes(hoy).filter(
+            bloques_qs = BloqueHorario.objects.vigentes(hoy).filter(
                 consultorio=consultorio,
                 dia_semana=dia.value
             ).order_by('hora_inicio').select_related(
@@ -299,6 +303,8 @@ class ConsultorioDetailView(LoginRequiredMixin, DetailView):
                 'profesional_asignado_temporal',
                 'equipo'
             )
+            bloques = list(bloques_qs)
+            bloques = [bloque for bloque in bloques if bloque.esta_vigente(hoy)]
             
             # Calcular ocupación del día
             total_horas = sum(bloque.duracion_horas() for bloque in bloques)
@@ -308,7 +314,7 @@ class ConsultorioDetailView(LoginRequiredMixin, DetailView):
                 'dia_value': dia.value,
                 'bloques': bloques,
                 'total_horas': total_horas,
-                'tiene_bloques': bloques.exists()
+                'tiene_bloques': bool(bloques)
             })
         
         context['dias_semana'] = dias_semana
@@ -317,13 +323,16 @@ class ConsultorioDetailView(LoginRequiredMixin, DetailView):
         context['equipos_asignados'] = consultorio.equipos_asignados()
         
         # Estadísticas
-        context['total_bloques'] = BloqueHorario.objects.vigentes(hoy).filter(
-            consultorio=consultorio
-        ).count()
+        bloques_consultorio = [
+            bloque
+            for bloque in BloqueHorario.objects.vigentes(hoy).filter(consultorio=consultorio)
+            if bloque.esta_vigente(hoy)
+        ]
+        context['total_bloques'] = len(bloques_consultorio)
         
         # Ocupación semanal
         ocupacion = {dia: 0 for dia in range(7)}
-        for bloque in BloqueHorario.objects.vigentes(hoy).filter(consultorio=consultorio):
+        for bloque in bloques_consultorio:
             ocupacion[bloque.dia_semana] += bloque.duracion_horas()
         context['ocupacion_semanal'] = ocupacion
         context['total_horas_semana'] = sum(ocupacion.values())
@@ -367,6 +376,8 @@ class BloqueHorarioCreateView(GestionBloquesMixin, CreateView):
                     'hora_fin': bloque_origen.hora_fin,
                     'fecha_inicio_vigencia': bloque_origen.fecha_inicio_vigencia,
                     'fecha_fin_vigencia': bloque_origen.fecha_fin_vigencia,
+                    'frecuencia': bloque_origen.frecuencia,
+                    'fecha_referencia_recurrencia': bloque_origen.fecha_referencia_recurrencia,
                     'tipo_actividad': bloque_origen.tipo_actividad,
                     'tipo_lista': bloque_origen.tipo_lista,
                     'permite_cobertura_residente': bloque_origen.permite_cobertura_residente,
@@ -642,7 +653,7 @@ def disponibilidad_consultorio_dia(request, pk, dia_semana):
     semana_fin = semana_inicio + timedelta(days=6)
 
     # Obtener bloques del día
-    bloques = BloqueHorario.objects.vigentes(fecha_referencia).filter(
+    bloques = list(BloqueHorario.objects.vigentes(fecha_referencia).filter(
         consultorio=consultorio,
         dia_semana=dia_semana
     ).order_by('hora_inicio').select_related(
@@ -650,7 +661,11 @@ def disponibilidad_consultorio_dia(request, pk, dia_semana):
         'profesional_externo',
         'profesional_asignado_temporal',
         'equipo'
-    )
+    ))
+    bloques = [
+        bloque for bloque in bloques
+        if bloque.esta_vigente(fecha_referencia)
+    ]
     
     # Calcular estadísticas
     total_horas = sum(bloque.duracion_horas() for bloque in bloques)
@@ -688,7 +703,7 @@ def disponibilidad_consultorio_dia(request, pk, dia_semana):
         'bloques_activos': bloques,
         'disponibilidad': disponibilidad,
         'horarios_sugeridos': sugerencias,
-        'tiene_bloques': bloques.exists(),
+        'tiene_bloques': bool(bloques),
         'total_horas': total_horas,
         'profesionales_distintos': profesionales_distintos,
         'equipos_disponibles': equipos_disponibles,
@@ -712,7 +727,11 @@ def dashboard_consultorios(request):
     disponibilidad_actual = obtener_disponibilidad_en_vivo()
     total_consultorios = Consultorio.objects.count()
     consultorios_activos = Consultorio.objects.activos().count()
-    total_bloques = BloqueHorario.objects.vigentes(timezone.now().date()).count()
+    total_bloques = sum(
+        1
+        for bloque in BloqueHorario.objects.vigentes(timezone.now().date())
+        if bloque.esta_vigente(timezone.now().date())
+    )
     profesionales_activos = (
         User.objects.filter(
             is_active=True,
@@ -733,27 +752,27 @@ def dashboard_consultorios(request):
     # Bloques de hoy
     hoy = timezone.now().date()
     dia_semana_hoy = hoy.weekday()
-    bloques_hoy = BloqueHorario.objects.vigentes(hoy).filter(
+    bloques_hoy = list(BloqueHorario.objects.vigentes(hoy).filter(
         dia_semana=dia_semana_hoy
     ).select_related(
         'consultorio',
         'profesional_interno',
         'profesional_externo'
-    ).order_by('consultorio__nombre', 'hora_inicio')[:10]
+    ).order_by('consultorio__nombre', 'hora_inicio'))
 
     # Mostrar solo bloques relevantes para operación (internos médicos o externos activos)
     bloques_hoy = [
         b for b in bloques_hoy
-        if (
-            b.profesional_externo_id or
-            (b.profesional_interno_id and b.profesional_interno.rol in {
+        if b.esta_vigente(hoy) and (
+            b.profesional_externo_id
+            or (b.profesional_interno_id and b.profesional_interno.rol in {
                 'medico_staff',
                 'jefe_residentes',
                 'instructor_residentes',
                 'medico_residente',
             })
         )
-    ]
+    ][:10]
     
     context = {
         'disponibilidad_actual': disponibilidad_actual,

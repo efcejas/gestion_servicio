@@ -4,8 +4,10 @@ Utilidades para detección de conflictos en el sistema de consultorios.
 """
 
 from django.core.exceptions import ValidationError
+from datetime import date, timedelta
+
 from django.utils import timezone
-from .models import BloqueHorario
+from .models import BloqueHorario, FrecuenciaBloque
 
 
 class ConflictDetector:
@@ -24,9 +26,57 @@ class ConflictDetector:
         return fecha_inicio_a <= fin_b and fecha_inicio_b <= fin_a
 
     @staticmethod
+    def _recurrencias_se_superponen(
+        fecha_inicio_a,
+        fecha_fin_a,
+        frecuencia_a,
+        referencia_a,
+        fecha_inicio_b,
+        fecha_fin_b,
+        frecuencia_b,
+        referencia_b,
+    ):
+        if not ConflictDetector._vigencias_se_superponen(
+            fecha_inicio_a,
+            fecha_fin_a,
+            fecha_inicio_b,
+            fecha_fin_b,
+        ):
+            return False
+        quincenal_a = frecuencia_a == FrecuenciaBloque.QUINCENAL
+        quincenal_b = frecuencia_b == FrecuenciaBloque.QUINCENAL
+        if not quincenal_a and not quincenal_b:
+            return True
+
+        inicio = max(fecha_inicio_a, fecha_inicio_b)
+        fin_a = fecha_fin_a or date.max
+        fin_b = fecha_fin_b or date.max
+        fin = min(fin_a, fin_b)
+        if fin < inicio:
+            return False
+
+        if quincenal_a and not referencia_a or quincenal_b and not referencia_b:
+            return False
+        if quincenal_a and quincenal_b:
+            if (referencia_a - referencia_b).days % 14 != 0:
+                return False
+            referencia = referencia_a
+        else:
+            referencia = referencia_a if quincenal_a else referencia_b
+
+        dias_desde_referencia = (inicio - referencia).days
+        saltos = dias_desde_referencia // 14
+        if dias_desde_referencia % 14:
+            saltos += 1
+        proxima_ocurrencia = referencia + timedelta(days=14 * saltos)
+        return proxima_ocurrencia <= fin
+
+    @staticmethod
     def verificar_conflictos(consultorio, profesional_interno=None, profesional_externo=None,
                             dia_semana=None, hora_inicio=None, hora_fin=None, excluir_id=None,
-                            fecha_inicio_vigencia=None, fecha_fin_vigencia=None):
+                            fecha_inicio_vigencia=None, fecha_fin_vigencia=None,
+                            frecuencia=FrecuenciaBloque.SEMANAL,
+                            fecha_referencia_recurrencia=None):
         """
         Verifica todos los tipos de conflictos para un bloque horario.
         
@@ -65,11 +115,15 @@ class ConflictDetector:
         )
         conflictos_consultorio = [
             conflicto for conflicto in conflictos_consultorio
-            if ConflictDetector._vigencias_se_superponen(
+            if ConflictDetector._recurrencias_se_superponen(
                 fecha_inicio_vigencia,
                 fecha_fin_vigencia,
+                frecuencia,
+                fecha_referencia_recurrencia,
                 conflicto.fecha_inicio_vigencia,
                 conflicto.fecha_fin_vigencia,
+                conflicto.frecuencia,
+                conflicto.fecha_referencia_recurrencia,
             )
         ]
         
@@ -106,11 +160,15 @@ class ConflictDetector:
         if conflictos_profesional is not None:
             conflictos_profesional = [
                 conflicto for conflicto in conflictos_profesional
-                if ConflictDetector._vigencias_se_superponen(
+                if ConflictDetector._recurrencias_se_superponen(
                     fecha_inicio_vigencia,
                     fecha_fin_vigencia,
+                    frecuencia,
+                    fecha_referencia_recurrencia,
                     conflicto.fecha_inicio_vigencia,
                     conflicto.fecha_fin_vigencia,
+                    conflicto.frecuencia,
+                    conflicto.fecha_referencia_recurrencia,
                 )
             ]
         
@@ -154,6 +212,8 @@ class ConflictDetector:
             excluir_id=bloque.id if bloque.id else None,
             fecha_inicio_vigencia=bloque.fecha_inicio_vigencia,
             fecha_fin_vigencia=bloque.fecha_fin_vigencia,
+            frecuencia=bloque.frecuencia,
+            fecha_referencia_recurrencia=bloque.fecha_referencia_recurrencia,
         )
         
         if resultado['tiene_conflictos']:
@@ -176,10 +236,14 @@ class ConflictDetector:
             dict con información de disponibilidad
         """
         fecha = fecha or timezone.now().date()
-        bloques_dia = BloqueHorario.objects.vigentes(fecha).filter(
+        bloques_dia = list(BloqueHorario.objects.vigentes(fecha).filter(
             consultorio=consultorio,
             dia_semana=dia_semana
-        ).order_by('hora_inicio')
+        ).order_by('hora_inicio'))
+        bloques_dia = [
+            bloque for bloque in bloques_dia
+            if bloque.esta_vigente(fecha)
+        ]
         
         disponibilidad = {
             'consultorio': consultorio.nombre,
@@ -221,10 +285,14 @@ class ConflictDetector:
 
         fecha = fecha or timezone.now().date()
         
-        bloques_ocupados = BloqueHorario.objects.vigentes(fecha).filter(
+        bloques_ocupados = list(BloqueHorario.objects.vigentes(fecha).filter(
             consultorio=consultorio,
             dia_semana=dia_semana
-        ).order_by('hora_inicio')
+        ).order_by('hora_inicio'))
+        bloques_ocupados = [
+            bloque for bloque in bloques_ocupados
+            if bloque.esta_vigente(fecha)
+        ]
         
         # Horario de trabajo típico: 8:00 a 20:00
         hora_apertura = time(8, 0)
@@ -239,7 +307,7 @@ class ConflictDetector:
         duracion_delta = timedelta(hours=duracion_horas)
         
         # Si no hay bloques, toda la jornada está disponible
-        if not bloques_ocupados.exists():
+        if not bloques_ocupados:
             tiempo_actual = inicio_jornada
             while tiempo_actual + duracion_delta <= fin_jornada:
                 sugerencias.append((

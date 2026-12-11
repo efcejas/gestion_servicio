@@ -174,6 +174,8 @@ profesional_asignado_temporal # nombre libre para bloques genéricos
 # Vigencia (clave para futuras/programadas)
 fecha_inicio_vigencia   # default: today
 fecha_fin_vigencia      # default: None (indefinida)
+frecuencia              # SEMANAL o QUINCENAL
+fecha_referencia_recurrencia # próxima agenda real que fija semana A/B
 
 # Operativas
 permite_cobertura_residente
@@ -206,6 +208,7 @@ Detecta:
 ✓ Mismo consultorio, día, horario superpuesto
 ✓ Mismo profesional en dos lugares a mismo tiempo
 ✓ Vigencia: dos bloques con vigencias solapadas
+✓ Recurrencia: permite compartir horario cuando dos bloques quincenales pertenecen a semanas alternas
 ```
 
 Resultado:

@@ -17,6 +17,9 @@
       <p class="text-xs text-gray-500 leading-tight">
         {{ bloque.hora_inicio|time:"H:i" }}–{{ bloque.hora_fin|time:"H:i" }}
       </p>
+      {% if bloque.frecuencia == 'QUINCENAL' %}
+        <span class="inline-block mt-0.5 text-[10px] font-semibold text-violet-700 leading-none">cada 15 días</span>
+      {% endif %}
       {% if bloque.permite_cobertura_residente %}
         <span class="inline-block mt-0.5 text-xs text-green-700 font-medium leading-none">cobertura</span>
       {% endif %}
