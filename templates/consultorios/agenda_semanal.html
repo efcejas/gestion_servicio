@@ -34,6 +34,9 @@
       {% if puede_gestionar_bloques %}Clic en un hueco para crear un bloque. Clic en un evento para editarlo.{% else %}Clic en un evento para ver el detalle.{% endif %}
     </p>
   </div>
+  <div id="agenda-leyenda-profesionales" class="mb-4 hidden flex-wrap items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm">
+    <span class="text-xs font-semibold uppercase tracking-wide text-gray-500">Profesionales en vista</span>
+  </div>
 
   <div class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
     <div id="agenda-loading" class="border-b border-gray-100 bg-violet-50 px-4 py-2 text-sm text-violet-700">
@@ -137,6 +140,7 @@
   document.addEventListener('DOMContentLoaded', function () {
     const calendarEl = document.getElementById('agenda-calendario');
     const loadingEl = document.getElementById('agenda-loading');
+    const leyendaEl = document.getElementById('agenda-leyenda-profesionales');
     const puedeGestionar = {{ puede_gestionar_bloques|yesno:"true,false" }};
     const apiUrl = '{{ eventos_api_url|escapejs }}';
     const consultorioId = {{ consultorio.pk }};
@@ -148,7 +152,32 @@
       return `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}-${String(fecha.getDate()).padStart(2, '0')}`;
     }
 
-    const calendar = new FullCalendar.Calendar(calendarEl, {
+    function actualizarLeyendaProfesionales() {
+      if (!leyendaEl || !calendar) return;
+      leyendaEl.querySelectorAll('[data-profesional-leyenda]').forEach(function (elemento) {
+        elemento.remove();
+      });
+      const vistos = new Set();
+      calendar.getEvents().forEach(function (evento) {
+        const nombre = evento.extendedProps.profesional;
+        if (!nombre || vistos.has(nombre)) return;
+        vistos.add(nombre);
+        const etiqueta = document.createElement('span');
+        const punto = document.createElement('span');
+        etiqueta.dataset.profesionalLeyenda = '1';
+        etiqueta.className = 'inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-700';
+        punto.className = 'h-2.5 w-2.5 rounded-full';
+        punto.style.backgroundColor = evento.extendedProps.color;
+        etiqueta.appendChild(punto);
+        etiqueta.appendChild(document.createTextNode(nombre));
+        leyendaEl.appendChild(etiqueta);
+      });
+      leyendaEl.classList.toggle('hidden', vistos.size === 0);
+      leyendaEl.classList.toggle('flex', vistos.size > 0);
+    }
+
+    let calendar;
+    calendar = new FullCalendar.Calendar(calendarEl, {
       initialView: 'timeGridWeek',
       initialDate: fechaInicial,
       locale: 'es',
@@ -181,6 +210,9 @@
       },
       loading: function (isLoading) {
         loadingEl.classList.toggle('hidden', !isLoading);
+      },
+      eventsSet: function () {
+        actualizarLeyendaProfesionales();
       },
       eventContent: function (info) {
         const wrapper = document.createElement('div');

@@ -1382,7 +1382,7 @@ class AgendaSemanalConsultorioTest(TestCase):
         self.assertEqual(eventos[1]['start'], '2026-12-14T08:00:00')
         self.assertIn('agenda-bloque-blanda', eventos[0]['classNames'])
         self.assertEqual(eventos[0]['backgroundColor'], eventos[1]['backgroundColor'])
-        self.assertTrue(eventos[0]['backgroundColor'].startswith('hsl('))
+        self.assertTrue(eventos[0]['backgroundColor'].startswith('#'))
 
     def test_vista_conserva_fecha_y_filtro(self):
         from django.urls import reverse
@@ -1399,6 +1399,7 @@ class AgendaSemanalConsultorioTest(TestCase):
         self.assertEqual(response.context['fecha_referencia'], date(2026, 12, 14))
         self.assertContains(response, 'timeGridWeek')
         self.assertContains(response, 'Hueco libre: crear bloque')
+        self.assertContains(response, 'agenda-leyenda-profesionales')
         self.assertIn(
             f'profesional=externo%3A{self.profesional.pk}',
             response.context['url_grilla_retorno'],

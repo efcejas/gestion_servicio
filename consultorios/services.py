@@ -33,6 +33,40 @@ User = get_user_model()
 
 
 TIPOS_TITULAR_BLANDO = {'R1', 'R2', 'R3', 'R4'}
+PALETA_PROFESIONALES = [
+    ('#1d4ed8', '#1e3a8a'),
+    ('#be123c', '#881337'),
+    ('#047857', '#064e3b'),
+    ('#7c3aed', '#5b21b6'),
+    ('#c2410c', '#9a3412'),
+    ('#0e7490', '#164e63'),
+    ('#a21caf', '#701a75'),
+    ('#4d7c0f', '#365314'),
+    ('#b91c1c', '#7f1d1d'),
+    ('#0f766e', '#134e4a'),
+    ('#4338ca', '#312e81'),
+    ('#be185d', '#831843'),
+    ('#b45309', '#78350f'),
+    ('#0369a1', '#0c4a6e'),
+    ('#6d28d9', '#4c1d95'),
+    ('#15803d', '#14532d'),
+    ('#c026d3', '#86198f'),
+    ('#9f1239', '#881337'),
+    ('#0f5f6d', '#134e4a'),
+    ('#854d0e', '#713f12'),
+    ('#1e40af', '#172554'),
+    ('#5b21b6', '#3b0764'),
+    ('#166534', '#052e16'),
+    ('#9a3412', '#431407'),
+    ('#155e75', '#083344'),
+    ('#86198f', '#581c87'),
+    ('#991b1b', '#450a0a'),
+    ('#365314', '#1a2e05'),
+    ('#3730a3', '#1e1b4b'),
+    ('#831843', '#500724'),
+    ('#065f46', '#022c22'),
+    ('#92400e', '#451a03'),
+]
 
 
 def bloque_es_blando(bloque: BloqueHorario) -> bool:
@@ -49,13 +83,7 @@ def color_profesional_bloque(bloque: BloqueHorario):
     else:
         clave = f'bloque:{bloque.pk}'
     digest = hashlib.sha256(clave.encode('utf-8')).hexdigest()
-    tono = int(digest[:8], 16) % 360
-    saturacion = 58 + (int(digest[8:10], 16) % 13)
-    luminosidad = 36 + (int(digest[10:12], 16) % 7)
-    return (
-        f'hsl({tono} {saturacion}% {luminosidad}%)',
-        f'hsl({tono} {saturacion}% {max(20, luminosidad - 10)}%)',
-    )
+    return PALETA_PROFESIONALES[int(digest[:8], 16) % len(PALETA_PROFESIONALES)]
 
 
 def obtener_disponibilidad_en_vivo(fecha_hora=None) -> dict:
