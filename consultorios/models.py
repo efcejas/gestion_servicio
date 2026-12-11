@@ -643,6 +643,26 @@ class BloqueHorario(models.Model):
         return duracion.total_seconds() / 3600
 
 
+class CalendarioFeriados(models.Model):
+    anio = models.PositiveSmallIntegerField(unique=True)
+    datos = models.JSONField(null=True, blank=True)
+    actualizado = models.DateTimeField(null=True, blank=True)
+    proximo_intento = models.DateTimeField(null=True, blank=True)
+    advertencia = models.TextField(blank=True)
+
+
+class ExcepcionBloque(models.Model):
+    bloque = models.ForeignKey(BloqueHorario, on_delete=models.CASCADE, related_name='excepciones')
+    fecha = models.DateField()
+    creada_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    creada = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['bloque', 'fecha'], name='consultorios_excepcion_bloque_fecha'),
+        ]
+
+
 class EstadoAusenciaCobertura(models.TextChoices):
     """Estados operativos de una ausencia con propuesta/cobertura."""
     REPORTADA = 'REPORTADA', 'Reportada'

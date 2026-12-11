@@ -1,0 +1,29 @@
+{% extends 'consultorios/base_consultorios.html' %}
+
+{% block modulo_title %}Confirmar cancelación{% endblock %}
+{% block modulo_content %}
+<div class="mx-auto max-w-2xl rounded-xl bg-white p-6 shadow">
+  <h1 class="text-xl font-bold text-gray-900">Cancelar solo este día</h1>
+  <p class="mt-3 text-gray-700">{{ fecha|date:"l d/m/Y" }} · {{ bloque.consultorio.nombre }}</p>
+  <p class="mt-1 text-gray-700">Bloque #{{ bloque.pk }} · {{ bloque.nombre_profesional }} · {{ bloque.hora_inicio|time:"H:i" }}–{{ bloque.hora_fin|time:"H:i" }}</p>
+  {% for feriado in feriados %}<p class="mt-1 text-sm text-amber-800">{{ feriado.nombre }} · {{ feriado.tipo }}</p>{% endfor %}
+  <p class="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+    Se registra una excepción para esta fecha, sin modificar la recurrencia. EGeS y pacientes no se modifican.
+    La reserva del consultorio permanece para evitar solapamientos: verificá la agenda externa por separado.
+  </p>
+  {% if not ya_cancelado %}
+    <form method="post" class="mt-4 space-y-4">
+      {% csrf_token %}
+      <input type="hidden" name="fecha" value="{{ fecha|date:'Y-m-d' }}">
+      <label class="flex items-start gap-2 text-sm text-gray-800">
+        <input type="checkbox" name="confirmar" value="si" required>
+        Confirmo cancelar esta ocurrencia.
+      </label>
+      <button type="submit" class="rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white">Confirmar cancelación</button>
+    </form>
+  {% else %}
+    <p class="mt-4 text-sm text-red-700">Esta ocurrencia ya está cancelada.</p>
+  {% endif %}
+  <a href="{% url 'consultorios:grilla_semanal' %}?fecha={{ fecha|date:'Y-m-d' }}" class="mt-4 inline-block text-sm text-violet-700 underline">Mantener agenda / volver</a>
+</div>
+{% endblock %}

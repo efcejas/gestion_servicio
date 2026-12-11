@@ -1685,3 +1685,152 @@ class AgendaSemanalConsultorioTest(TestCase):
             f'profesional=externo%3A{self.profesional.pk}',
             response.context['url_grilla_retorno'],
         )
+
+
+class FeriadosConsultoriosTest(TestCase):
+    def setUp(self):
+        from .models import CalendarioFeriados
+
+        self.fecha = date(2026, 12, 7)
+        self.sala = Consultorio.objects.create(nombre='Sala ficticia')
+        self.usuario = User.objects.create_user(username='administrativa_feriados', rol='administrativo', perfil_completo=True)
+        self.profesional = User.objects.create_user(username='profesional_feriados')
+        self.bloque = BloqueHorario.objects.create(
+            consultorio=self.sala, profesional_interno=self.profesional,
+            dia_semana=0, hora_inicio=time(8), hora_fin=time(12),
+            fecha_inicio_vigencia=self.fecha, frecuencia='QUINCENAL',
+            fecha_referencia_recurrencia=self.fecha,
+        )
+        self.calendario = CalendarioFeriados.objects.create(
+            anio=2026, actualizado=timezone.now(), proximo_intento=timezone.now() + timedelta(days=1),
+            datos=[
+                {'fecha': '2026-12-07', 'nombre': 'Feriado ficticio', 'tipo': 'Feriado nacional', 'no_laborable': False},
+                {'fecha': '2026-12-08', 'nombre': 'No laborable ficticio', 'tipo': 'Día no laborable', 'no_laborable': True},
+            ],
+        )
+        self.client.force_login(self.usuario)
+
+    def test_grilla_mantener_y_cancelar_una_quincena(self):
+        from django.urls import reverse
+        from .models import ExcepcionBloque, TareaAgendaEGES
+        from .services import eventos_agenda_consultorio
+
+        grilla = reverse('consultorios:grilla_semanal')
+        confirmar = reverse('consultorios:cancelar_ocurrencia_feriado', args=[self.bloque.pk])
+        tareas = TareaAgendaEGES.objects.count()
+        response = self.client.get(grilla, {'fecha': self.fecha.isoformat()})
+        self.assertContains(response, 'Feriado ficticio')
+        self.assertContains(response, 'No laborable ficticio')
+        self.assertContains(response, 'Mantener agenda')
+        self.assertContains(response, 'Cancelar solo ese día')
+        self.assertEqual(ExcepcionBloque.objects.count(), 0)
+
+        response = self.client.get(confirmar, {'fecha': self.fecha.isoformat()})
+        self.assertContains(response, '07/12/2026')
+        self.assertContains(response, 'Sala ficticia')
+        self.assertEqual(ExcepcionBloque.objects.count(), 0)
+        response = self.client.post(confirmar, {'fecha': self.fecha.isoformat()})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(ExcepcionBloque.objects.count(), 0)
+
+        response = self.client.post(confirmar, {'fecha': self.fecha.isoformat(), 'confirmar': 'si'})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(ExcepcionBloque.objects.count(), 1)
+        self.assertEqual(TareaAgendaEGES.objects.count(), tareas)
+        self.bloque.refresh_from_db()
+        self.assertEqual(self.bloque.fecha_referencia_recurrencia, self.fecha)
+        response = self.client.get(grilla, {'fecha': self.fecha.isoformat()})
+        self.assertContains(response, 'Cancelado solo este día')
+        siguiente = self.fecha + timedelta(days=14)
+        response = self.client.get(grilla, {'fecha': siguiente.isoformat()})
+        self.assertContains(response, 'profesional_feriados')
+        self.assertNotContains(response, 'Cancelado solo este día')
+        eventos = eventos_agenda_consultorio(self.sala, self.fecha, siguiente)
+        self.assertEqual([evento['extendedProps']['cancelado'] for evento in eventos], [True, False])
+
+        duplicado = BloqueHorario(
+            consultorio=self.sala, profesional_interno=self.profesional, dia_semana=0,
+            hora_inicio=time(8), hora_fin=time(12), fecha_inicio_vigencia=self.fecha,
+            fecha_fin_vigencia=self.fecha,
+        )
+        with self.assertRaises(ValidationError):
+            duplicado.full_clean()
+
+    def test_cancelacion_requiere_permiso_y_fecha_verificada(self):
+        from django.urls import reverse
+        from .models import ExcepcionBloque
+
+        url = reverse('consultorios:cancelar_ocurrencia_feriado', args=[self.bloque.pk])
+        self.assertEqual(self.client.post(url, {'fecha': '2026-12-21', 'confirmar': 'si'}).status_code, 404)
+        visitante = User.objects.create_user(username='visitante_feriados', rol='medico_residente', perfil_completo=True)
+        self.client.force_login(visitante)
+        self.assertEqual(self.client.post(url, {'fecha': self.fecha.isoformat(), 'confirmar': 'si'}).status_code, 403)
+        self.assertEqual(ExcepcionBloque.objects.count(), 0)
+
+    def test_fuente_caida_conserva_ultimo_calendario_y_limita_reintentos(self):
+        from unittest.mock import patch
+        import requests
+        from .feriados import obtener_calendario
+
+        self.calendario.proximo_intento = timezone.now() - timedelta(seconds=1)
+        self.calendario.save(update_fields=['proximo_intento'])
+        with patch('consultorios.feriados.requests.get', side_effect=requests.ConnectionError('caída')) as consulta:
+            calendario = obtener_calendario(2026)
+            self.assertEqual(calendario.datos[0]['nombre'], 'Feriado ficticio')
+            self.assertIn('último calendario válido', calendario.advertencia)
+            obtener_calendario(2026)
+            consulta.assert_called_once()
+
+    def test_fuente_caida_sin_calendario_no_inventa_fechas(self):
+        from unittest.mock import patch
+        import requests
+        from .feriados import obtener_calendario
+
+        with patch('consultorios.feriados.requests.get', side_effect=requests.ConnectionError('caída')):
+            calendario = obtener_calendario(2027)
+        self.assertIsNone(calendario.datos)
+        self.assertIsNone(calendario.actualizado)
+        self.assertIn('No se pudo actualizar', calendario.advertencia)
+
+    def test_actualizacion_valida_persiste_y_formato_invalido_no_sobrescribe(self):
+        from unittest.mock import Mock, patch
+        from .feriados import obtener_calendario
+
+        self.calendario.proximo_intento = timezone.now() - timedelta(seconds=1)
+        self.calendario.save(update_fields=['proximo_intento'])
+        item = {'item': {'name': 'Nuevo feriado', 'startDate': '2026-12-07',
+                         'additionalProperty': {'value': 'inamovible'}, 'location': {'name': 'Argentina'}}}
+        documento = {'temporalCoverage': '2026', 'mainEntity': {'itemListElement': [item], 'numberOfItems': 1}}
+        respuesta = Mock()
+        respuesta.json.return_value = documento
+        with patch('consultorios.feriados.requests.get', return_value=respuesta):
+            calendario = obtener_calendario(2026)
+            self.assertEqual(calendario.datos[0]['nombre'], 'Nuevo feriado')
+            calendario.proximo_intento = timezone.now() - timedelta(seconds=1)
+            calendario.save(update_fields=['proximo_intento'])
+            respuesta.json.return_value = {'mainEntity': {}}
+            calendario = obtener_calendario(2026)
+        self.assertEqual(calendario.datos[0]['nombre'], 'Nuevo feriado')
+        self.assertIn('No se pudo actualizar', calendario.advertencia)
+
+    def test_interpretacion_filtra_alcances_y_rechaza_datos_incompletos(self):
+        from .feriados import interpretar_calendario
+
+        def evento(nombre, fecha, tipo):
+            return {'item': {'name': nombre, 'startDate': fecha, 'additionalProperty': {'value': tipo}, 'location': {'name': 'Argentina'}}}
+
+        items = [
+            evento('Nacional', '2026-12-07', 'inamovible'),
+            evento('Visita de Su Santidad el Papa León XIV feriado en Córdoba y Ciudad Autónoma de Buenos Aires', '2026-12-08', 'especial'),
+            evento('Visita de Su Santidad el Papa León XIV feriado en Provincia de Buenos Aires', '2026-12-09', 'especial'),
+            evento('Alcance sin verificar', '2026-12-10', 'especial'),
+            evento('Día no laborable turístico', '2026-12-11', 'turistico'),
+        ]
+        documento = {'temporalCoverage': '2026', 'mainEntity': {'itemListElement': items, 'numberOfItems': len(items)}}
+        datos, incierto = interpretar_calendario(documento, 2026)
+        self.assertEqual([item['fecha'] for item in datos], ['2026-12-07', '2026-12-08', '2026-12-11'])
+        self.assertTrue(datos[-1]['no_laborable'])
+        self.assertTrue(incierto)
+        documento['mainEntity']['numberOfItems'] += 1
+        with self.assertRaises(ValueError):
+            interpretar_calendario(documento, 2026)

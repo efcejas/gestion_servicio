@@ -221,8 +221,11 @@
         wrapper.className = 'overflow-hidden';
         nombre.className = 'truncate text-[11px] font-semibold text-white';
         detalle.className = 'truncate text-[10px] text-white/85';
-        nombre.textContent = info.event.extendedProps.profesional;
+        nombre.textContent = info.event.extendedProps.cancelado
+          ? `Cancelado · ${info.event.extendedProps.profesional}`
+          : info.event.extendedProps.profesional;
         detalle.textContent = `${info.event.extendedProps.horario} · ${info.event.extendedProps.tipo} · ${info.event.extendedProps.frecuencia}`;
+        if (info.event.extendedProps.cancelado) detalle.textContent += ' · Reserva conservada';
         wrapper.appendChild(nombre);
         wrapper.appendChild(detalle);
         if (puedeGestionar) {
@@ -259,7 +262,7 @@
       eventDidMount: function (info) {
         info.el.style.backgroundColor = info.event.extendedProps.color;
         info.el.style.borderColor = info.event.extendedProps.borde;
-        info.el.title = `${info.event.extendedProps.profesional} · ${info.event.extendedProps.horario}.`;
+        info.el.title = `${info.event.extendedProps.cancelado ? 'Cancelado · ' : ''}${info.event.extendedProps.profesional} · ${info.event.extendedProps.horario}.`;
       },
       eventClick: function (info) {
         info.jsEvent.preventDefault();

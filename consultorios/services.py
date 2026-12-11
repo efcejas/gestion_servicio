@@ -27,6 +27,7 @@ from consultorios.models import (
     Consultorio,
     EstadoAusenciaCobertura,
     EstadoBloque,
+    ExcepcionBloque,
     FrecuenciaBloque,
 )
 
@@ -372,6 +373,11 @@ def eventos_agenda_consultorio(consultorio, fecha_inicio, fecha_fin, profesional
     elif profesional_filtro:
         return []
 
+    excepciones = set(
+        ExcepcionBloque.objects.filter(
+            bloque__consultorio=consultorio, fecha__range=(fecha_inicio, fecha_fin)
+        ).values_list('bloque_id', 'fecha')
+    )
     eventos = []
     fecha = fecha_inicio
     while fecha <= fecha_fin:
@@ -380,9 +386,12 @@ def eventos_agenda_consultorio(consultorio, fecha_inicio, fecha_fin, profesional
                 continue
             es_blando = bloque_es_blando(bloque)
             color, borde = color_profesional_bloque(bloque)
+            cancelado = (bloque.pk, fecha) in excepciones
+            if cancelado:
+                color, borde = '#6b7280', '#374151'
             eventos.append({
                 'id': str(bloque.pk),
-                'title': bloque.nombre_profesional(),
+                'title': f'Cancelado · {bloque.nombre_profesional()}' if cancelado else bloque.nombre_profesional(),
                 'start': f'{fecha.isoformat()}T{bloque.hora_inicio.isoformat(timespec="minutes")}:00',
                 'end': f'{fecha.isoformat()}T{bloque.hora_fin.isoformat(timespec="minutes")}:00',
                 'backgroundColor': color,
@@ -392,6 +401,7 @@ def eventos_agenda_consultorio(consultorio, fecha_inicio, fecha_fin, profesional
                     'color': color,
                     'borde': borde,
                     'bloqueId': bloque.pk,
+                    'cancelado': cancelado,
                     'profesional': bloque.nombre_profesional(),
                     'actividad': bloque.get_tipo_actividad_display(),
                     'tipo': 'Blanda' if es_blando else 'Dura',

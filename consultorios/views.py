@@ -7,8 +7,9 @@ import hashlib
 from datetime import date, datetime, time, timedelta
 
 from django.shortcuts import render, get_object_or_404, redirect
+from django.db import transaction
 from django.db.models import Count, Q
-from django.http import JsonResponse, QueryDict
+from django.http import Http404, HttpResponseNotAllowed, JsonResponse, QueryDict
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
@@ -24,12 +25,14 @@ from .models import (
     AccionEGES,
     AusenciaCobertura,
     BloqueHorario,
+    CalendarioFeriados,
     Consultorio,
     DiaSemana,
     EstadoAusenciaCobertura,
     EstadoBloque,
     EstadoSolicitudExtra,
     EstadoTareaEGES,
+    ExcepcionBloque,
     OrigenTareaEGES,
     ProfesionalExterno,
     SolicitudAgendaExtra,
@@ -38,6 +41,7 @@ from .models import (
     TipoTitularBloque,
 )
 from .utils import ConflictDetector
+from .feriados import URL_FUENTE, obtener_calendario
 from .forms import BuscarDisponibilidadForm, BloqueHorarioForm, AusenciaCoberturaForm, ConsultorioForm, ProfesionalExternoForm
 from .forms import MigracionAgendaForm
 from .services import (
@@ -903,6 +907,16 @@ def grilla_semanal(request):
     semana_inicio = fecha_referencia - timedelta(days=dia_referencia_semana)
     semana_fin = semana_inicio + timedelta(days=6)
 
+    calendarios = [obtener_calendario(anio) for anio in sorted({semana_inicio.year, semana_fin.year})]
+    feriados_por_fecha = {}
+    for calendario in calendarios:
+        for feriado in calendario.datos or []:
+            feriados_por_fecha.setdefault(feriado['fecha'], []).append(feriado)
+    excepciones = set(
+        ExcepcionBloque.objects.filter(fecha__range=(semana_inicio, semana_fin))
+        .values_list('bloque_id', 'fecha')
+    )
+
     consultorios_activos = (
         Consultorio.objects.activos()
         .order_by('nombre')
@@ -955,6 +969,9 @@ def grilla_semanal(request):
         bloque.color_bg = estilos['bg']
         bloque.color_dot = estilos['dot']
         bloque.is_focus = bloque.pk == focus_bloque_id
+        bloque.fecha_columna = semana_inicio + timedelta(days=bloque.dia_semana)
+        bloque.cancelado_fecha = (bloque.pk, bloque.fecha_columna) in excepciones
+        bloque.feriado_fecha = bool(feriados_por_fecha.get(bloque.fecha_columna.isoformat()))
 
         key = (bloque.consultorio_id, bloque.dia_semana)
         indice.setdefault(key, []).append(bloque)
@@ -986,6 +1003,7 @@ def grilla_semanal(request):
             'label': dia.label,
             'value': dia.value,
             'fecha': fecha_columna,
+            'feriados': feriados_por_fecha.get(fecha_columna.isoformat(), []),
             'es_hoy': fecha_columna == hoy,
             'es_referencia': dia.value == dia_referencia_semana,
         })
@@ -1015,6 +1033,8 @@ def grilla_semanal(request):
 
     context = {
         'grilla': grilla,
+        'calendarios_feriados': calendarios,
+        'url_fuente_feriados': URL_FUENTE,
         'dias_cabecera': dias_cabecera,
         'mostrar_libres': mostrar_libres,
         'profesionales_disponibles': profesionales_disponibles,
@@ -1040,6 +1060,46 @@ def grilla_semanal(request):
         'bloques_blandos_pausados': list(BloqueHorario.objects.filter(pk__in=pausados_ids).select_related('consultorio').order_by('hora_inicio')) if pausados_ids else [],
     }
     return render(request, 'consultorios/grilla_semanal.html', context)
+
+
+@login_required
+def cancelar_ocurrencia_feriado(request, pk):
+    if not usuario_puede_gestionar_bloques(request.user):
+        raise PermissionDenied
+    if request.method not in ('GET', 'POST'):
+        return HttpResponseNotAllowed(['GET', 'POST'])
+    fecha = _parse_fecha_operativa(request.POST.get('fecha') if request.method == 'POST' else request.GET.get('fecha'))
+    if not fecha:
+        raise Http404('Fecha inválida')
+
+    with transaction.atomic():
+        bloque = get_object_or_404(
+            BloqueHorario.objects.select_for_update(of=('self',)).select_related(
+                'consultorio', 'profesional_interno', 'profesional_externo', 'profesional_asignado_temporal'
+            ), pk=pk,
+        )
+        calendario = CalendarioFeriados.objects.filter(anio=fecha.year).first()
+        feriados = [
+            item for item in (calendario.datos or [])
+            if item['fecha'] == fecha.isoformat()
+        ] if calendario else []
+        if not feriados or fecha.weekday() != bloque.dia_semana or not bloque.esta_vigente(fecha):
+            raise Http404('No existe una ocurrencia vigente en un feriado verificado')
+        ya_cancelado = ExcepcionBloque.objects.filter(bloque=bloque, fecha=fecha).exists()
+        if request.method == 'POST':
+            if request.POST.get('confirmar') != 'si':
+                messages.error(request, 'Confirmá explícitamente la cancelación.')
+            elif not ya_cancelado:
+                ExcepcionBloque.objects.get_or_create(bloque=bloque, fecha=fecha, defaults={'creada_por': request.user})
+                messages.success(request, 'Ocurrencia cancelada en Consultorios. EGeS y pacientes no fueron modificados.')
+                return redirect(f"{reverse('consultorios:grilla_semanal')}?fecha={fecha.isoformat()}")
+            else:
+                messages.info(request, 'Esta ocurrencia ya estaba cancelada.')
+                return redirect(f"{reverse('consultorios:grilla_semanal')}?fecha={fecha.isoformat()}")
+
+    return render(request, 'consultorios/cancelar_ocurrencia_feriado.html', {
+        'bloque': bloque, 'fecha': fecha, 'feriados': feriados, 'ya_cancelado': ya_cancelado,
+    })
 
 
 @login_required

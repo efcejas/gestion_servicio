@@ -303,3 +303,19 @@ seleccionada. Guardias ya utiliza FullCalendar y el proyecto declara el plugin
 seleccionado con las mismas horas, profesionales y límites inclusivos de vigencia
 que su fila en la grilla. Antes de habilitarla, comparar ambas vistas para una
 misma semana, incluyendo dos turnos el lunes y un alta a mitad de semana.
+
+### Feriados y cancelaciones puntuales
+
+La grilla consulta el calendario anual oficial de
+[Argentina.gob.ar](https://www.argentina.gob.ar/feriados) como máximo una vez
+por día y año consultado. Guarda el último calendario válido en la base; si la
+fuente falla, indica la fecha de actualización o que no hay datos. Los eventos
+locales cuyo alcance no se puede interpretar se omiten con una advertencia:
+la cobertura de CABA puede ser incompleta. Los días no laborables pueden
+tener condiciones particulares, indicadas en la fuente.
+
+Una cancelación requiere confirmación y registra una excepción para un bloque
+y fecha. La grilla y FullCalendar la identifican como cancelada; la recurrencia
+no cambia. La reserva sigue bloqueando solapamientos y otras vistas pueden
+seguir mostrando el bloque reservado. No se modifican EGeS ni pacientes:
+la gestión de la agenda externa debe realizarse por separado.

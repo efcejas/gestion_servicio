@@ -17,6 +17,17 @@
         </p>
       </div>
       
+      <div class="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        Feriados según <a href="{{ url_fuente_feriados }}" class="underline">Argentina.gob.ar</a>.
+        La cobertura de feriados locales de CABA puede estar incompleta; los días no laborables pueden tener alcance limitado.
+        {% for calendario in calendarios_feriados %}
+          <p>{{ calendario.anio }}:
+            {% if calendario.actualizado %}última actualización {{ calendario.actualizado|date:"d/m/Y H:i" }}.{% else %}sin calendario válido disponible.{% endif %}
+            {{ calendario.advertencia }}
+          </p>
+        {% endfor %}
+      </div>
+
       <div class="flex w-full flex-wrap items-center gap-2">
         <a href="{{ url_semana_anterior }}"
            class="px-3 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-white text-sm font-medium border border-white/30 transition">
@@ -162,7 +173,7 @@
             </th>
             {% for dia in dias_cabecera %}
               <th class="px-3 py-3 text-center text-xs font-semibold uppercase tracking-wider
-                         {% if dia.es_referencia %}bg-violet-50 text-violet-700 ring-2 ring-inset ring-violet-200{% else %}text-gray-500{% endif %}">
+                         {% if dia.feriados %}bg-amber-100 text-amber-900{% elif dia.es_referencia %}bg-violet-50 text-violet-700 ring-2 ring-inset ring-violet-200{% else %}text-gray-500{% endif %}">
                 {{ dia.label }}
                 <span class="mt-0.5 block text-[11px] font-normal normal-case {% if dia.es_referencia %}text-violet-600{% else %}text-gray-400{% endif %}">
                   {{ dia.fecha|date:"d/m" }}
@@ -172,6 +183,11 @@
                 {% elif dia.es_referencia %}
                   <span class="block text-violet-500 font-normal normal-case text-xs">Referencia</span>
                 {% endif %}
+                {% for feriado in dia.feriados %}
+                  <span class="mt-1 block rounded px-1 py-1 text-[10px] normal-case tracking-normal {% if feriado.no_laborable %}bg-sky-100 text-sky-900{% else %}bg-amber-200 text-amber-950{% endif %}">
+                    {{ feriado.nombre }} · {{ feriado.tipo }}
+                  </span>
+                {% endfor %}
               </th>
             {% endfor %}
           </tr>
