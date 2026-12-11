@@ -998,3 +998,80 @@ class GrillaSemanalVigenciaTest(TestCase):
                 dias = next(f['dias'] for f in respuesta.context['grilla'] if f['consultorio'] == sala)
                 self.assertEqual([b.profesional_interno.username for b in dias[0]['bloques']], ['Manana', 'Tarde'])
                 self.assertEqual([b.profesional_interno.username for b in dias[4]['bloques']], ['Viernes'])
+
+    def test_filtro_profesional_muestra_su_distribucion_y_conserva_frecuencia(self):
+        from django.urls import reverse
+
+        lunes = date(2026, 12, 7)
+        sala_a = Consultorio.objects.create(nombre='Filtro A')
+        sala_b = Consultorio.objects.create(nombre='Filtro B')
+        profesional = User.objects.create_user(
+            username='profesional_filtro',
+            first_name='Ada',
+            last_name='Lovelace',
+            perfil_completo=True,
+        )
+        otro = User.objects.create_user(username='otro_profesional', perfil_completo=True)
+        BloqueHorario.objects.create(
+            consultorio=sala_a,
+            profesional_interno=profesional,
+            dia_semana=DiaSemana.LUNES,
+            hora_inicio=time(8),
+            hora_fin=time(10),
+            fecha_inicio_vigencia=lunes,
+            fecha_fin_vigencia=lunes + timedelta(days=1),
+        )
+        BloqueHorario.objects.create(
+            consultorio=sala_b,
+            profesional_asignado_temporal=profesional,
+            tipo_titular='R1',
+            dia_semana=DiaSemana.MARTES,
+            hora_inicio=time(9),
+            hora_fin=time(11),
+            fecha_inicio_vigencia=lunes,
+            fecha_fin_vigencia=lunes + timedelta(days=1),
+        )
+        BloqueHorario.objects.create(
+            consultorio=sala_b,
+            profesional_interno=otro,
+            dia_semana=DiaSemana.LUNES,
+            hora_inicio=time(14),
+            hora_fin=time(16),
+            fecha_inicio_vigencia=lunes,
+        )
+        self.client.force_login(profesional)
+
+        respuesta = self.client.get(
+            reverse('consultorios:grilla_semanal'),
+            {
+                'fecha': lunes,
+                'profesional': f'usuario:{profesional.pk}',
+                'libres': '1',
+            },
+        )
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(respuesta.context['profesional_filtro'], f'usuario:{profesional.pk}')
+        self.assertFalse(respuesta.context['mostrar_libres'])
+        self.assertIn(
+            (f'usuario:{profesional.pk}', 'Ada Lovelace'),
+            respuesta.context['profesionales_disponibles'],
+        )
+        bloques = [
+            bloque
+            for fila in respuesta.context['grilla']
+            for dia in fila['dias']
+            for bloque in dia['bloques']
+        ]
+        self.assertEqual(len(bloques), 2)
+        self.assertNotIn(otro, [bloque.profesional_interno for bloque in bloques])
+        self.assertIn('profesional=usuario%3A', respuesta.context['url_semana_siguiente'])
+
+        siguiente_semana = self.client.get(
+            respuesta.context['url_semana_siguiente'],
+        )
+        self.assertEqual(
+            siguiente_semana.context['profesional_filtro'],
+            f'usuario:{profesional.pk}',
+        )
+        self.assertFalse(siguiente_semana.context['tiene_bloques_filtrados'])

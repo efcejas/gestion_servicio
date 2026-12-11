@@ -31,9 +31,18 @@
           Próxima →
         </a>
 
-        <form method="get" class="inline-flex items-center gap-1.5 rounded-lg border border-white/30 bg-white/10 px-2 py-1.5">
+        <form method="get" class="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-white/30 bg-white/10 px-2 py-1.5">
           <input id="fecha-operativa" type="date" name="fecha" value="{{ fecha_operativa_iso }}"
                  class="rounded border-0 bg-white text-gray-800 px-2 py-1 text-xs shadow-sm" style="width: 130px;">
+          <label for="profesional-filtro" class="sr-only">Profesional</label>
+          <select id="profesional-filtro" name="profesional"
+                  class="rounded border-0 bg-white text-gray-800 px-2 py-1 text-xs shadow-sm"
+                  style="max-width: 220px;">
+            <option value="">Todos los profesionales</option>
+            {% for valor, nombre in profesionales_disponibles %}
+              <option value="{{ valor }}" {% if profesional_filtro == valor %}selected{% endif %}>{{ nombre }}</option>
+            {% endfor %}
+          </select>
           {% if mostrar_libres %}
             <input type="hidden" name="libres" value="1">
           {% endif %}
@@ -42,14 +51,19 @@
           </button>
         </form>
 
-        {% if mostrar_libres %}
-          <a href="{% url 'consultorios:grilla_semanal' %}?fecha={{ fecha_operativa_iso }}"
+        {% if profesional_filtro %}
+          <span class="px-3 py-2 rounded-lg bg-white/10 text-violet-100 text-sm border border-white/20"
+                title="Las franjas libres se desactivan al filtrar por profesional">
+            <i class="fa-solid fa-filter"></i> Vista individual
+          </span>
+        {% elif mostrar_libres %}
+          <a href="{{ url_ocultar_libres }}"
              title="Ocultar franjas libres"
              class="px-3 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-white text-sm font-medium border border-white/30 transition">
             <i class="fa-solid fa-eye-slash"></i>
           </a>
         {% else %}
-          <a href="{% url 'consultorios:grilla_semanal' %}?fecha={{ fecha_operativa_iso }}&libres=1"
+          <a href="{{ url_mostrar_libres }}"
              title="Ver franjas libres (08-20)"
              class="px-3 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-white text-sm font-medium border border-white/30 transition">
             <i class="fa-solid fa-clock"></i>
@@ -126,6 +140,11 @@
   </div>
 
   {# ── Tabla grilla ────────────────────────────────────────────────────── #}
+  {% if profesional_filtro and not tiene_bloques_filtrados %}
+    <div class="mb-4 rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-800">
+      Este profesional no tiene bloques vigentes en la semana seleccionada.
+    </div>
+  {% endif %}
   {% if grilla %}
     <div class="overflow-x-auto rounded-xl border border-gray-100 shadow-sm">
       <table class="w-full table-fixed divide-y divide-gray-200 text-sm" style="min-width: 1000px;">

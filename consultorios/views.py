@@ -117,6 +117,30 @@ def _key_profesional_bloque(bloque):
     return f'b:{bloque.pk}'
 
 
+def _filtro_profesional_bloque(bloque):
+    """Devuelve una key estable para filtrar por la identidad del profesional."""
+    if bloque.profesional_interno_id:
+        return f'usuario:{bloque.profesional_interno_id}'
+    if bloque.profesional_asignado_temporal_id:
+        return f'usuario:{bloque.profesional_asignado_temporal_id}'
+    if bloque.profesional_externo_id:
+        return f'externo:{bloque.profesional_externo_id}'
+    return ''
+
+
+def _etiqueta_profesional_bloque(bloque):
+    if bloque.profesional_interno:
+        return bloque.profesional_interno.get_full_name() or bloque.profesional_interno.username
+    if bloque.profesional_asignado_temporal:
+        return (
+            bloque.profesional_asignado_temporal.get_full_name()
+            or bloque.profesional_asignado_temporal.username
+        )
+    if bloque.profesional_externo:
+        return bloque.profesional_externo.nombre_completo()
+    return ''
+
+
 def _estilos_profesional(key_profesional):
     digest = hashlib.sha256(key_profesional.encode('utf-8')).hexdigest()
     indice = int(digest[:8], 16) % len(_PALETA_COLORES_PROFESIONAL)
@@ -737,6 +761,7 @@ def grilla_semanal(request):
       ]
     """
     hoy = timezone.now().date()
+    profesional_filtro = (request.GET.get('profesional') or '').strip()
     mostrar_libres = request.GET.get('libres') == '1'
     focus_bloque_id = request.GET.get('focus_bloque')
     focus_bloque_id = int(focus_bloque_id) if focus_bloque_id and focus_bloque_id.isdigit() else None
@@ -782,11 +807,36 @@ def grilla_semanal(request):
         .order_by('hora_inicio')
     )
 
+    bloques_vigentes_semana = [
+        bloque
+        for bloque in todos_bloques
+        if bloque.esta_vigente(semana_inicio + timedelta(days=bloque.dia_semana))
+    ]
+    bloques_para_filtro = (
+        BloqueHorario.objects.activos()
+        .select_related(
+            'profesional_interno',
+            'profesional_externo',
+            'profesional_asignado_temporal',
+        )
+    )
+    profesionales_disponibles = sorted(
+        {
+            (_filtro_profesional_bloque(bloque), _etiqueta_profesional_bloque(bloque))
+            for bloque in bloques_para_filtro
+            if _filtro_profesional_bloque(bloque)
+        },
+        key=lambda opcion: opcion[1].casefold(),
+    )
+    if profesional_filtro not in {valor for valor, _ in profesionales_disponibles}:
+        profesional_filtro = ''
+    if profesional_filtro:
+        mostrar_libres = False
+
     colores_por_profesional = {}
     indice = {}
-    for bloque in todos_bloques:
-        fecha_celda = semana_inicio + timedelta(days=bloque.dia_semana)
-        if not bloque.esta_vigente(fecha_celda):
+    for bloque in bloques_vigentes_semana:
+        if profesional_filtro and _filtro_profesional_bloque(bloque) != profesional_filtro:
             continue
         key_profesional = _key_profesional_bloque(bloque)
         estilos = colores_por_profesional.setdefault(
@@ -835,6 +885,8 @@ def grilla_semanal(request):
     params_base['fecha'] = fecha_referencia.isoformat()
     if mostrar_libres:
         params_base['libres'] = '1'
+    if profesional_filtro:
+        params_base['profesional'] = profesional_filtro
 
     params_anterior = params_base.copy()
     params_anterior['fecha'] = (fecha_referencia - timedelta(days=7)).isoformat()
@@ -845,10 +897,22 @@ def grilla_semanal(request):
     params_hoy = params_base.copy()
     params_hoy['fecha'] = hoy.isoformat()
 
+    params_mostrar_libres = params_base.copy()
+    params_mostrar_libres['libres'] = '1'
+    params_ocultar_libres = params_base.copy()
+    params_ocultar_libres.pop('libres', None)
+
     context = {
         'grilla': grilla,
         'dias_cabecera': dias_cabecera,
         'mostrar_libres': mostrar_libres,
+        'profesionales_disponibles': profesionales_disponibles,
+        'profesional_filtro': profesional_filtro,
+        'tiene_bloques_filtrados': any(
+            dia['bloques']
+            for fila in grilla
+            for dia in fila['dias']
+        ),
         'fecha_operativa': fecha_referencia,
         'fecha_operativa_iso': fecha_referencia.isoformat(),
         'semana_inicio': semana_inicio,
@@ -856,6 +920,8 @@ def grilla_semanal(request):
         'url_semana_anterior': f"{reverse('consultorios:grilla_semanal')}?{params_anterior.urlencode()}",
         'url_semana_siguiente': f"{reverse('consultorios:grilla_semanal')}?{params_siguiente.urlencode()}",
         'url_semana_actual': f"{reverse('consultorios:grilla_semanal')}?{params_hoy.urlencode()}",
+        'url_mostrar_libres': f"{reverse('consultorios:grilla_semanal')}?{params_mostrar_libres.urlencode()}",
+        'url_ocultar_libres': f"{reverse('consultorios:grilla_semanal')}?{params_ocultar_libres.urlencode()}",
         'puede_gestionar_bloques': usuario_puede_gestionar_bloques(request.user),
         'bloque_enfocado': bloque_enfocado,
         'bloque_origen_migrado': bloque_origen_migrado,
