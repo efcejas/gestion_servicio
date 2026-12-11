@@ -8,16 +8,16 @@
 
   <!-- Header -->
   <div class="mb-6 bg-gradient-to-r from-violet-600 to-violet-800 rounded-xl shadow-lg p-6 text-white">
-    <div class="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-      <div class="flex-1">
-        <h1 class="text-3xl font-bold">📅 Grilla Semanal</h1>
-        <p class="mt-1 text-sm text-violet-100">
+    <div class="flex flex-col gap-4">
+      <div class="min-w-0">
+        <h1 class="text-3xl font-bold whitespace-nowrap">📅 Grilla Semanal</h1>
+        <p class="mt-1 text-sm text-violet-100 leading-relaxed">
           {{ semana_inicio|date:"d/m/Y" }} – {{ semana_fin|date:"d/m/Y" }}
           <span class="font-semibold">·</span> Referencia: {{ fecha_operativa|date:"l d/m" }}
         </p>
       </div>
       
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="flex w-full flex-wrap items-center gap-2">
         <a href="{{ url_semana_anterior }}"
            class="px-3 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-white text-sm font-medium border border-white/30 transition">
           ← Previa
@@ -57,7 +57,7 @@
              title="Quitar el filtro profesional">
             <i class="fa-solid fa-filter-circle-xmark"></i> Limpiar filtro
           </a>
-          <span class="px-3 py-2 rounded-lg bg-white/10 text-violet-100 text-sm border border-white/20"
+          <span class="inline-flex items-center px-3 py-2 rounded-lg bg-white/10 text-violet-100 text-sm border border-white/20 whitespace-nowrap"
                 title="Las franjas libres se desactivan al filtrar por profesional">
             <i class="fa-solid fa-filter"></i> Vista individual
           </span>
