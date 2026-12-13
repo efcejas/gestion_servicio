@@ -679,6 +679,40 @@ class EvaluacionViewsTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertTrue(Examen.objects.filter(titulo='Nueva evaluacion', estado=Examen.BORRADOR).exists())
 
+    def test_crear_examen_valida_fechas_sin_error_500(self):
+        self.client.force_login(self.docente)
+        datos = {
+            'titulo': 'Evaluación con fechas inválidas',
+            'ciclo_lectivo': '2026',
+            'modo_destinatarios': Examen.TODOS,
+            'modo_inicio': Examen.INICIO_AUTOMATICO,
+        }
+        apertura = '2026-12-14T08:00'
+        vencimiento = '2026-12-15T08:00'
+        casos = (
+            ('', '', {'fecha_apertura': 'required', 'fecha_vencimiento': 'required'}),
+            ('', vencimiento, {'fecha_apertura': 'required'}),
+            (apertura, '', {'fecha_vencimiento': 'required'}),
+            ('no-es-una-fecha', vencimiento, {'fecha_apertura': 'invalid'}),
+            (apertura, apertura, {'fecha_vencimiento': None}),
+            (vencimiento, apertura, {'fecha_vencimiento': None}),
+        )
+        for inicio, fin, esperados in casos:
+            with self.subTest(inicio=inicio, fin=fin):
+                response = self.client.post(reverse('evaluaciones_residentes:crear'), {
+                    **datos, 'fecha_apertura': inicio, 'fecha_vencimiento': fin,
+                })
+                self.assertEqual(response.status_code, 200)
+                form = response.context['form']
+                self.assertEqual(set(form.errors), set(esperados))
+                for campo, codigo in esperados.items():
+                    self.assertTrue(form.has_error(campo, codigo))
+                    if codigo is None:
+                        self.assertFormError(
+                            form, campo, 'Debe ser posterior a la fecha de apertura.',
+                        )
+                self.assertFalse(Examen.objects.filter(titulo=datos['titulo']).exists())
+
     def test_docente_puede_editar_destinatario_individual(self):
         self.client.force_login(self.docente)
         datos = {

@@ -89,7 +89,12 @@ class Examen(models.Model):
 
     def clean(self):
         super().clean()
-        if self.fecha_vencimiento <= self.fecha_apertura:
+        # Los DateTimeField ya validan si falta una fecha o su formato es inválido.
+        if (
+            self.fecha_apertura is not None
+            and self.fecha_vencimiento is not None
+            and self.fecha_vencimiento <= self.fecha_apertura
+        ):
             raise ValidationError({
                 'fecha_vencimiento': 'Debe ser posterior a la fecha de apertura.',
             })
