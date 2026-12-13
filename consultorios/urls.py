@@ -39,6 +39,8 @@ urlpatterns = [
     # Circuito de ausencias y coberturas
     path('bloques/<int:pk>/reportar-ausencia/', views.reportar_ausencia, name='reportar_ausencia'),
     path('ausencias/<int:ausencia_pk>/confirmar/<int:residente_pk>/', views.confirmar_cobertura, name='confirmar_cobertura'),
+    path('ausencias/<int:ausencia_pk>/resolver/', views.resolver_ausencia, name='resolver_ausencia'),
+    path('ausencias/<int:ausencia_pk>/confirmar/', views.confirmar_cobertura, name='asignar_cobertura'),
     path('ausencias/pendientes/', views.ausencias_pendientes, name='ausencias_pendientes'),
     path('ausencias/historial/', views.ausencias_historial, name='ausencias_historial'),
 

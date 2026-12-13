@@ -489,7 +489,7 @@ class SugerirCoberturaServiceTest(TestCase):
         )
         self.bloque_pool = BloqueHorario.objects.create(
             consultorio=self.consultorio,
-            profesional_interno=self.residente1,
+            profesional_interno=self.medico,
             dia_semana=DiaSemana.SABADO,
             hora_inicio=time(8, 0),
             hora_fin=time(12, 0),
@@ -728,6 +728,7 @@ class ReportarAusenciaViewTest(TestCase):
             consultorio=self.consultorio,
             profesional_interno=self.medico,
             dia_semana=DiaSemana.MARTES,
+            fecha_inicio_vigencia=date(2026, 12, 1),
             hora_inicio=time(9, 0),
             hora_fin=time(13, 0),
             tipo_lista=TipoLista.LISTA_DOCENTE_COMO_STAFF,
@@ -764,7 +765,7 @@ class ReportarAusenciaViewTest(TestCase):
 
     def test_post_crea_ausencia_y_muestra_candidatos(self):
         self.client.force_login(self.gestor)
-        fecha = (timezone.now() + timezone.timedelta(days=3)).date()
+        fecha = date(2026, 12, 15)
         response = self.client.post(self._url_reportar(), {
             'fecha_ausencia': fecha.isoformat(),
             'motivo': MotivoAusencia.ENFERMEDAD,
@@ -782,7 +783,7 @@ class ReportarAusenciaViewTest(TestCase):
 
     def test_post_duplicado_no_crea_segunda_ausencia(self):
         self.client.force_login(self.gestor)
-        fecha = (timezone.now() + timezone.timedelta(days=4)).date()
+        fecha = date(2026, 12, 15)
         AusenciaCobertura.objects.create(
             bloque=self.bloque,
             fecha_ausencia=fecha,
@@ -802,7 +803,7 @@ class ReportarAusenciaViewTest(TestCase):
 
     def test_confirmar_cobertura_actualiza_estado(self):
         self.client.force_login(self.gestor)
-        fecha = (timezone.now() + timezone.timedelta(days=5)).date()
+        fecha = date(2026, 12, 15)
         ausencia = AusenciaCobertura.objects.create(
             bloque=self.bloque,
             fecha_ausencia=fecha,
@@ -819,7 +820,7 @@ class ReportarAusenciaViewTest(TestCase):
 
     def test_confirmar_rechaza_usuario_sin_rol_residente(self):
         self.client.force_login(self.gestor)
-        fecha = (timezone.now() + timezone.timedelta(days=6)).date()
+        fecha = date(2026, 12, 15)
         ausencia = AusenciaCobertura.objects.create(
             bloque=self.bloque,
             fecha_ausencia=fecha,
@@ -908,6 +909,7 @@ class ReportarAusenciaRangoViewTest(TestCase):
             consultorio=self.consultorio,
             profesional_interno=self.medico,
             dia_semana=DiaSemana.LUNES,
+            fecha_inicio_vigencia=date(2026, 5, 1),
             hora_inicio=time(8, 0),
             hora_fin=time(12, 0),
             tipo_lista=TipoLista.LISTA_STAFF,
@@ -930,8 +932,8 @@ class ReportarAusenciaRangoViewTest(TestCase):
             'motivo': MotivoAusencia.LICENCIA,
             'detalle_motivo': 'Vacaciones anuales',
         })
-        # Modo rango → redirige a grilla
-        self.assertRedirects(response, '/consultorios/grilla/', fetch_redirect_response=False)
+        # Modo rango → abre la bandeja desde donde puede resolverlas.
+        self.assertRedirects(response, '/consultorios/ausencias/pendientes/', fetch_redirect_response=False)
         self.assertEqual(
             AusenciaCobertura.objects.filter(bloque=self.bloque).count(), 2
         )

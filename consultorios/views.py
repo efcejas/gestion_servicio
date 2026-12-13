@@ -48,7 +48,9 @@ from .services import (
     ConsultoriosError,
     aplicar_migracion_agenda,
     buscar_disponibilidad_bloque,
+    estados_ausencias_en_periodo,
     eventos_agenda_consultorio,
+    ocurrencia_gestionable,
     obtener_disponibilidad_en_vivo,
     reactivar_bloque_blando_migrado,
     sugerir_cobertura,
@@ -665,12 +667,13 @@ def disponibilidad_consultorio_dia(request, pk, dia_semana):
         dia_obj = DiaSemana(int(dia_semana))
         dia_nombre = dia_obj.label
     except (ValueError, KeyError):
-        dia_nombre = f"Día {dia_semana}"
+        raise Http404("Día inválido")
 
     fecha_referencia = _parse_fecha_operativa(request.GET.get('fecha')) or timezone.now().date()
     profesional_filtro = (request.GET.get('profesional') or '').strip()
     semana_inicio = fecha_referencia - timedelta(days=fecha_referencia.weekday())
     semana_fin = semana_inicio + timedelta(days=6)
+    fecha_referencia = semana_inicio + timedelta(days=int(dia_semana))
 
     # Obtener bloques del día
     bloques = list(BloqueHorario.objects.vigentes(fecha_referencia).filter(
@@ -687,6 +690,14 @@ def disponibilidad_consultorio_dia(request, pk, dia_semana):
         if bloque.esta_vigente(fecha_referencia)
     ]
     
+    ausencias = estados_ausencias_en_periodo(fecha_referencia, fecha_referencia, consultorio)
+    cancelados = set(ExcepcionBloque.objects.filter(
+        bloque__consultorio=consultorio, fecha=fecha_referencia
+    ).values_list('bloque_id', flat=True))
+    for bloque in bloques:
+        bloque.cancelado_fecha = bloque.pk in cancelados
+        bloque.ausencia_ui = None if bloque.cancelado_fecha else ausencias.get((bloque.pk, fecha_referencia))
+
     # Calcular estadísticas
     total_horas = sum(bloque.duracion_horas() for bloque in bloques)
     profesionales_distintos = len(set(
@@ -981,6 +992,7 @@ def grilla_semanal(request):
     if profesional_filtro:
         mostrar_libres = False
 
+    ausencias_semana = estados_ausencias_en_periodo(semana_inicio, semana_fin)
     colores_por_profesional = {}
     indice = {}
     for bloque in bloques_vigentes_semana:
@@ -997,6 +1009,10 @@ def grilla_semanal(request):
         bloque.fecha_columna = semana_inicio + timedelta(days=bloque.dia_semana)
         bloque.cancelado_fecha = (bloque.pk, bloque.fecha_columna) in excepciones
         bloque.feriado_fecha = bool(feriados_por_fecha.get(bloque.fecha_columna.isoformat()))
+        bloque.ausencia_ui = (
+            None if bloque.cancelado_fecha
+            else ausencias_semana.get((bloque.pk, bloque.fecha_columna))
+        )
 
         key = (bloque.consultorio_id, bloque.dia_semana)
         indice.setdefault(key, []).append(bloque)
@@ -1272,7 +1288,15 @@ def reportar_ausencia(request, pk):
         pk=pk,
     )
 
-    form = AusenciaCoberturaForm(request.POST or None)
+    if not (bloque.profesional_interno_id or bloque.profesional_externo_id):
+        messages.warning(request, 'El bloque no tiene profesional titular para reportar una ausencia.')
+        return redirect('consultorios:grilla_semanal')
+
+    form = AusenciaCoberturaForm(
+        request.POST or None,
+        initial={'fecha_ausencia': _parse_fecha_operativa(request.GET.get('fecha'))}
+        if request.GET.get('fecha') else None,
+    )
     ausencia = None
     candidatos = None
     advertencias = []
@@ -1287,98 +1311,75 @@ def reportar_ausencia(request, pk):
 
         es_rango = bool(fecha_fin and fecha_fin != fecha_inicio)
 
-        if es_rango:
-            # ── Modo rango: generar ausencias para TODOS los bloques del profesional ──
-            # Identificar el profesional (interno o externo)
-            from django.db.models import Q
-            prof_interno = bloque.profesional_interno
-            prof_externo = bloque.profesional_externo
-
-            if prof_interno:
-                bloques_afectados = BloqueHorario.objects.filter(
-                    Q(profesional_interno=prof_interno),
-                    estado=EstadoBloque.ACTIVO,
-                ).select_related('consultorio')
-            elif prof_externo:
-                bloques_afectados = BloqueHorario.objects.filter(
-                    Q(profesional_externo=prof_externo),
-                    estado=EstadoBloque.ACTIVO,
-                ).select_related('consultorio')
-            else:
-                bloques_afectados = BloqueHorario.objects.filter(pk=bloque.pk)
-
-            creadas = 0
-            omitidas = 0
-            for b in bloques_afectados:
-                fechas = _fechas_del_bloque_en_rango(b.dia_semana, fecha_inicio, fecha_fin)
-                for fecha in fechas:
-                    if AusenciaCobertura.objects.filter(bloque=b, fecha_ausencia=fecha).exists():
-                        omitidas += 1
-                        continue
-                    nueva = AusenciaCobertura(
-                        bloque=b,
-                        fecha_ausencia=fecha,
-                        fecha_fin_ausencia=fecha_fin,
-                        profesional_ausente_interno=b.profesional_interno,
-                        profesional_ausente_externo=b.profesional_externo,
-                        motivo=motivo,
-                        detalle_motivo=detalle_motivo,
-                        estado=EstadoAusenciaCobertura.REPORTADA,
-                        reportado_por=request.user,
-                    )
-                    nueva.save()
-                    # Proponer cobertura para el primero disponible
-                    if b.permite_cobertura_residente:
-                        try:
-                            res = sugerir_cobertura(b, fecha)
-                            if res['candidatos']:
-                                nueva.residente_sugerido = res['candidatos'][0]['usuario']
-                                nueva.estado = EstadoAusenciaCobertura.PROPUESTA
-                                nueva.save(update_fields=['residente_sugerido', 'estado', 'fecha_modificacion'])
-                        except (SinResidentesDisponiblesError, BloqueNoCubreError):
-                            pass
-                    creadas += 1
-
-            partes = [f'{creadas} ausencia{"s" if creadas != 1 else ""} registrada{"s" if creadas != 1 else ""}']
-            if omitidas:
-                partes.append(f'{omitidas} ya existía{"n" if omitidas != 1 else ""}')
-            messages.success(request, f'{bloque.nombre_profesional} — {", ".join(partes)} ({fecha_inicio} → {fecha_fin}).')
-            return redirect('consultorios:grilla_semanal')
-
+        if not es_rango and not ocurrencia_gestionable(bloque, fecha_inicio):
+            form.add_error('fecha_ausencia', 'No hay una ocurrencia activa de este bloque en esa fecha.')
         else:
-            # ── Modo día único: mostrar candidatos inline ──
-            try:
-                ausencia_existente = AusenciaCobertura.objects.get(
-                    bloque=bloque, fecha_ausencia=fecha_inicio
+            if es_rango:
+                titular = (
+                    {'profesional_interno_id': bloque.profesional_interno_id}
+                    if bloque.profesional_interno_id
+                    else {'profesional_externo_id': bloque.profesional_externo_id}
                 )
-                form.add_error(
-                    'fecha_ausencia',
-                    'Ya existe una ausencia registrada para este bloque en esa fecha.'
-                )
-            except AusenciaCobertura.DoesNotExist:
-                ausencia = AusenciaCobertura(
-                    bloque=bloque,
-                    fecha_ausencia=fecha_inicio,
-                    profesional_ausente_interno=bloque.profesional_interno,
-                    profesional_ausente_externo=bloque.profesional_externo,
-                    motivo=motivo,
-                    detalle_motivo=detalle_motivo,
-                    estado=EstadoAusenciaCobertura.REPORTADA,
-                    reportado_por=request.user,
-                )
-                ausencia.save()
+                bloques = BloqueHorario.objects.activos().filter(
+                    fecha_inicio_vigencia__lte=fecha_fin, **titular,
+                ).filter(Q(fecha_fin_vigencia__isnull=True) | Q(fecha_fin_vigencia__gte=fecha_inicio))
+            else:
+                bloques = [bloque]
 
-                if bloque.permite_cobertura_residente:
-                    try:
-                        resultado = sugerir_cobertura(bloque, fecha_inicio)
-                        candidatos = resultado['candidatos']
-                        advertencias = resultado.get('advertencias', [])
-                        if candidatos:
-                            ausencia.residente_sugerido = candidatos[0]['usuario']
-                            ausencia.estado = EstadoAusenciaCobertura.PROPUESTA
-                            ausencia.save(update_fields=['residente_sugerido', 'estado', 'fecha_modificacion'])
-                    except (SinResidentesDisponiblesError, BloqueNoCubreError) as exc:
-                        error_cobertura = str(exc)
+            creadas = omitidas = 0
+            with transaction.atomic():
+                for b in bloques:
+                    fechas = (
+                        _fechas_del_bloque_en_rango(b.dia_semana, fecha_inicio, fecha_fin)
+                        if es_rango else [fecha_inicio]
+                    )
+                    canceladas = set(ExcepcionBloque.objects.filter(
+                        bloque=b, fecha__in=fechas
+                    ).values_list('fecha', flat=True))
+                    for fecha in fechas:
+                        if fecha in canceladas or not b.esta_vigente(fecha):
+                            continue
+                        actual, creada = AusenciaCobertura.objects.get_or_create(
+                            bloque=b, fecha_ausencia=fecha,
+                            defaults={
+                                'fecha_fin_ausencia': fecha_fin if es_rango else None,
+                                'profesional_ausente_interno_id': b.profesional_interno_id,
+                                'profesional_ausente_externo_id': b.profesional_externo_id,
+                                'motivo': motivo,
+                                'detalle_motivo': detalle_motivo,
+                                'reportado_por': request.user,
+                            },
+                        )
+                        if not creada:
+                            omitidas += 1
+                            if not es_rango:
+                                ausencia_existente = actual
+                                form.add_error('fecha_ausencia', 'Ya existe una ausencia para esta fecha.')
+                            continue
+                        creadas += 1
+                        if not es_rango:
+                            ausencia = actual
+                        if b.permite_cobertura_residente:
+                            try:
+                                propuesta = sugerir_cobertura(b, fecha)
+                                elegibles = propuesta['candidatos']
+                                if elegibles:
+                                    actual.residente_sugerido = elegibles[0]['usuario']
+                                    actual.estado = EstadoAusenciaCobertura.PROPUESTA
+                                    actual.save(update_fields=['residente_sugerido', 'estado', 'fecha_modificacion'])
+                                if not es_rango:
+                                    candidatos = elegibles
+                                    advertencias = propuesta.get('advertencias', [])
+                            except (SinResidentesDisponiblesError, BloqueNoCubreError) as exc:
+                                if not es_rango:
+                                    error_cobertura = str(exc)
+
+            if es_rango:
+                if not (creadas or omitidas):
+                    form.add_error('fecha_ausencia', 'No hay bloques vigentes que afecte este rango.')
+                else:
+                    messages.success(request, f'Ocurrencias registradas: {creadas}. Ya registradas: {omitidas}.')
+                    return redirect('consultorios:ausencias_pendientes')
 
     return render(request, 'consultorios/reportar_ausencia.html', {
         'bloque': bloque,
@@ -1391,55 +1392,100 @@ def reportar_ausencia(request, pk):
     })
 
 
+def _url_gestion_ausencia(pk):
+    return reverse('consultorios:resolver_ausencia', args=[pk])
+
+
+@login_required
+def resolver_ausencia(request, ausencia_pk):
+    if not usuario_puede_gestionar_bloques(request.user):
+        raise PermissionDenied
+    ausencia = get_object_or_404(
+        AusenciaCobertura.objects.select_related('bloque__consultorio', 'residente_asignado'),
+        pk=ausencia_pk,
+    )
+    candidatos, aviso = [], ''
+    pendiente = ausencia.estado in (EstadoAusenciaCobertura.REPORTADA, EstadoAusenciaCobertura.PROPUESTA)
+    if pendiente and ocurrencia_gestionable(ausencia.bloque, ausencia.fecha_ausencia):
+        if ausencia.bloque.permite_cobertura_residente:
+            try:
+                candidatos = sugerir_cobertura(ausencia.bloque, ausencia.fecha_ausencia, limite=None)['candidatos']
+            except (SinResidentesDisponiblesError, BloqueNoCubreError) as exc:
+                aviso = (
+                    f'{exc} Si no conseguís un reemplazo habilitado, revisá si corresponde '
+                    'deshabilitar la agenda original en EGeS.'
+                )
+        else:
+            aviso = (
+                'Esta práctica no se cubre con residentes. Revisá su agenda en EGeS '
+                'y evaluá si la sala y el equipo se pueden usar para otra práctica.'
+            )
+    elif pendiente:
+        aviso = 'La ocurrencia ya no está activa o fue cancelada. No se puede asignar cobertura.'
+    return render(request, 'consultorios/resolver_ausencia.html', {
+        'ausencia': ausencia, 'candidatos': candidatos, 'aviso': aviso,
+        'puede_gestionar_eges': _es_administrativo(request.user),
+    })
+
+
 @require_POST
 @login_required
-def confirmar_cobertura(request, ausencia_pk, residente_pk):
-    """
-    POST: Confirma la cobertura de una ausencia asignando al residente elegido.
-    Actualiza estado → CONFIRMADA y residente_asignado.
-    """
+def confirmar_cobertura(request, ausencia_pk, residente_pk=None):
     if not usuario_puede_gestionar_bloques(request.user):
         raise PermissionDenied
 
-    ausencia = get_object_or_404(AusenciaCobertura, pk=ausencia_pk)
-    residente = get_object_or_404(User, pk=residente_pk, is_active=True)
+    destino = _url_gestion_ausencia(ausencia_pk)
+    if residente_pk is None:
+        try:
+            residente_pk = int(request.POST.get('residente', ''))
+        except (TypeError, ValueError):
+            messages.error(request, 'Elegí un residente para confirmar la cobertura.')
+            return redirect(destino)
 
-    if not residente.es_residente_activo():
-        raise PermissionDenied
+    with transaction.atomic():
+        residente = get_object_or_404(User.objects.select_for_update(), pk=residente_pk, is_active=True)
+        if not residente.es_residente_activo():
+            raise PermissionDenied
+        ausencia = get_object_or_404(AusenciaCobertura.objects.select_for_update(), pk=ausencia_pk)
+        if ausencia.estado not in (EstadoAusenciaCobertura.REPORTADA, EstadoAusenciaCobertura.PROPUESTA):
+            messages.info(request, 'La ausencia ya fue resuelta.')
+            return redirect(destino)
+        bloque = ausencia.bloque
+        fecha = ausencia.fecha_ausencia
+        if not ocurrencia_gestionable(bloque, fecha):
+            messages.error(request, 'La ocurrencia ya no está activa o fue cancelada.')
+            return redirect(destino)
+        try:
+            candidatos = sugerir_cobertura(bloque, fecha, limite=None)['candidatos']
+        except (SinResidentesDisponiblesError, BloqueNoCubreError) as exc:
+            messages.error(request, str(exc))
+            return redirect(destino)
+        if residente.pk not in {c['usuario'].pk for c in candidatos}:
+            messages.error(request, 'Ese residente ya no está disponible para esta fecha y horario.')
+            return redirect(destino)
+        ausencia.residente_asignado = residente
+        ausencia.estado = EstadoAusenciaCobertura.CONFIRMADA
+        ausencia.save(update_fields=['residente_asignado', 'estado', 'fecha_modificacion'])
 
-    ausencia.residente_asignado = residente
-    ausencia.estado = EstadoAusenciaCobertura.CONFIRMADA
-    ausencia.save()
-
-    nombre = residente.get_full_name() or residente.username
-    messages.success(request, f'Cobertura confirmada: {nombre} cubrirá el bloque del {ausencia.fecha_ausencia}.')
+    messages.success(request, 'Cobertura confirmada en Consultorios. Falta reflejarla en EGeS.')
     return redirect('consultorios:ausencias_pendientes')
 
 
 @login_required
 def ausencias_pendientes(request):
-    """Lista de ausencias sin cobertura confirmada, ordenadas por fecha."""
     if not usuario_puede_gestionar_bloques(request.user):
         raise PermissionDenied
 
-    ausencias = (
-        AusenciaCobertura.objects
+    ausencias = list(AusenciaCobertura.objects
         .filter(estado__in=[EstadoAusenciaCobertura.REPORTADA, EstadoAusenciaCobertura.PROPUESTA])
         .select_related(
-            'bloque__consultorio',
-            'bloque__profesional_interno',
-            'bloque__profesional_externo',
-            'profesional_ausente_interno',
-            'profesional_ausente_externo',
-            'residente_sugerido',
-            'reportado_por',
+            'bloque__consultorio', 'profesional_ausente_interno',
+            'profesional_ausente_externo', 'residente_sugerido',
         )
-        .order_by('fecha_ausencia', 'bloque__consultorio__nombre')
-    )
-
+        .order_by('fecha_ausencia', 'bloque__consultorio__nombre', 'bloque__hora_inicio'))
     return render(request, 'consultorios/ausencias_pendientes.html', {
-        'ausencias': ausencias,
-        'total': ausencias.count(),
+        'ausencias': ausencias, 'total': len(ausencias),
+        'puede_gestionar_eges': _es_administrativo(request.user),
     })
 
 
@@ -1639,14 +1685,17 @@ def marcar_tarea_ejecutada(request, pk):
     if not _es_administrativo(request.user):
         raise PermissionDenied
 
-    tarea = get_object_or_404(TareaAgendaEGES, pk=pk)
+    with transaction.atomic():
+        tarea = get_object_or_404(TareaAgendaEGES.objects.select_for_update(), pk=pk)
+        if tarea.estado != EstadoTareaEGES.PENDIENTE:
+            messages.warning(request, 'Esta tarea ya fue ejecutada anteriormente.')
+            return redirect('consultorios:bandeja_eges')
+        if request.POST.get('accion_vista') != tarea.accion:
+            messages.warning(request, 'La instrucción cambió. Revisá la acción actual antes de marcarla como ejecutada.')
+            return redirect('consultorios:bandeja_eges')
 
-    if tarea.estado != EstadoTareaEGES.PENDIENTE:
-        messages.warning(request, 'Esta tarea ya fue ejecutada anteriormente.')
-        return redirect('consultorios:bandeja_eges')
-
-    notas = request.POST.get('notas_ejecucion', '').strip()
-    tarea.marcar_ejecutada(usuario=request.user, notas=notas)
+        notas = request.POST.get('notas_ejecucion', '').strip()
+        tarea.marcar_ejecutada(usuario=request.user, notas=notas)
 
     messages.success(
         request,

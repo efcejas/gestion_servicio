@@ -18,6 +18,8 @@ from datetime import date, datetime, timedelta
 from django.db import transaction
 from django.db.models import Count, Q
 from django.utils import timezone
+from django.urls import reverse
+from control_guardias.models import AsignacionGuardia, AusenciaResidente, RotacionExterna
 from equipos.models import AreaServicio
 
 from consultorios.models import (
@@ -335,6 +337,43 @@ def obtener_disponibilidad_en_vivo(fecha_hora=None) -> dict:
     }
 
 
+def ocurrencia_gestionable(bloque, fecha):
+    return (
+        bloque.dia_semana == fecha.weekday()
+        and bloque.esta_vigente(fecha)
+        and not ExcepcionBloque.objects.filter(bloque=bloque, fecha=fecha).exists()
+    )
+
+
+def estados_ausencias_en_periodo(inicio, fin, consultorio=None):
+    """Estado visual por ocurrencia, sin exponer motivo ni comentarios de licencia."""
+    ausencias = AusenciaCobertura.objects.filter(
+        fecha_ausencia__range=(inicio, fin),
+        estado__in=(
+            EstadoAusenciaCobertura.REPORTADA,
+            EstadoAusenciaCobertura.PROPUESTA,
+            EstadoAusenciaCobertura.CONFIRMADA,
+        ),
+    ).select_related('bloque', 'residente_asignado')
+    if consultorio is not None:
+        ausencias = ausencias.filter(bloque__consultorio=consultorio)
+    estados = {}
+    for ausencia in ausencias:
+        cubre = ausencia.residente_asignado if ausencia.estado == EstadoAusenciaCobertura.CONFIRMADA else None
+        if cubre:
+            etiqueta = 'Cobertura confirmada'
+        elif ausencia.bloque.permite_cobertura_residente:
+            etiqueta = 'Ausente · necesita cobertura'
+        else:
+            etiqueta = 'Ausente · revisar agenda y sala'
+        estados[(ausencia.bloque_id, ausencia.fecha_ausencia)] = {
+            'etiqueta': etiqueta,
+            'cubridor': (cubre.get_full_name() or cubre.username) if cubre else '',
+            'url': reverse('consultorios:resolver_ausencia', args=[ausencia.pk]),
+        }
+    return estados
+
+
 def eventos_agenda_consultorio(consultorio, fecha_inicio, fecha_fin, profesional_filtro=''):
     """Construye eventos FullCalendar para una ventana de fechas inclusiva."""
     if fecha_fin < fecha_inicio:
@@ -378,6 +417,7 @@ def eventos_agenda_consultorio(consultorio, fecha_inicio, fecha_fin, profesional
             bloque__consultorio=consultorio, fecha__range=(fecha_inicio, fecha_fin)
         ).values_list('bloque_id', 'fecha')
     )
+    ausencias = estados_ausencias_en_periodo(fecha_inicio, fecha_fin, consultorio)
     eventos = []
     fecha = fecha_inicio
     while fecha <= fecha_fin:
@@ -387,11 +427,17 @@ def eventos_agenda_consultorio(consultorio, fecha_inicio, fecha_fin, profesional
             es_blando = bloque_es_blando(bloque)
             color, borde = color_profesional_bloque(bloque)
             cancelado = (bloque.pk, fecha) in excepciones
+            ausencia = None if cancelado else ausencias.get((bloque.pk, fecha))
+            nombre = bloque.nombre_profesional()
+            etiqueta = 'Cancelado' if cancelado else ausencia['etiqueta'] if ausencia else ''
             if cancelado:
                 color, borde = '#6b7280', '#374151'
+            elif ausencia:
+                color, borde = ('#047857', '#065f46') if ausencia['cubridor'] else ('#92400e', '#78350f')
+                nombre = ausencia['cubridor'] or nombre
             eventos.append({
                 'id': str(bloque.pk),
-                'title': f'Cancelado · {bloque.nombre_profesional()}' if cancelado else bloque.nombre_profesional(),
+                'title': f'{etiqueta} · {nombre}' if etiqueta else nombre,
                 'start': f'{fecha.isoformat()}T{bloque.hora_inicio.isoformat(timespec="minutes")}:00',
                 'end': f'{fecha.isoformat()}T{bloque.hora_fin.isoformat(timespec="minutes")}:00',
                 'backgroundColor': color,
@@ -402,7 +448,9 @@ def eventos_agenda_consultorio(consultorio, fecha_inicio, fecha_fin, profesional
                     'borde': borde,
                     'bloqueId': bloque.pk,
                     'cancelado': cancelado,
-                    'profesional': bloque.nombre_profesional(),
+                    'profesional': nombre,
+                    'estadoAgenda': etiqueta,
+                    'ausenciaUrl': ausencia['url'] if ausencia else '',
                     'actividad': bloque.get_tipo_actividad_display(),
                     'tipo': 'Blanda' if es_blando else 'Dura',
                     'frecuencia': (
@@ -440,7 +488,7 @@ class SinResidentesDisponiblesError(ConsultoriosError):
 # Motor de cobertura
 # ---------------------------------------------------------------------------
 
-def sugerir_cobertura(bloque: BloqueHorario, fecha=None) -> dict:
+def sugerir_cobertura(bloque: BloqueHorario, fecha=None, *, limite=3) -> dict:
     """
     Propone candidatos para cubrir un bloque ante ausencia del profesional asignado.
 
@@ -449,8 +497,8 @@ def sugerir_cobertura(bloque: BloqueHorario, fecha=None) -> dict:
       2. Si el bloque tiene `competencia_requerida`, filtra por `cargo` o `especialidad`.
          (Fase 2: usar modelo Competencia cuando exista.)
       3. Ordena por cantidad de coberturas previas en el mismo día de semana → menor primero.
-         (Fase 2: reemplazar por historial real de AusenciaCobertura cuando exista.)
-      4. Retorna hasta 3 candidatos con justificación.
+         usando el historial confirmado de AusenciaCobertura.
+      4. Devuelve el conjunto elegible, limitado a 3 si no se indica otro límite.
 
     Args:
         bloque: BloqueHorario con permite_cobertura_residente=True.
@@ -497,48 +545,67 @@ def sugerir_cobertura(bloque: BloqueHorario, fecha=None) -> dict:
         estado_residencia='ACTIVO',
     )
 
-    # 2. Filtro por competencia (heurístico — Fase 2 ampliar con modelo Competencia)
-    competencia = bloque.competencia_requerida
+    competencia = (bloque.competencia_requerida or '').strip()
     if competencia:
-        residentes_con_competencia = residentes_qs.filter(
-            Q(cargo__icontains=competencia) |
-            Q(especialidad__icontains=competencia) if hasattr(User, 'especialidad') else Q()
-        )
-        if residentes_con_competencia.exists():
-            residentes_qs = residentes_con_competencia
-        else:
-            advertencias.append(
-                f"No hay residentes con competencia '{competencia}'. "
-                "Se muestra pool completo — validar manualmente."
+        filtro = Q(cargo__icontains=competencia)
+        if hasattr(User, 'especialidad'):
+            filtro |= Q(especialidad__icontains=competencia)
+        residentes_qs = residentes_qs.filter(filtro)
+
+    if bloque.tipo_titular in TIPOS_TITULAR_BLANDO:
+        residentes_qs = residentes_qs.filter(anio_residencia__in=(bloque.tipo_titular, bloque.tipo_titular[1:]))
+
+    dia_semana = bloque.dia_semana
+    fecha_ref = fecha_evaluacion
+    no_disponibles = {bloque.profesional_interno_id, bloque.profesional_asignado_temporal_id} - {None}
+    no_disponibles.update(AusenciaResidente.objects.filter(
+        fecha_inicio__lte=fecha_ref, fecha_fin__gte=fecha_ref,
+    ).values_list('residente_id', flat=True))
+    no_disponibles.update(RotacionExterna.objects.filter(
+        activo=True, fecha_inicio__lte=fecha_ref, fecha_fin__gte=fecha_ref,
+    ).values_list('residente_id', flat=True))
+    no_disponibles.update(AusenciaCobertura.objects.filter(
+        fecha_ausencia=fecha_ref,
+        estado__in=(EstadoAusenciaCobertura.REPORTADA, EstadoAusenciaCobertura.PROPUESTA,
+                    EstadoAusenciaCobertura.CONFIRMADA),
+        profesional_ausente_interno_id__isnull=False,
+    ).values_list('profesional_ausente_interno_id', flat=True))
+    no_disponibles.update(AusenciaCobertura.objects.filter(
+        estado=EstadoAusenciaCobertura.CONFIRMADA,
+        fecha_ausencia=fecha_ref,
+        bloque__hora_inicio__lt=bloque.hora_fin, bloque__hora_fin__gt=bloque.hora_inicio,
+        residente_asignado_id__isnull=False,
+    ).values_list('residente_asignado_id', flat=True))
+
+    dia_previo = fecha_ref - timedelta(days=1)
+    guardias = AsignacionGuardia.objects.filter(
+        fecha__in=(dia_previo, fecha_ref), estado__in=('PUBLICADA', 'CUMPLIDA'),
+    ).select_related('tipo_guardia')
+    inicio_bloque = datetime.combine(fecha_ref, bloque.hora_inicio)
+    fin_bloque = datetime.combine(fecha_ref, bloque.hora_fin)
+    for guardia in guardias:
+        inicio_guardia = datetime.combine(guardia.fecha, guardia.tipo_guardia.hora_inicio)
+        fin_guardia = datetime.combine(guardia.fecha, guardia.tipo_guardia.hora_fin)
+        if fin_guardia <= inicio_guardia:
+            fin_guardia += timedelta(days=1)
+        if inicio_guardia < fin_bloque and fin_guardia > inicio_bloque:
+            no_disponibles.add(guardia.residente_id)
+
+    bloques_ese_dia = BloqueHorario.objects.activos().filter(
+        dia_semana=dia_semana, hora_inicio__lt=bloque.hora_fin, hora_fin__gt=bloque.hora_inicio,
+    ).filter(Q(profesional_interno_id__isnull=False) | Q(profesional_asignado_temporal_id__isnull=False)
+    ).exclude(pk=bloque.pk)
+    cancelados = set(ExcepcionBloque.objects.filter(fecha=fecha_ref).values_list('bloque_id', flat=True))
+    for otro in bloques_ese_dia:
+        if otro.pk not in cancelados and otro.esta_vigente(fecha_ref):
+            no_disponibles.update(
+                {otro.profesional_interno_id, otro.profesional_asignado_temporal_id} - {None}
             )
 
-    # 3. Detección de conflicto de horario en la fecha indicada
-    #    Si fecha está disponible, excluye residentes con bloque activo ese día/hora.
-    dia_semana = bloque.dia_semana
-    residentes_con_conflicto = set()
-    bloques_ese_dia = BloqueHorario.objects.filter(
-        dia_semana=dia_semana,
-        estado=EstadoBloque.ACTIVO,
-        hora_inicio__lt=bloque.hora_fin,
-        hora_fin__gt=bloque.hora_inicio,
-    ).exclude(pk=bloque.pk)
-
-    for b in bloques_ese_dia.select_related('profesional_interno'):
-        if b.profesional_interno_id:
-            residentes_con_conflicto.add(b.profesional_interno_id)
-
-    disponibles = residentes_qs.exclude(pk__in=residentes_con_conflicto)
-    if not disponibles.exists():
-        # Relajar: mostrar igual con advertencia
-        advertencias.append(
-            "Todos los residentes disponibles tienen conflicto de horario ese día. "
-            "Mostrando pool completo para evaluación manual."
-        )
-        disponibles = residentes_qs
-
+    disponibles = residentes_qs.exclude(pk__in=no_disponibles)
     if not disponibles.exists():
         raise SinResidentesDisponiblesError(
-            "No hay residentes activos en el sistema para proponer cobertura."
+            'No hay residentes elegibles y disponibles para esta fecha y horario. No se asignó cobertura.'
         )
 
     # 4. Ordenar por equidad: menor cantidad de coberturas confirmadas primero.
@@ -574,7 +641,7 @@ def sugerir_cobertura(bloque: BloqueHorario, fecha=None) -> dict:
     )
 
     candidatos = []
-    for residente in disponibles[:3]:
+    for residente in disponibles[:limite]:
         anio = _nivel_residencia(residente)
         nombre = residente.get_full_name() or residente.username
         historial = coberturas_previas.get(residente.pk, 0)
@@ -585,7 +652,7 @@ def sugerir_cobertura(bloque: BloqueHorario, fecha=None) -> dict:
             'coberturas_previas_dia': historial,
             'justificacion': (
                 f"R{anio}" if anio else "Residente"
-            ) + f" · sin conflicto de horario ese {bloque.get_dia_semana_display()}",
+            ) + " · sin cruces registrados en Consultorios",
         })
 
     return {

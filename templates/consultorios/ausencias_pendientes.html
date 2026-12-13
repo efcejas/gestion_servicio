@@ -13,10 +13,16 @@
           {% if total %}{{ total }} ausencia{{ total|pluralize }} sin cobertura confirmada{% else %}Sin ausencias pendientes{% endif %}
         </p>
       </div>
+      <div class="flex flex-wrap gap-2">
+      {% if puede_gestionar_eges %}
+        <a class="inline-flex items-center px-4 py-2 rounded-lg bg-white/20 text-white text-sm font-medium"
+           href="{% url 'consultorios:bandeja_eges' %}">Bandeja EGeS</a>
+      {% endif %}
       <a href="{% url 'consultorios:ausencias_historial' %}"
          class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white/20 hover:bg-white/30 text-white text-sm font-medium border border-white/30 transition">
         <i class="fas fa-history"></i> Historial
       </a>
+      </div>
     </div>
   </div>
 
@@ -28,10 +34,10 @@
 
             {# Estado badge #}
             <div class="shrink-0">
-              {% if aus.estado == 'REPORTADA' %}
-                <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-700">Sin propuesta</span>
+              {% if aus.bloque.permite_cobertura_residente %}
+                <span class="block text-sm font-semibold text-amber-800">Necesita cobertura</span>
               {% else %}
-                <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-700">Con propuesta</span>
+                <span class="block text-sm font-semibold text-amber-800">Revisar agenda y sala</span>
               {% endif %}
             </div>
 
@@ -44,35 +50,15 @@
               </p>
               <p class="text-xs text-gray-500 mt-0.5">
                 <span class="font-medium text-gray-700">Fecha:</span> {{ aus.fecha_ausencia }}
-                {% if aus.fecha_fin_ausencia and aus.fecha_fin_ausencia != aus.fecha_ausencia %}
-                  <span class="text-gray-400">→ {{ aus.fecha_fin_ausencia }}</span>
-                {% endif %}
                 · <span class="font-medium text-gray-700">Ausente:</span> {{ aus.nombre_profesional_ausente }}
                 · <span class="font-medium text-gray-700">Motivo:</span> {{ aus.get_motivo_display }}
               </p>
-              {% if aus.residente_sugerido %}
-                <p class="text-xs text-blue-600 mt-0.5">
-                  Sugerido: {{ aus.residente_sugerido.get_full_name|default:aus.residente_sugerido.username }}
-                </p>
-              {% endif %}
             </div>
 
             {# Acciones #}
             <div class="flex items-center gap-2 shrink-0">
-              {% if aus.residente_sugerido %}
-                <form method="post"
-                      action="{% url 'consultorios:confirmar_cobertura' aus.pk aus.residente_sugerido.pk %}">
-                  {% csrf_token %}
-                  <button type="submit"
-                          class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition">
-                    Confirmar sugerido
-                  </button>
-                </form>
-              {% endif %}
-              <a href="{% url 'consultorios:reportar_ausencia' aus.bloque.pk %}"
-                 class="px-3 py-1.5 rounded-lg border border-gray-300 text-gray-600 text-xs hover:bg-gray-50 transition">
-                Ver bloque
-              </a>
+              <a class="px-3 py-1.5 rounded-lg border border-gray-300 text-xs font-semibold"
+                 href="{% url 'consultorios:resolver_ausencia' aus.pk %}">Resolver ausencia</a>
             </div>
 
           </div>

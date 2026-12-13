@@ -81,7 +81,18 @@
                                         </p>
                                     </div>
                                     <div class="flex items-center gap-2">
-                                        {% if bloque.estado == 'ACTIVO' %}
+                                        {% if bloque.cancelado_fecha %}
+                                            <span class="text-xs font-semibold text-red-800">Cancelado solo este día</span>
+                                        {% elif bloque.ausencia_ui %}
+                                            {% if puede_gestionar_bloques %}
+                                                <a class="text-xs font-semibold text-amber-900 underline" href="{{ bloque.ausencia_ui.url }}">{{ bloque.ausencia_ui.etiqueta }}</a>
+                                            {% else %}
+                                                <span class="text-xs font-semibold text-amber-900">{{ bloque.ausencia_ui.etiqueta }}</span>
+                                            {% endif %}
+                                            {% if bloque.ausencia_ui.cubridor %}
+                                                <span class="text-xs text-gray-700">Cubre: {{ bloque.ausencia_ui.cubridor }}</span>
+                                            {% endif %}
+                                        {% elif bloque.estado == 'ACTIVO' %}
                                             <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">Activo</span>
                                         {% elif bloque.estado == 'PAUSADO' %}
                                             <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-700">Pausado</span>

@@ -19,6 +19,7 @@ from .models import (
     BloqueHorario,
     EstadoAusenciaCobertura,
     EstadoBloque,
+    EstadoTareaEGES,
     OrigenTareaEGES,
     TareaAgendaEGES,
 )
@@ -149,15 +150,12 @@ def bloque_horario_post_save(sender, instance, created, **kwargs):
 # AusenciaCobertura
 # ---------------------------------------------------------------------------
 
-_ausencia_estado_previo = {}
-
-
 @receiver(pre_save, sender=AusenciaCobertura)
 def capturar_estado_previo_ausencia(sender, instance, **kwargs):
     if instance.pk:
         try:
             previo = AusenciaCobertura.objects.get(pk=instance.pk)
-            _ausencia_estado_previo[instance.pk] = {
+            instance._estado_previo_ausencia = {
                 'estado': previo.estado,
                 'residente_asignado_id': previo.residente_asignado_id,
             }
@@ -183,8 +181,6 @@ def ausencia_post_save(sender, instance, created, **kwargs):
             origen=OrigenTareaEGES.AUSENCIA_SIN_COBERTURA,
             bloque=bloque,
             fecha_afectada=instance.fecha_ausencia,
-            fecha_desde=instance.fecha_ausencia if instance.fecha_fin_ausencia else None,
-            fecha_hasta=instance.fecha_fin_ausencia,
             notas=(
                 f'Ausencia reportada: {instance.nombre_profesional_ausente()} — '
                 f'{instance.fecha_ausencia}. '
@@ -195,7 +191,7 @@ def ausencia_post_save(sender, instance, created, **kwargs):
         )
         return
 
-    previo = _ausencia_estado_previo.pop(instance.pk, None)
+    previo = getattr(instance, "_estado_previo_ausencia", None)
     if previo is None:
         return
 
@@ -208,19 +204,43 @@ def ausencia_post_save(sender, instance, created, **kwargs):
         and estado_nuevo == EstadoAusenciaCobertura.CONFIRMADA
         and instance.residente_asignado
     ):
-        _crear_tarea(
+        pendientes = TareaAgendaEGES.objects.filter(
+            estado=EstadoTareaEGES.PENDIENTE,
+            accion=AccionEGES.DESHABILITAR,
+            origen=OrigenTareaEGES.AUSENCIA_SIN_COBERTURA,
+            consultorio_id=bloque.consultorio_id,
+            fecha_afectada=instance.fecha_ausencia,
+            hora_inicio=bloque.hora_inicio,
+            hora_fin=bloque.hora_fin,
+            profesional_interno_id=instance.profesional_ausente_interno_id,
+            profesional_externo_id=instance.profesional_ausente_externo_id,
+        )
+        notas = (
+            f'{instance.residente_asignado.get_full_name() or instance.residente_asignado.username} '
+            f'cubre a {instance.nombre_profesional_ausente()} el {instance.fecha_ausencia}. '
+            'Reasignar en EGES y verificar que la agenda del reemplazo quede habilitada.'
+        )
+        # Una sola instrucción vigente. Una tarea ya ejecutada conserva su historial.
+        actualizadas = pendientes.update(
             accion=AccionEGES.REASIGNAR,
             origen=OrigenTareaEGES.AUSENCIA_CON_COBERTURA,
-            bloque=bloque,
-            fecha_afectada=instance.fecha_ausencia,
-            notas=(
-                f'Cobertura confirmada: {instance.residente_asignado.get_full_name()} cubre '
-                f'a {instance.nombre_profesional_ausente()} el {instance.fecha_ausencia}. '
-                f'Reasignar agenda en EGES al residente cubridor.'
-            ),
-            profesional_interno=instance.residente_asignado,
-            profesional_externo=None,
+            profesional_interno_id=instance.residente_asignado_id,
+            profesional_externo_id=None,
+            fecha_desde=None,
+            fecha_hasta=None,
+            notas=notas,
         )
+        if not actualizadas:
+            TareaAgendaEGES.objects.create(
+                accion=AccionEGES.REASIGNAR,
+                origen=OrigenTareaEGES.AUSENCIA_CON_COBERTURA,
+                consultorio_id=bloque.consultorio_id,
+                fecha_afectada=instance.fecha_ausencia,
+                hora_inicio=bloque.hora_inicio,
+                hora_fin=bloque.hora_fin,
+                profesional_interno_id=instance.residente_asignado_id,
+                notas=notas,
+            )
 
     # Cobertura cancelada
     elif (

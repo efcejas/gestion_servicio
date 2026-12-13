@@ -291,15 +291,15 @@ class AusenciaCoberturaForm(forms.Form):
 
     fecha_ausencia = forms.DateField(
         label='Fecha de inicio',
-        widget=forms.DateInput(attrs={'type': 'date'}),
+        widget=forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'}),
         help_text='Para una ausencia puntual, dejá la fecha de fin vacía.',
     )
 
     fecha_fin_ausencia = forms.DateField(
         label='Fecha de fin (opcional)',
         required=False,
-        widget=forms.DateInput(attrs={'type': 'date'}),
-        help_text='Solo si la ausencia dura varios días (ej: vacaciones). El sistema generará un registro por cada ocurrencia del día del bloque dentro del rango.',
+        widget=forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'}),
+        help_text='Solo si la ausencia dura varios días (ej: vacaciones). El sistema toma solo las fechas vigentes de la agenda del profesional en el rango.',
     )
 
     motivo = forms.ChoiceField(
@@ -326,8 +326,11 @@ class AusenciaCoberturaForm(forms.Form):
         cleaned_data = super().clean()
         fecha_inicio = cleaned_data.get('fecha_ausencia')
         fecha_fin = cleaned_data.get('fecha_fin_ausencia')
-        if fecha_inicio and fecha_fin and fecha_fin < fecha_inicio:
-            self.add_error('fecha_fin_ausencia', 'La fecha de fin no puede ser anterior a la fecha de inicio.')
+        if fecha_inicio and fecha_fin:
+            if fecha_fin < fecha_inicio:
+                self.add_error('fecha_fin_ausencia', 'La fecha de fin no puede ser anterior a la fecha de inicio.')
+            elif (fecha_fin - fecha_inicio).days > 366:
+                self.add_error('fecha_fin_ausencia', 'Usá un rango de hasta 366 días.')
         return cleaned_data
 
 

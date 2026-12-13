@@ -314,9 +314,7 @@
         wrapper.className = 'overflow-hidden';
         nombre.className = 'truncate text-[11px] font-semibold text-white';
         detalle.className = 'truncate text-[10px] text-white/85';
-        nombre.textContent = info.event.extendedProps.cancelado
-          ? `Cancelado · ${info.event.extendedProps.profesional}`
-          : info.event.extendedProps.profesional;
+        nombre.textContent = info.event.title;
         detalle.textContent = `${info.event.extendedProps.horario} · ${info.event.extendedProps.tipo} · ${info.event.extendedProps.frecuencia}`;
         if (info.event.extendedProps.cancelado) detalle.textContent += ' · Reserva conservada';
         wrapper.appendChild(nombre);
@@ -328,6 +326,10 @@
           const enlaces = [
             { clase: 'fa-solid fa-pen-to-square', titulo: 'Editar', url: `/consultorios/bloques/${info.event.extendedProps.bloqueId}/editar/?next=${siguiente}` },
           ];
+          if (info.event.extendedProps.ausenciaUrl) {
+            enlaces.unshift({ clase: 'fa-solid fa-user-xmark', titulo: 'Ver ausencia',
+              url: info.event.extendedProps.ausenciaUrl });
+          }
           if (puedeMigrar) {
             enlaces.push(
               { clase: 'fa-solid fa-right-left', titulo: 'Mover', url: `/consultorios/bloques/${info.event.extendedProps.bloqueId}/migrar/` },
@@ -355,10 +357,14 @@
       eventDidMount: function (info) {
         info.el.style.backgroundColor = info.event.extendedProps.color;
         info.el.style.borderColor = info.event.extendedProps.borde;
-        info.el.title = `${info.event.extendedProps.cancelado ? 'Cancelado · ' : ''}${info.event.extendedProps.profesional} · ${info.event.extendedProps.horario}.`;
+        info.el.title = `${info.event.title} · ${info.event.extendedProps.horario}.`;
       },
       eventClick: function (info) {
         info.jsEvent.preventDefault();
+        if (puedeGestionar && info.event.extendedProps.ausenciaUrl) {
+          window.location.href = info.event.extendedProps.ausenciaUrl;
+          return;
+        }
         const destino = puedeGestionar
           ? `/consultorios/bloques/${info.event.extendedProps.bloqueId}/editar/`
           : `/consultorios/${consultorioId}/dia/${info.event.start.getDay() === 0 ? 6 : info.event.start.getDay() - 1}/`;

@@ -102,7 +102,7 @@
             <!-- Botón ejecutar -->
             <div class="flex-shrink-0">
               <button type="button"
-                      onclick="abrirModalEjecucion({{ tarea.pk }}, '{{ tarea.get_accion_display|escapejs }}')"
+                      onclick="abrirModalEjecucion({{ tarea.pk }}, '{{ tarea.get_accion_display|escapejs }}', '{{ tarea.accion|escapejs }}')"
                       class="inline-flex items-center gap-2 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white text-sm font-medium rounded-lg transition">
                 <i class="fa-solid fa-check"></i> Marcar ejecutado
               </button>
@@ -123,6 +123,7 @@
       <p class="text-sm text-gray-500 mb-4">Acción: <strong id="modalAccionLabel"></strong></p>
 
       <form id="formEjecucion" method="post" action="">
+        <input type="hidden" name="accion_vista" id="accionVista">
         {% csrf_token %}
         <div class="mb-4">
           <label class="block text-sm font-medium text-gray-700 mb-1">
@@ -148,7 +149,8 @@
 </div>
 
 <script>
-  function abrirModalEjecucion(pk, accion) {
+  function abrirModalEjecucion(pk, accion, codigoAccion) {
+    document.getElementById('accionVista').value = codigoAccion;
     document.getElementById('modalAccionLabel').textContent = accion;
     document.getElementById('formEjecucion').action = `/consultorios/eges/${pk}/ejecutada/`;
     document.getElementById('modalEjecucion').classList.remove('hidden');

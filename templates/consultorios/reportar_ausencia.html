@@ -88,6 +88,7 @@
       </div>
     {% endif %}
 
+    <p class="mb-4"><a class="underline text-blue-700" href="{% url 'consultorios:resolver_ausencia' ausencia.pk %}">Ver opciones y resolver esta fecha</a></p>
     {% if candidatos %}
       <h2 class="text-base font-semibold text-gray-800 mb-3">Candidatos sugeridos para cobertura</h2>
       <div class="space-y-3">
@@ -223,6 +224,7 @@
         {% if ausencia_existente %}
           <div class="mt-4 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-800">
             <p class="font-medium">Ya hay una ausencia registrada para esa fecha.</p>
+            <a class="underline" href="{% url 'consultorios:resolver_ausencia' ausencia_existente.pk %}">Ver ausencia existente</a>
             <p class="mt-0.5">Estado: {{ ausencia_existente.get_estado_display }} · Reportada el {{ ausencia_existente.fecha_creacion|date:"d/m/Y" }}</p>
           </div>
         {% endif %}
