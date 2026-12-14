@@ -7,6 +7,8 @@ from .forms import CustomUserCreationForm, CompletarPerfilForm, CustomUserChange
 from .models import CustomUser, NotificacionCicloResidencia
 from django.contrib.messages.views import SuccessMessageMixin
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.models import Group
+from django.db import transaction
 from django.contrib import messages
 from django.views.decorators.http import require_POST
 from django.http import Http404
@@ -39,8 +41,18 @@ def completar_perfil(request):
         return redirect('home')
     
     if request.method == 'POST':
+        rol_anterior = request.user.rol
         form = CompletarPerfilForm(request.POST, instance=request.user)
         if form.is_valid():
+            if form.cleaned_data.get('rol') == 'administrativo' and rol_anterior != 'administrativo':
+                from consultorios.permisos import GRUPO_REGISTRO_CONSULTORIOS
+                with transaction.atomic():
+                    usuario = form.save(commit=False)
+                    usuario.rol = None
+                    usuario.perfil_completo = True
+                    usuario.save()
+                    usuario.groups.add(Group.objects.get(name=GRUPO_REGISTRO_CONSULTORIOS))
+                return redirect('consultorios:dashboard')
             form.save()
             messages.success(
                 request,
@@ -64,6 +76,7 @@ def editar_perfil(request):
     """
     if request.method == 'POST':
         form = CustomUserChangeForm(request.POST, request.FILES, instance=request.user)
+        form.fields['rol'].disabled = True  # El rol lo gestiona Jefatura, no el perfil propio.
         if form.is_valid():
             form.save()
             messages.success(
@@ -73,7 +86,8 @@ def editar_perfil(request):
             return redirect('accounts:editar_perfil')
     else:
         form = CustomUserChangeForm(instance=request.user)
-    
+        form.fields['rol'].disabled = True
+
     return render(request, 'accounts/editar_perfil.html', {
         'form': form,
     })

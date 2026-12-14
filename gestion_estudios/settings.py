@@ -147,6 +147,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'consultorios.permisos.AlcanceConsultoriosMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',  # Debe estar antes de ProfileRequiredMiddleware
     'accounts.middleware.ProfileRequiredMiddleware',  # Verificar perfil completo
     'accounts.middleware.SessionTimeoutMiddleware',  # Cerrar sesión por inactividad

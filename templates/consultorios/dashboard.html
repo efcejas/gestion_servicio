@@ -8,9 +8,12 @@
   <div class="mb-6 rounded-xl bg-gradient-to-r from-teal-600 to-teal-800 p-6 text-white shadow-lg">
     <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
       <div>
-        <h1 class="text-3xl font-bold">Disponibilidad en vivo</h1>
+        <h1 class="text-3xl font-bold">Disponibilidad según agenda</h1>
+      {% if puede_gestionar_bloques %}
+        <a href="{% url 'consultorios:pantalla_buscar_franjas' %}" class="mt-2 inline-flex rounded-lg border border-teal-600 bg-white px-3 py-2 text-sm font-semibold text-teal-800 hover:bg-teal-50">Buscar franjas disponibles</a>
+      {% endif %}
         <p class="mt-1 text-teal-100">
-          {{ disponibilidad_actual.fecha_hora|date:"l d/m" }} · {{ disponibilidad_actual.fecha_hora|time:"H:i" }}
+          Actualizado el {{ disponibilidad_actual.fecha_hora|date:"d/m/Y" }} a las {{ disponibilidad_actual.fecha_hora|time:"H:i" }}
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
@@ -28,122 +31,45 @@
     </div>
   </div>
 
-  <div class="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-    <div class="rounded-xl border border-red-100 bg-red-50 p-4">
-      <p class="text-xs font-semibold uppercase tracking-wide text-red-600">Ocupados ahora</p>
-      <p class="mt-1 text-3xl font-bold text-red-700">{{ disponibilidad_actual.ocupados }}</p>
-    </div>
-    <div class="rounded-xl border border-emerald-100 bg-emerald-50 p-4">
-      <p class="text-xs font-semibold uppercase tracking-wide text-emerald-600">Libres ahora</p>
-      <p class="mt-1 text-3xl font-bold text-emerald-700">{{ disponibilidad_actual.libres }}</p>
-    </div>
-    <div class="rounded-xl border border-amber-100 bg-amber-50 p-4">
-      <p class="text-xs font-semibold uppercase tracking-wide text-amber-600">Sin disponibilidad</p>
-      <p class="mt-1 text-3xl font-bold text-amber-700">{{ disponibilidad_actual.sin_disponibilidad }}</p>
-    </div>
-    <a href="{% url 'consultorios:profesionales_lista' %}"
-       class="rounded-xl border border-gray-200 bg-white p-4 transition hover:border-pink-200 hover:shadow-sm">
-      <p class="text-xs font-semibold uppercase tracking-wide text-gray-500">Profesionales activos</p>
-      <p class="mt-1 text-3xl font-bold text-gray-900">{{ profesionales_activos }}</p>
-      <p class="mt-1 text-xs text-pink-600">Ver profesionales →</p>
-    </a>
-  </div>
+  <section class="mb-6 rounded-xl border border-teal-200 bg-teal-50 p-4 sm:p-5" aria-label="Resumen de disponibilidad">
+    <p class="text-xs font-semibold uppercase tracking-wide text-teal-700">
+      {% if disponibilidad_actual.resumen.modo == 'AHORA' %}
+        Sala disponible ahora
+      {% elif disponibilidad_actual.resumen.modo == 'PROXIMA' %}
+        Primera franja utilizable de hoy
+      {% else %}
+        Sin franja utilizable hoy
+      {% endif %}
+    </p>
+    {% if disponibilidad_actual.resumen.consultorio %}
+      <p class="mt-1 text-lg font-bold text-teal-950 sm:text-xl">
+        {{ disponibilidad_actual.resumen.consultorio.nombre }}
+        <span class="font-medium text-teal-800">
+          · {{ disponibilidad_actual.resumen.hora_inicio|time:"H:i" }}–{{ disponibilidad_actual.resumen.hora_fin|time:"H:i" }}
+        </span>
+      </p>
+      <p class="mt-1 text-sm text-teal-800">
+        {% if disponibilidad_actual.resumen.modo == 'AHORA' %}
+          Se puede usar ahora hasta el próximo bloqueo confirmado.
+        {% else %}
+          Primera ventana libre luego de los bloques y reservas vigentes.
+        {% endif %}
+      </p>
+    {% else %}
+      <p class="mt-1 text-lg font-bold text-gray-900">No hay una ventana libre y verificable en la agenda de hoy.</p>
+    {% endif %}
+  </section>
 
   <section class="mb-6">
-    <div class="mb-3 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+    <div class="mb-3 flex flex-col gap-2 px-4 sm:flex-row sm:items-end sm:justify-between sm:px-5">
       <div>
-        <h2 class="text-lg font-bold text-gray-900">Estado actual por consultorio</h2>
-        <p class="text-sm text-gray-500">Las agendas blandas están marcadas para reconocer rápidamente qué puede reubicarse.</p>
-      </div>
-      <div class="flex items-center gap-3 text-xs text-gray-600">
-        <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-slate-700"></span> Dura / fija</span>
-        <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-sky-400"></span> Blanda / reubicable</span>
+        <h2 class="text-lg font-bold text-gray-900">Consultorios</h2>
       </div>
     </div>
 
-    <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
       {% for item in disponibilidad_actual.consultorios %}
-        <article class="overflow-hidden rounded-xl border bg-white shadow-sm
-          {% if item.estado == 'LIBRE' %}border-emerald-200{% elif item.estado == 'OCUPADO' %}border-red-200{% else %}border-amber-200{% endif %}">
-          <div class="flex items-center justify-between gap-3 border-b px-5 py-4
-            {% if item.estado == 'LIBRE' %}bg-emerald-50{% elif item.estado == 'OCUPADO' %}bg-red-50{% else %}bg-amber-50{% endif %}">
-            <div>
-              <h3 class="font-bold text-gray-900">{{ item.consultorio.nombre }}</h3>
-              {% if item.consultorio.ubicacion %}
-                <p class="text-xs text-gray-500">{{ item.consultorio.ubicacion }}</p>
-              {% endif %}
-            </div>
-            <span class="rounded-full px-2.5 py-1 text-xs font-bold
-              {% if item.estado == 'LIBRE' %}bg-emerald-600 text-white
-              {% elif item.estado == 'OCUPADO' %}bg-red-600 text-white
-              {% else %}bg-amber-500 text-white{% endif %}">
-              {% if item.estado == 'SIN_EQUIPO' %}SIN EQUIPO{% else %}{{ item.estado }}{% endif %}
-            </span>
-          </div>
-
-          <div class="p-5">
-            {% if item.ocupando %}
-              <div class="space-y-3">
-                {% for bloque in item.ocupando %}
-                  <div class="rounded-lg border p-3
-                    {% if bloque.tipo_titular == 'R1' or bloque.tipo_titular == 'R2' or bloque.tipo_titular == 'R3' or bloque.tipo_titular == 'R4' %}
-                      border-sky-200 bg-sky-50
-                    {% else %}
-                      border-slate-200 bg-slate-50
-                    {% endif %}">
-                    <div class="flex items-start justify-between gap-3">
-                      <div>
-                        <p class="font-semibold text-gray-900">{{ bloque.nombre_profesional }}</p>
-                        <p class="mt-0.5 text-sm text-gray-600">
-                          {{ bloque.hora_inicio|time:"H:i" }}–{{ bloque.hora_fin|time:"H:i" }} · {{ bloque.get_tipo_actividad_display }}
-                        </p>
-                      </div>
-                      <span class="rounded-full px-2 py-0.5 text-[10px] font-bold
-                        {% if bloque.tipo_titular == 'R1' or bloque.tipo_titular == 'R2' or bloque.tipo_titular == 'R3' or bloque.tipo_titular == 'R4' %}
-                          bg-sky-200 text-sky-800
-                        {% else %}
-                          bg-slate-700 text-white
-                        {% endif %}">
-                        {% if bloque.tipo_titular == 'R1' or bloque.tipo_titular == 'R2' or bloque.tipo_titular == 'R3' or bloque.tipo_titular == 'R4' %}BLANDA{% else %}DURA{% endif %}
-                      </span>
-                    </div>
-                  </div>
-                {% endfor %}
-              </div>
-              <p class="mt-3 text-sm text-gray-500">
-                {% if item.hora_cambio %}Libre o próximo cambio a las {{ item.hora_cambio|time:"H:i" }}.{% endif %}
-              </p>
-            {% elif item.estado == 'LIBRE' %}
-              <div class="rounded-lg border border-emerald-200 bg-emerald-50 p-4">
-                <p class="font-semibold text-emerald-800">Disponible ahora</p>
-                {% if item.proximo_bloque %}
-                  <p class="mt-1 text-sm text-emerald-700">
-                    Próximo turno: {{ item.proximo_bloque.nombre_profesional }} a las {{ item.proximo_bloque.hora_inicio|time:"H:i" }}.
-                  </p>
-                {% else %}
-                  <p class="mt-1 text-sm text-emerald-700">Sin más bloques previstos para hoy.</p>
-                {% endif %}
-              </div>
-            {% else %}
-              <div class="rounded-lg border border-amber-200 bg-amber-50 p-4">
-                <p class="font-semibold text-amber-800">
-                  {% if item.estado == 'SIN_EQUIPO' %}No tiene un equipo vigente asignado.{% else %}El equipo asignado está fuera de servicio.{% endif %}
-                </p>
-              </div>
-            {% endif %}
-
-            <div class="mt-4 flex items-center gap-2">
-              <a href="{% url 'consultorios:agenda_consultorio' item.consultorio.pk %}?fecha={{ disponibilidad_actual.fecha_hora|date:'Y-m-d' }}"
-                 class="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-violet-600 px-3 py-2 text-sm font-medium text-white transition hover:bg-violet-700">
-                <i class="fas fa-calendar-week"></i> Agenda semanal
-              </a>
-              <a href="{% url 'consultorios:disponibilidad_dia' item.consultorio.pk disponibilidad_actual.fecha_hora.weekday %}?fecha={{ disponibilidad_actual.fecha_hora|date:'Y-m-d' }}"
-                 class="inline-flex items-center justify-center rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50">
-                Hoy
-              </a>
-            </div>
-          </div>
-        </article>
+        {% include 'consultorios/_tarjeta_sala_resumen.html' with consultorio=item.consultorio item=item disponibilidad_actual=disponibilidad_actual resumen=True only %}
       {% empty %}
         <div class="col-span-full rounded-xl border border-gray-200 bg-white py-12 text-center text-gray-500">
           No hay consultorios activos.
@@ -151,22 +77,6 @@
       {% endfor %}
     </div>
   </section>
-
-  {% if disponibilidad_actual.proximo_cambio %}
-    <section class="mb-6 rounded-xl border border-violet-100 bg-violet-50 p-4">
-      <div class="flex items-center gap-3">
-        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-violet-600 text-white"><i class="fas fa-clock"></i></span>
-        <div>
-          <p class="text-xs font-semibold uppercase tracking-wide text-violet-600">Próximo cambio</p>
-          <p class="font-semibold text-violet-950">
-            {{ disponibilidad_actual.proximo_cambio.fecha_hora|time:"H:i" }} ·
-            {{ disponibilidad_actual.proximo_cambio.consultorio.nombre }} ·
-            {{ disponibilidad_actual.proximo_cambio.descripcion }}
-          </p>
-        </div>
-      </div>
-    </section>
-  {% endif %}
 
   <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
     <a href="{% url 'consultorios:grilla_semanal' %}" class="rounded-xl border border-gray-200 bg-white p-5 transition hover:shadow-md">
@@ -205,7 +115,7 @@
   </div>
 
   {% with rol=request.user.rol %}
-    {% if request.user.is_superuser or rol == 'administrativo' or rol == 'jefe_servicio' %}
+    {% if administracion_consultorios or request.user.is_superuser or rol == 'administrativo' or rol == 'jefe_servicio' %}
       <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <a href="{% url 'consultorios:bandeja_eges' %}" class="rounded-xl border border-cyan-100 bg-white p-5 transition hover:shadow-md">
           <div class="flex items-start gap-3">

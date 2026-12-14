@@ -1,0 +1,32 @@
+{% extends 'consultorios/base_consultorios.html' %}
+{% block modulo_title %}Guía de Administración{% endblock %}
+{% block modulo_content %}
+<div class="mx-auto max-w-4xl space-y-4">
+  <header class="rounded-xl bg-teal-800 p-5 text-white">
+    <h1 class="text-2xl font-bold">Guía de Administración de Consultorios</h1>
+    <p>Elegí qué necesitás resolver.</p>
+  </header>
+  <div class="grid gap-4 md:grid-cols-2">
+    <article class="rounded-xl border bg-white p-5">
+      <h2 class="font-bold">¿Qué sala se puede usar ahora?</h2>
+      <p class="mt-2 text-sm">Revisá hasta qué hora está disponible y quién tiene el próximo turno.</p>
+      <a class="mt-3 inline-block font-semibold text-teal-800 underline" href="{% url 'consultorios:dashboard' %}">Abrir Resumen</a>
+    </article>
+    <article class="rounded-xl border bg-white p-5">
+      <h2 class="font-bold">¿Cómo preparo una agenda nueva?</h2>
+      <p class="mt-2 text-sm">Buscá y elegí la franja. Si el profesional tiene cuenta, seleccionala; si no, buscá o creá una ficha externa. Una ficha externa no crea un usuario.</p>
+      <a class="mt-3 inline-block font-semibold text-teal-800 underline" href="{% url 'consultorios:pantalla_buscar_franjas' %}">Buscar franjas</a>
+    </article>
+    <article class="rounded-xl border bg-white p-5">
+      <h2 class="font-bold">¿Qué hago si alguien falta?</h2>
+      <p class="mt-2 text-sm">Reportá desde la grilla y confirmá solo las fechas acordadas. Cerrar sin cobertura y habilitar la sala para otra práctica son decisiones separadas.</p>
+      <a class="mt-3 inline-block font-semibold text-teal-800 underline" href="{% url 'consultorios:ausencias_pendientes' %}">Ver ausencias</a>
+    </article>
+    <article class="rounded-xl border bg-white p-5">
+      <h2 class="font-bold">¿Qué me queda por hacer en EGeS?</h2>
+      <p class="mt-2 text-sm">Hacé y verificá el cambio en EGeS. Después marcá «Ya lo hice en EGeS». El botón deja constancia, no cambia EGeS.</p>
+      <a class="mt-3 inline-block font-semibold text-teal-800 underline" href="{% url 'consultorios:bandeja_eges' %}">Abrir bandeja EGeS</a>
+    </article>
+  </div>
+</div>
+{% endblock %}

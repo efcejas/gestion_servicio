@@ -17,8 +17,10 @@ from .models import (
     CategoriaProfesionalExterno,
     EstadoAusenciaCobertura,
     EstadoBloque,
+    EstadoSolicitudExtra,
     DiaSemana,
     MotivoAusencia,
+    SolicitudAgendaExtra,
     TipoLista,
 )
 from .utils import ConflictDetector
@@ -813,10 +815,76 @@ class ReportarAusenciaViewTest(TestCase):
             residente_sugerido=self.residente,
         )
         response = self.client.post(self._url_confirmar(ausencia.pk, self.residente.pk))
-        self.assertRedirects(response, '/consultorios/ausencias/pendientes/', fetch_redirect_response=False)
+        self.assertRedirects(response, f'/consultorios/grilla/?fecha={fecha.isoformat()}#bloque-{self.bloque.pk}',
+                             fetch_redirect_response=False)
+        grilla = self.client.get(response.url.split('#', 1)[0])
+        self.assertContains(grilla, f'id="bloque-{self.bloque.pk}"')
+        self.assertContains(grilla, 'animation: ubicar-bloque 5s ease-out')
+        from .models import TareaAgendaEGES, EstadoTareaEGES, AccionEGES
+        tarea = TareaAgendaEGES.objects.get(
+            fecha_afectada=fecha, profesional_interno=self.residente, accion=AccionEGES.REASIGNAR,
+            estado=EstadoTareaEGES.PENDIENTE,
+        )
+        from django.urls import reverse
+        bandeja = f"{reverse('consultorios:bandeja_eges')}?tarea={tarea.pk}"
+        self.assertContains(grilla, bandeja + f'#tarea-{tarea.pk}')
+        respuesta_eges = self.client.get(bandeja)
+        self.assertContains(respuesta_eges, f'id="tarea-{tarea.pk}"')
+        self.assertContains(respuesta_eges, 'Pendiente de confirmar', count=1)
+        self.client.post(reverse('consultorios:tarea_eges_ejecutada', args=[tarea.pk]), {
+            'accion_vista': AccionEGES.REASIGNAR,
+        })
+        self.assertNotContains(self.client.get(response.url.split('#')[0]), bandeja)
+        self.assertNotContains(self.client.get(bandeja), 'Pendiente de confirmar')
+
         ausencia.refresh_from_db()
         self.assertEqual(ausencia.estado, EstadoAusenciaCobertura.CONFIRMADA)
         self.assertEqual(ausencia.residente_asignado, self.residente)
+
+    def test_cerrar_sin_cobertura_registra_eges_y_conserva_reserva(self):
+        from django.urls import reverse
+        from .models import TareaAgendaEGES, EstadoTareaEGES, ExcepcionBloque
+
+        self.gestor.is_superuser = True
+        self.gestor.save(update_fields=['is_superuser'])
+        self.client.force_login(self.gestor)
+        fecha = date(2026, 12, 15)
+        ausencia = AusenciaCobertura.objects.create(
+            bloque=self.bloque, fecha_ausencia=fecha,
+            profesional_ausente_interno=self.medico, motivo=MotivoAusencia.LICENCIA,
+        )
+        url = reverse('consultorios:cerrar_sin_cobertura', args=[ausencia.pk])
+        self.client.post(url)
+        ausencia.refresh_from_db()
+        self.assertEqual(ausencia.estado, EstadoAusenciaCobertura.REPORTADA)
+        self.client.post(url, {'eges_registrado': '1'})
+        self.client.post(url, {'eges_registrado': '1'})
+        ausencia.refresh_from_db()
+        self.assertEqual(ausencia.estado, EstadoAusenciaCobertura.SIN_COBERTURA)
+        tareas = TareaAgendaEGES.objects.filter(fecha_afectada=fecha, consultorio=self.consultorio)
+        self.assertEqual(tareas.count(), 1)
+        self.assertEqual(tareas.get().estado, EstadoTareaEGES.EJECUTADO)
+        self.assertFalse(ExcepcionBloque.objects.filter(bloque=self.bloque, fecha=fecha).exists())
+        self.assertContains(self.client.get(reverse('consultorios:grilla_semanal'), {'fecha': fecha}),
+                            'Sin cobertura · sala reservada')
+
+    def test_confirmar_residente_y_eges_en_el_mismo_paso(self):
+        from .models import TareaAgendaEGES, EstadoTareaEGES
+
+        self.gestor.is_superuser = True
+        self.gestor.save(update_fields=['is_superuser'])
+        self.client.force_login(self.gestor)
+        fecha = date(2026, 12, 15)
+        ausencia = AusenciaCobertura.objects.create(
+            bloque=self.bloque, fecha_ausencia=fecha,
+            profesional_ausente_interno=self.medico, motivo=MotivoAusencia.LICENCIA,
+        )
+        respuesta = self.client.post(self._url_confirmar(ausencia.pk, self.residente.pk), {'eges_registrado': '1'})
+        self.assertIn(f'#bloque-{self.bloque.pk}', respuesta.url)
+        tareas = TareaAgendaEGES.objects.filter(fecha_afectada=fecha, consultorio=self.consultorio)
+        self.assertEqual(tareas.count(), 1)
+        self.assertEqual(tareas.get().estado, EstadoTareaEGES.EJECUTADO)
+        self.assertNotContains(self.client.get(respuesta.url.split('#')[0]), 'Pendiente en EGeS')
 
     def test_confirmar_rechaza_usuario_sin_rol_residente(self):
         self.client.force_login(self.gestor)
@@ -1367,6 +1435,72 @@ class BuscarDisponibilidadBloqueTest(TestCase):
         self.assertIn('Sin ecógrafo', salas[self.sin_equipo.nombre]['dias'][0]['motivos'][0])
         self.assertEqual(BloqueHorario.objects.count(), 1)
 
+    def test_alta_administrativa_de_profesional_y_agenda_semanal(self):
+        from django.urls import reverse
+        from .models import AccionEGES, EstadoTareaEGES, TareaAgendaEGES
+
+        interno = User.objects.create_user(
+            username='codigo_interno_prueba', first_name='Valeria',
+            last_name='Ejemplo', rol='medico_staff', perfil_completo=True,
+        )
+        alta_bloque = reverse('consultorios:bloque_crear')
+        selector = self.client.get(alta_bloque).context['form'].fields['profesional_interno']
+        self.assertEqual(selector.label_from_instance(interno), 'Valeria Ejemplo')
+
+        ficha = self.client.post(reverse('consultorios:profesional_nuevo'), {
+            'nombre': 'Martin', 'apellido': 'Ecografia Demo',
+            'matricula': 'QA-ECO-001', 'especialidad': 'Ecografia general',
+            'categoria': 'STAFF_EXT', 'esta_activo': 'on',
+        })
+        self.assertEqual(ficha.status_code, 302)
+        externo = ProfesionalExterno.objects.get(matricula='QA-ECO-001')
+        opciones = self.buscar().json()['consultorios']
+        sala = next(item for item in opciones if item['id'] == self.libre.pk)
+        self.assertEqual(sala['estado'], 'libre')
+        self.assertEqual(sala['franjas'], [{'inicio': '14:00', 'fin': '17:00'}])
+        respuesta = self.client.post(alta_bloque, {
+            **self.datos, 'consultorio': self.libre.pk,
+            'profesional_externo': externo.pk, 'tipo_titular': 'NOMINAL',
+            'tipo_actividad': 'ECO_GENERAL', 'tipo_lista': 'LISTA_STAFF',
+            'prioridad_cobertura': 3, 'estado': EstadoBloque.ACTIVO,
+        })
+        self.assertEqual(respuesta.status_code, 302)
+        bloque = BloqueHorario.objects.get(profesional_externo=externo)
+        self.assertFalse(bloque.profesional_interno_id)
+        self.assertTrue(bloque.esta_vigente(date(2026, 12, 15)))
+        self.assertTrue(bloque.esta_vigente(date(2026, 12, 22)))
+        tarea = TareaAgendaEGES.objects.get(
+            consultorio=bloque.consultorio, profesional_externo=externo,
+            hora_inicio=bloque.hora_inicio, hora_fin=bloque.hora_fin,
+            accion=AccionEGES.HABILITAR, estado=EstadoTareaEGES.PENDIENTE,
+        )
+        bandeja = self.client.get(reverse('consultorios:bandeja_eges'))
+        self.assertEqual(bandeja.status_code, 200)
+        self.assertIn(tarea, list(bandeja.context['tareas']))
+        self.assertEqual(tarea.fecha_desde, date(2026, 12, 15))
+        self.assertEqual(tarea.fecha_hasta, date(2026, 12, 22))
+        self.assertContains(bandeja, 'Frecuencia: Todas las semanas.')
+
+    def test_tarea_eges_de_alta_quincenal_informa_vigencia_y_referencia(self):
+        from django.urls import reverse
+        from .models import AccionEGES, TareaAgendaEGES
+
+        BloqueHorario.objects.create(
+            consultorio=self.libre, profesional_interno=self.profesional,
+            dia_semana=DiaSemana.MARTES, hora_inicio=time(9), hora_fin=time(11),
+            fecha_inicio_vigencia=date(2026, 12, 1), frecuencia='QUINCENAL',
+            fecha_referencia_recurrencia=date(2026, 12, 8),
+        )
+        tarea = TareaAgendaEGES.objects.get(
+            consultorio=self.libre, accion=AccionEGES.HABILITAR,
+        )
+        self.assertEqual(tarea.fecha_desde, date(2026, 12, 1))
+        self.assertIsNone(tarea.fecha_hasta)
+        self.assertIn('Referencia quincenal: 08/12/2026.', tarea.notas)
+        bandeja = self.client.get(reverse('consultorios:bandeja_eges'))
+        self.assertContains(bandeja, 'Sin fecha de fin')
+        self.assertContains(bandeja, 'Referencia quincenal: 08/12/2026.')
+
     def test_referencia_quincenal_selecciona_solo_sus_fechas(self):
         a = self.buscar(
             frecuencia='QUINCENAL', fecha_referencia_recurrencia='2026-12-15',
@@ -1555,10 +1689,14 @@ class DashboardOperativoTest(TestCase):
         )
 
         self.ocupado = Consultorio.objects.create(nombre='Operativo ocupado')
-        equipo_ocupado = EquipoImagen.objects.create(nombre='Equipo ocupado')
+        equipo_ocupado = EquipoImagen.objects.create(
+            nombre='Equipo ocupado',
+            area=AreaServicio.ECOGRAFIA,
+        )
         AsignacionEquipoConsultorio.objects.create(
             consultorio=self.ocupado,
             equipo=equipo_ocupado,
+            fecha_inicio=self.ahora.date(),
             es_permanente=True,
         )
         BloqueHorario.objects.create(
@@ -1571,10 +1709,14 @@ class DashboardOperativoTest(TestCase):
         )
 
         self.libre = Consultorio.objects.create(nombre='Operativo libre')
-        equipo_libre = EquipoImagen.objects.create(nombre='Equipo libre')
+        equipo_libre = EquipoImagen.objects.create(
+            nombre='Equipo libre',
+            area=AreaServicio.ECOGRAFIA,
+        )
         AsignacionEquipoConsultorio.objects.create(
             consultorio=self.libre,
             equipo=equipo_libre,
+            fecha_inicio=self.ahora.date(),
             es_permanente=True,
         )
         BloqueHorario.objects.create(
@@ -1589,11 +1731,13 @@ class DashboardOperativoTest(TestCase):
         self.mantenimiento = Consultorio.objects.create(nombre='Operativo mantenimiento')
         equipo_mantenimiento = EquipoImagen.objects.create(
             nombre='Equipo mantenimiento',
+            area=AreaServicio.ECOGRAFIA,
             en_servicio=False,
         )
         AsignacionEquipoConsultorio.objects.create(
             consultorio=self.mantenimiento,
             equipo=equipo_mantenimiento,
+            fecha_inicio=self.ahora.date(),
             es_permanente=True,
         )
 
@@ -1620,9 +1764,185 @@ class DashboardOperativoTest(TestCase):
             response = self.client.get(reverse('consultorios:dashboard'))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Disponibilidad en vivo')
-        self.assertContains(response, 'Profesionales activos')
-        self.assertContains(response, 'Agenda semanal')
+        self.assertContains(response, 'Disponibilidad según agenda')
+        self.assertContains(response, 'Actualizado el')
+        self.assertContains(response, 'Agenda')
+
+    def test_dashboard_muestra_el_proximo_turno_con_profesional_y_hora(self):
+        from django.urls import reverse
+        from unittest.mock import patch
+
+        with patch('consultorios.views.obtener_disponibilidad_en_vivo') as obtener:
+            obtener.return_value = obtener_disponibilidad_en_vivo(self.ahora)
+            response = self.client.get(reverse('consultorios:dashboard'))
+
+        resumen = response.context['disponibilidad_actual']
+        sala = next(
+            item for item in resumen['consultorios']
+            if item['consultorio'] == self.libre
+        )
+        self.assertEqual(sala['proximo_turno']['profesional'], 'Ada Lovelace')
+        self.assertEqual(sala['proximo_turno']['hora_inicio'], time(14))
+        self.assertContains(response, 'Pr&oacute;ximo turno:')
+        self.assertContains(response, '14:00')
+
+    def test_equipo_asignado_en_el_futuro_no_habilita_la_sala(self):
+        self.libre.asignaciones_equipos.update(
+            fecha_inicio=self.ahora.date() + timedelta(days=1)
+        )
+        resumen = obtener_disponibilidad_en_vivo(self.ahora)
+        sala = next(
+            item for item in resumen['consultorios']
+            if item['consultorio'] == self.libre
+        )
+        self.assertEqual(sala['estado'], 'SIN_EQUIPO')
+        self.assertIsNone(sala['franja_utilizable'])
+
+    def test_bloques_consecutivos_no_abren_un_hueco_ficticio(self):
+        BloqueHorario.objects.create(
+            consultorio=self.ocupado,
+            profesional_interno=self.usuario,
+            dia_semana=DiaSemana.LUNES,
+            hora_inicio=time(12),
+            hora_fin=time(14),
+            fecha_inicio_vigencia=date(2026, 12, 1),
+        )
+
+        resumen = obtener_disponibilidad_en_vivo(self.ahora)
+        ocupado = next(
+            item for item in resumen['consultorios']
+            if item['consultorio'] == self.ocupado
+        )
+
+        self.assertEqual(ocupado['estado'], 'OCUPADO')
+        self.assertEqual(ocupado['hora_fin_ocupacion'], time(14))
+        self.assertEqual(ocupado['franja_utilizable'], (time(14), time(20)))
+
+    def test_excepcion_y_recurrencia_fuera_de_semana_no_bloquean(self):
+        from .models import ExcepcionBloque, FrecuenciaBloque
+
+        ExcepcionBloque.objects.create(
+            bloque=self.ocupado.bloques_horarios.get(),
+            fecha=self.ahora.date(),
+            creada_por=self.usuario,
+        )
+        BloqueHorario.objects.create(
+            consultorio=self.ocupado,
+            profesional_interno=self.usuario,
+            dia_semana=DiaSemana.LUNES,
+            hora_inicio=time(10),
+            hora_fin=time(12),
+            fecha_inicio_vigencia=date(2026, 12, 1),
+            frecuencia=FrecuenciaBloque.QUINCENAL,
+            fecha_referencia_recurrencia=date(2026, 12, 14),
+        )
+
+        resumen = obtener_disponibilidad_en_vivo(self.ahora)
+        sala = next(
+            item for item in resumen['consultorios']
+            if item['consultorio'] == self.ocupado
+        )
+
+        self.assertEqual(sala['estado'], 'LIBRE')
+        self.assertEqual(sala['franja_utilizable'], (time(10), time(20)))
+
+    def test_ausencia_sin_resolver_sigue_ocupando_y_no_expone_motivo(self):
+        bloque = self.ocupado.bloques_horarios.get()
+        ausencia = AusenciaCobertura.objects.create(
+            bloque=bloque,
+            fecha_ausencia=self.ahora.date(),
+            profesional_ausente_interno=self.usuario,
+            motivo=MotivoAusencia.LICENCIA,
+            detalle_motivo='Detalle privado de prueba',
+        )
+
+        resumen = obtener_disponibilidad_en_vivo(self.ahora)
+        ocupado = next(
+            item for item in resumen['consultorios']
+            if item['consultorio'] == self.ocupado
+        )
+
+        self.assertEqual(ocupado['estado'], 'OCUPADO')
+        self.assertTrue(ocupado['ocupando'][0]['ausencia_pendiente'])
+        self.assertNotIn('LICENCIA', str(ocupado['ocupando'][0]))
+        self.assertNotIn('Detalle privado', str(ocupado['ocupando'][0]))
+        self.assertNotEqual(ocupado['ocupando'][0]['url'], '')
+        self.assertEqual(ausencia.estado, EstadoAusenciaCobertura.REPORTADA)
+
+    def test_equipo_no_verificado_no_aparece_libre(self):
+        equipo = self.libre.asignaciones_equipos.get().equipo
+        equipo.area = AreaServicio.OTRO
+        equipo.save(update_fields=['area'])
+
+        resumen = obtener_disponibilidad_en_vivo(self.ahora)
+        sala = next(
+            item for item in resumen['consultorios']
+            if item['consultorio'] == self.libre
+        )
+
+        self.assertEqual(sala['estado'], 'EQUIPO_INCIERTO')
+        self.assertIsNone(sala['franja_utilizable'])
+
+    def test_ausencia_confirmada_muestra_el_reemplazo_en_la_tarjeta(self):
+        reemplazo = User.objects.create_user(
+            username='reemplazo_dashboard',
+            first_name='Rita',
+            last_name='Reemplazo',
+            rol='medico_residente',
+            anio_residencia='R2',
+            perfil_completo=True,
+        )
+        AusenciaCobertura.objects.create(
+            bloque=self.ocupado.bloques_horarios.get(),
+            fecha_ausencia=self.ahora.date(),
+            profesional_ausente_interno=self.usuario,
+            motivo=MotivoAusencia.LICENCIA,
+            residente_asignado=reemplazo,
+            estado=EstadoAusenciaCobertura.CONFIRMADA,
+        )
+
+        resumen = obtener_disponibilidad_en_vivo(self.ahora)
+        ocupado = next(
+            item for item in resumen['consultorios']
+            if item['consultorio'] == self.ocupado
+        )
+
+        self.assertEqual(ocupado['ocupando'][0]['profesional'], 'Rita Reemplazo')
+        self.assertTrue(ocupado['ocupando'][0]['reemplazo_confirmado'])
+
+    def test_primera_franja_libre_saltea_bloques_y_reserva_exclusiva(self):
+        BloqueHorario.objects.create(
+            consultorio=self.ocupado,
+            profesional_interno=self.usuario,
+            dia_semana=DiaSemana.LUNES,
+            hora_inicio=time(12),
+            hora_fin=time(14),
+            fecha_inicio_vigencia=date(2026, 12, 1),
+        )
+        SolicitudAgendaExtra.objects.create(
+            solicitante=self.usuario,
+            consultorio=self.ocupado,
+            profesional_interno=self.usuario,
+            fecha_solicitada=self.ahora.date(),
+            hora_inicio=time(14),
+            hora_fin=time(16),
+            motivo='Reserva ficticia',
+            estado=EstadoSolicitudExtra.APROBADA,
+        )
+        equipo_libre = self.libre.asignaciones_equipos.get().equipo
+        equipo_libre.en_servicio = False
+        equipo_libre.save(update_fields=['en_servicio'])
+
+        resumen = obtener_disponibilidad_en_vivo(self.ahora)
+        ocupado = next(
+            item for item in resumen['consultorios']
+            if item['consultorio'] == self.ocupado
+        )
+
+        self.assertEqual(ocupado['franja_utilizable'], (time(16), time(20)))
+        self.assertEqual(resumen['resumen']['consultorio'], self.ocupado)
+        self.assertEqual(resumen['resumen']['modo'], 'PROXIMA')
+        self.assertEqual(resumen['resumen']['hora_inicio'], time(16))
 
 
 class AgendaSemanalConsultorioTest(TestCase):
@@ -1885,3 +2205,242 @@ class FeriadosConsultoriosTest(TestCase):
         documento['mainEntity']['numberOfItems'] += 1
         with self.assertRaises(ValueError):
             interpretar_calendario(documento, 2026)
+
+
+class FlujosAgustinaTest(TestCase):
+    def test_busqueda_desde_resumen_sin_crear_bloque(self):
+        from django.urls import reverse
+        admin = User.objects.create_superuser(username='qa_buscar_franjas', password='test', perfil_completo=True)
+        self.client.force_login(admin)
+        url = reverse('consultorios:pantalla_buscar_franjas')
+        self.assertContains(self.client.get(reverse('consultorios:dashboard')), url)
+        self.assertContains(self.client.get(url), 'La búsqueda no reserva')
+        response = self.client.get(url, {
+            'dia_semana': '1', 'hora_inicio': '14:00', 'hora_fin': '16:00',
+            'fecha_inicio_vigencia': '2027-01-05', 'fecha_fin_vigencia': '2027-01-19',
+            'frecuencia': 'QUINCENAL', 'fecha_referencia_recurrencia': '2027-01-05',
+        })
+        self.assertEqual(response.context['resultado']['fechas'], ['2027-01-05', '2027-01-19'])
+        self.assertContains(response, 'type="date" name="fecha_inicio_vigencia" value="2027-01-05"')
+        self.assertContains(response, 'type="time" name="hora_inicio" value="14:00"')
+        self.assertContains(response, 'campo-referencia-quincenal')
+        otra = self.client.get(url, {
+            'dia_semana': '1', 'hora_inicio': '14:00', 'hora_fin': '16:00',
+            'fecha_inicio_vigencia': '05/01/2027', 'fecha_fin_vigencia': '19/01/2027',
+            'frecuencia': 'QUINCENAL', 'fecha_referencia_recurrencia': '05/01/2027',
+        })
+        self.assertEqual(otra.context['resultado']['fechas'], response.context['resultado']['fechas'])
+        self.assertContains(otra, 'type="date" name="fecha_inicio_vigencia" value="2027-01-05"')
+        self.assertEqual(BloqueHorario.objects.count(), 0)
+
+    def test_elegir_franja_precarga_y_el_alta_externa_regresa_sin_crear_bloque(self):
+        from urllib.parse import parse_qs, urlsplit
+        from django.urls import reverse
+        admin = User.objects.create_superuser(username='qa_franja_alta', password='test', perfil_completo=True)
+        self.client.force_login(admin)
+        sala = Consultorio.objects.create(nombre='QA franja')
+        equipo = EquipoImagen.objects.create(nombre='Ecógrafo QA', area=AreaServicio.ECOGRAFIA)
+        AsignacionEquipoConsultorio.objects.create(consultorio=sala, equipo=equipo, fecha_inicio=date(2027,1,5),
+                                                  es_permanente=True)
+        busqueda = self.client.get(reverse('consultorios:pantalla_buscar_franjas'), {
+            'dia_semana':'1', 'hora_inicio':'14:00', 'hora_fin':'16:00', 'frecuencia':'QUINCENAL',
+            'fecha_inicio_vigencia':'05/01/2027', 'fecha_fin_vigencia':'19/01/2027',
+            'fecha_referencia_recurrencia':'05/01/2027',
+        })
+        resultado = busqueda.context['resultado']['consultorios'][0]
+        self.assertEqual(resultado['estado'], 'libre')
+        destino = resultado['franjas'][0]['crear_url']
+        bloque = self.client.get(destino)
+        self.assertEqual(bloque.context['form'].initial['consultorio'], str(sala.pk))
+        self.assertEqual(bloque.context['form'].initial['frecuencia'], 'QUINCENAL')
+        self.assertEqual(bloque.context['form'].initial['fecha_fin_vigencia'], date(2027,1,19))
+        self.assertEqual(bloque.context['form'].initial['fecha_referencia_recurrencia'], date(2027,1,5))
+        alta = self.client.get(bloque.context['alta_externa_url'])
+        vuelta = self.client.post(reverse('consultorios:profesional_nuevo'), {
+            'volver_bloque':alta.context['volver_bloque'], 'nombre':'Valeria', 'apellido':'QA',
+            'matricula':'QA-FRANJA-1', 'categoria':CategoriaProfesionalExterno.STAFF_EXTERNO,
+            'esta_activo':'on',
+        })
+        self.assertEqual(vuelta.status_code, 302)
+        datos = parse_qs(urlsplit(vuelta.url).query)
+        externo = ProfesionalExterno.objects.get(matricula='QA-FRANJA-1')
+        self.assertEqual(datos['profesional_externo'], [str(externo.pk)])
+        self.assertEqual(datos['fecha_fin_vigencia'], ['2027-01-19'])
+        self.assertEqual(self.client.get(vuelta.url).context['form'].initial['profesional_externo'], externo.pk)
+        self.assertEqual(BloqueHorario.objects.count(), 0)
+
+    def test_filtro_multiple_y_franja_anonima_de_residentes(self):
+        from django.urls import reverse
+        sala = Consultorio.objects.create(nombre='QA filtros')
+        dia = date(2027, 1, 4)
+        ids = []
+        bloque_ids = []
+        for n in (8, 9, 10):
+            u = User.objects.create_user(username=f'qa_filtro_{n}', perfil_completo=True)
+            ids.append(f'usuario:{u.pk}')
+            b = BloqueHorario.objects.create(consultorio=sala, profesional_interno=u, dia_semana=0,
+                hora_inicio=time(n), hora_fin=time(n+1), fecha_inicio_vigencia=dia)
+            bloque_ids.append(b.pk)
+        grupo = BloqueHorario.objects.create(consultorio=sala, tipo_titular='R2', dia_semana=0,
+            hora_inicio=time(11), hora_fin=time(12), fecha_inicio_vigencia=dia)
+        self.client.force_login(u)
+        url = reverse('consultorios:grilla_semanal')
+        response = self.client.get(url, {'fecha': dia, 'profesional': ids[:2], 'libres': '1'})
+        self.assertEqual([b.pk for b in response.context['grilla'][0]['dias'][0]['bloques']], bloque_ids[:2])
+        self.assertFalse(response.context['mostrar_libres'])
+        response = self.client.get(url, {'fecha': dia, 'residentes': '1'})
+        self.assertEqual([b.pk for b in response.context['grilla'][0]['dias'][0]['bloques']], [grupo.pk])
+
+
+class CircuitoAusenciasAdministracionTest(TestCase):
+    def setUp(self):
+        from .models import TipoActividad
+        self.admin = User.objects.create_user(username='qa_administracion', rol='administrativo', perfil_completo=True)
+        self.titular = User.objects.create_user(username='qa_sofia', rol='medico_staff', perfil_completo=True)
+        self.juan = User.objects.create_user(username='qa_juan', rol='medico_staff', perfil_completo=True, first_name='Juan')
+        self.sala = Consultorio.objects.create(nombre='Sala original')
+        self.bloque = BloqueHorario.objects.create(
+            consultorio=self.sala, profesional_interno=self.titular, dia_semana=1,
+            hora_inicio=time(14), hora_fin=time(17), fecha_inicio_vigencia=date(2027,1,5),
+            tipo_actividad=TipoActividad.ECO_DOPPLER, permite_cobertura_residente=False,
+        )
+        self.ausencias = [
+            AusenciaCobertura.objects.create(
+                bloque=self.bloque, fecha_ausencia=date(2027,1,dia), fecha_fin_ausencia=date(2027,1,20),
+                profesional_ausente_interno=self.titular, reportado_por=self.admin, motivo=MotivoAusencia.LICENCIA,
+            ) for dia in (5, 12, 19)
+        ]
+        self.client.force_login(self.admin)
+
+    def test_reemplazo_staff_dos_fechas_eges_y_una_pendiente(self):
+        from django.urls import reverse
+        from .models import TareaAgendaEGES, EstadoTareaEGES
+        from .services import estados_ausencias_en_periodo
+        a,b,c = self.ausencias
+        url = reverse('consultorios:confirmar_cobertura_profesional', args=[a.pk])
+        self.assertContains(self.client.get(reverse('consultorios:resolver_ausencia', args=[a.pk])), 'Elegir profesional')
+        r = self.client.post(url, {'ausencias':[a.pk,c.pk], 'profesional':f'interno:{self.juan.pk}',
+                                   'practica_verificada':'1', 'eges_registrado':'1'})
+        self.assertIn('#bloque-', r.url)
+        a.refresh_from_db(); b.refresh_from_db(); c.refresh_from_db()
+        self.assertEqual([a.reemplazo_interno_id, b.reemplazo_interno_id, c.reemplazo_interno_id],
+                         [self.juan.pk,None,self.juan.pk])
+        self.assertEqual(b.estado, EstadoAusenciaCobertura.REPORTADA)
+        self.assertEqual(TareaAgendaEGES.objects.filter(estado=EstadoTareaEGES.EJECUTADO,
+                                                        profesional_interno=self.juan).count(),2)
+        est = estados_ausencias_en_periodo(a.fecha_ausencia, c.fecha_ausencia)
+        self.assertEqual(est[(self.bloque.pk, c.fecha_ausencia)]['cubridor'], 'Juan')
+
+    def test_no_aplica_lote_si_una_fecha_tiene_cruce(self):
+        from django.urls import reverse
+        b,c = self.ausencias[1:]
+        sala = Consultorio.objects.create(nombre='Otro trabajo')
+        BloqueHorario.objects.create(consultorio=sala, profesional_interno=self.juan, dia_semana=1,
+            hora_inicio=time(14),hora_fin=time(16),fecha_inicio_vigencia=c.fecha_ausencia)
+        self.client.post(reverse('consultorios:confirmar_cobertura_profesional', args=[b.pk]), {
+            'ausencias':[b.pk,c.pk], 'profesional':f'interno:{self.juan.pk}', 'practica_verificada':'1'})
+        self.assertFalse(AusenciaCobertura.objects.filter(reemplazo_interno=self.juan).exists())
+
+    def test_reutilizacion_tiene_agenda_y_tarea_separadas(self):
+        from django.urls import reverse
+        from .models import TareaAgendaEGES, AccionEGES, EstadoTareaEGES
+        from .services import estados_ausencias_en_periodo
+        a = self.ausencias[0]
+        cerrar = reverse('consultorios:cerrar_sin_cobertura', args=[a.pk])
+        url = reverse('consultorios:reutilizar_franja_ausencia', args=[a.pk])
+        params = {'accion':'ofrecer', 'practica':'ECO_GENERAL', 'detalle_practica':'Ecografía general', 'recursos_verificados':'1'}
+        self.client.post(cerrar, {'eges_registrado':'1'})
+        self.client.post(url, params)
+        a.refresh_from_db()
+        self.assertEqual(a.practica_alternativa, '')
+        equipo = EquipoImagen.objects.create(nombre='Eco operativo', area=AreaServicio.ECOGRAFIA)
+        AsignacionEquipoConsultorio.objects.create(consultorio=self.sala,equipo=equipo,
+            fecha_inicio=a.fecha_ausencia, es_permanente=True)
+        self.client.post(url, params)
+        self.assertContains(self.client.get(reverse('consultorios:grilla_semanal'), {'fecha':a.fecha_ausencia}),
+            'Disponible para otra práctica')
+        self.assertFalse(SolicitudAgendaExtra.objects.exists())
+        r = self.client.post(url, {'accion':'asignar', 'profesional':f'interno:{self.juan.pk}', 'recursos_verificados':'1'})
+        self.assertIn('#bloque-', r.url)
+        a.refresh_from_db()
+        self.assertEqual(a.estado, EstadoAusenciaCobertura.SIN_COBERTURA)
+        self.assertEqual(a.agenda_alternativa.estado, EstadoSolicitudExtra.APROBADA)
+        self.assertEqual(a.agenda_alternativa.fecha_solicitada, a.fecha_ausencia)
+        self.assertEqual(TareaAgendaEGES.objects.filter(fecha_afectada=a.fecha_ausencia, accion=AccionEGES.HABILITAR,
+            estado=EstadoTareaEGES.PENDIENTE, profesional_interno=self.juan).count(), 1)
+        est = estados_ausencias_en_periodo(a.fecha_ausencia,a.fecha_ausencia)[(a.bloque_id,a.fecha_ausencia)]
+        self.assertEqual(est['alternativa_confirmada'], 'Juan')
+        self.assertEqual(est['cubridor'], '')
+
+
+class PerfilesConsultoriosTest(TestCase):
+    def setUp(self):
+        from django.urls import reverse
+        from django.contrib.auth.models import Group
+        from .permisos import GRUPO_ADMIN_CONSULTORIOS, GRUPO_REGISTRO_CONSULTORIOS
+        self.reverse = reverse
+        self.grupo = Group.objects.get(name=GRUPO_ADMIN_CONSULTORIOS)
+        self.registro = Group.objects.get(name=GRUPO_REGISTRO_CONSULTORIOS)
+
+    def test_registro_aprobacion_y_revocacion_por_grupo(self):
+        registro = self.reverse('consultorios:registro_consultorios')
+        self.assertContains(self.client.get(registro), 'Registro para Consultorios')
+        r = self.client.post(registro, {
+            'username':'agustina_qa', 'email':'agustina-qa@example.test', 'first_name':'Agustina', 'last_name':'Demo',
+            'password1':'QA-Reg-2026_9758', 'password2':'QA-Reg-2026_9758',
+            'rol':'jefe_servicio', 'is_superuser':'on',
+        })
+        self.assertEqual(r.status_code, 302)
+        u = User.objects.get(username='agustina_qa')
+        self.assertIsNone(u.rol)
+        self.assertFalse(u.is_superuser)
+        self.assertFalse(u.is_staff)
+        self.assertTrue(u.groups.filter(pk=self.registro.pk).exists())
+        self.assertTrue(self.client.login(username='agustina_qa', password='QA-Reg-2026_9758'))
+        self.assertRedirects(self.client.get('/'), self.reverse('consultorios:dashboard'))
+        self.assertContains(self.client.get(self.reverse('consultorios:dashboard')), 'Solo lectura')
+        self.assertEqual(self.client.get(self.reverse('consultorios:grilla_semanal')).status_code,200)
+        self.assertEqual(self.client.get(self.reverse('consultorios:bloque_crear')).status_code,403)
+        self.assertEqual(self.client.get(self.reverse('liquidacion:portal_inicio')).status_code,403)
+        self.assertEqual(self.client.get(self.reverse('accounts:completar_perfil')).status_code,403)
+        u.groups.add(self.grupo)
+        self.assertRedirects(self.client.get('/'), self.reverse('consultorios:dashboard'))
+        pag = self.client.get(self.reverse('consultorios:dashboard'))
+        self.assertContains(pag, 'Buscar franjas disponibles')
+        self.assertContains(pag, 'Guía de trabajo')
+        for url in ('bloque_crear','profesional_nuevo','bandeja_eges','solicitudes_extra_lista','guia_administracion'):
+            self.assertEqual(self.client.get(self.reverse(f'consultorios:{url}')).status_code,200)
+        for url in (self.reverse('liquidacion:portal_inicio'), self.reverse('equipos:equipos_lista'), '/admin/', self.reverse('consultorios:consultorio_nuevo'),
+                    self.reverse('consultorios:solicitud_extra_nueva'), self.reverse('accounts:editar_perfil')):
+            self.assertEqual(self.client.get(url).status_code,403)
+        self.assertEqual(self.client.post(self.reverse('consultorios:bloque_eliminar',args=[1])).status_code,403)
+        u.groups.remove(self.grupo)
+        self.assertRedirects(self.client.get('/'), self.reverse('consultorios:dashboard'))
+        self.assertEqual(self.client.get(self.reverse('consultorios:bandeja_eges')).status_code,403)
+
+    def test_rol_administrativo_autoseleccionado_queda_pendiente(self):
+        u = User.objects.create_user(username='registro_general_qa', perfil_completo=False)
+        self.client.force_login(u)
+        respuesta = self.client.post(self.reverse('accounts:completar_perfil'), {'rol': 'administrativo'})
+        self.assertRedirects(respuesta, self.reverse('consultorios:dashboard'))
+        u.refresh_from_db()
+        self.assertIsNone(u.rol)
+        self.assertTrue(u.groups.filter(pk=self.registro.pk).exists())
+        self.assertFalse(u.groups.filter(pk=self.grupo.pk).exists())
+        self.assertContains(self.client.get(self.reverse('consultorios:dashboard')), 'Solo lectura')
+        self.assertEqual(self.client.get(self.reverse('consultorios:ausencias_historial')).status_code, 403)
+        self.assertEqual(self.client.get(self.reverse('liquidacion:portal_inicio')).status_code, 403)
+
+    def test_residente_consulta_agendas_sin_gestionar(self):
+        u = User.objects.create_user(username='residente_qa_permisos',rol='medico_residente',perfil_completo=True)
+        self.client.force_login(u)
+        for url in ('dashboard','grilla_semanal','lista'):
+            self.assertEqual(self.client.get(self.reverse(f'consultorios:{url}')).status_code,200)
+        for url in ('bloque_crear','solicitud_extra_nueva','ausencias_historial','bandeja_eges','profesionales_lista'):
+            self.assertEqual(self.client.get(self.reverse(f'consultorios:{url}')).status_code,403)
+
+    def test_administrativo_general_preserva_accesos_previos(self):
+        u = User.objects.create_user(username='admin_legado_qa',rol='administrativo',perfil_completo=True)
+        self.client.force_login(u)
+        self.assertEqual(self.client.get(self.reverse('consultorios:consultorio_nuevo')).status_code,200)
+        self.assertNotContains(self.client.get(self.reverse('consultorios:dashboard')), 'Guía de trabajo')

@@ -81,8 +81,8 @@
               <td class="px-4 py-3 text-gray-600">{{ aus.nombre_profesional_ausente }}</td>
               <td class="px-4 py-3 text-gray-500 text-xs">{{ aus.get_motivo_display }}</td>
               <td class="px-4 py-3 text-gray-600">
-                {% if aus.residente_asignado %}
-                  <span class="text-emerald-700 font-medium">{{ aus.residente_asignado.get_full_name|default:aus.residente_asignado.username }}</span>
+                {% if aus.nombre_reemplazo %}
+                  <span class="text-emerald-700 font-medium">{{ aus.nombre_reemplazo }}</span>
                 {% elif aus.residente_sugerido %}
                   <span class="text-blue-600">{{ aus.residente_sugerido.get_full_name|default:aus.residente_sugerido.username }} (sugerido)</span>
                 {% else %}

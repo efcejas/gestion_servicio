@@ -10,7 +10,10 @@
   <div class="bg-white border border-gray-200 rounded-xl shadow-sm">
     <div class="px-4 pt-3 pb-2 border-b border-gray-100">
       <p class="text-[11px] uppercase tracking-[0.08em] font-semibold text-gray-400">Ecografia</p>
-      <p class="text-sm font-semibold text-gray-700">Gestion de consultorios</p>
+      <p class="text-sm font-semibold text-gray-700">{% if consultorios_solo_consulta %}Consultorios · Solo lectura{% else %}Gestión de consultorios{% endif %}</p>
+      {% if consultorios_solo_consulta %}
+        <p class="mt-1 text-xs text-gray-600">Podés consultar las agendas. Para gestionarlas, Jefatura tiene que habilitarte el acceso.</p>
+      {% endif %}
     </div>
     <div class="px-2">
       <div class="relative">
@@ -56,7 +59,13 @@
       </a>
       {% endif %}
 
+      {% if administracion_consultorios %}
+        <a class="subnav-link {% if request.resolver_match.url_name == 'guia_administracion' %}active{% endif %}" href="{% url 'consultorios:guia_administracion' %}">Guía de trabajo</a>
+      {% endif %}
       {# Divisor + Ausencias + Gestión — visible para roles con gestión de bloques #}
+      {% if request.user.rol == 'medico_residente' or consultorios_solo_consulta %}
+        <a href="{% url 'consultorios:lista' %}" class="subnav-link {% if request.resolver_match.url_name == 'lista' %}active{% endif %}">Consultorios</a>
+      {% endif %}
       {% if puede_gestionar_bloques %}
         <span class="mx-1 h-5 w-px bg-gray-200 shrink-0"></span>
 
@@ -120,7 +129,7 @@
 
       {# EGES — visible para administrativo y jefe_servicio #}
       {% with rol=request.user.rol %}
-      {% if request.user.is_superuser or rol == 'administrativo' or rol == 'jefe_servicio' %}
+      {% if administracion_consultorios or request.user.is_superuser or rol == 'administrativo' or rol == 'jefe_servicio' %}
         <span class="mx-1 h-4 w-px bg-gray-200 shrink-0"></span>
 
         <a href="{% url 'consultorios:bandeja_eges' %}"

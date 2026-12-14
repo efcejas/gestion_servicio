@@ -61,7 +61,7 @@
                             <div class="text-xs text-white/80">{{ user.email }}</div>
                             {% if user.rol %}
                             <div class="text-xs text-white/90 font-medium">
-                                <i class="fas fa-user-md mr-1"></i>{{ user.get_rol_display }}
+                                <i class="fas fa-user-md mr-1"></i>{% if consultorios_solo_consulta %}Consulta de Consultorios{% elif administracion_consultorios %}Administración de Consultorios{% else %}{{ user.get_rol_display }}{% endif %}
                             </div>
                             {% endif %}
                         </div>
@@ -86,7 +86,7 @@
                                     <div class="text-xs text-gray-500 mt-1">{{ user.email }}</div>
                                     {% if user.rol %}
                                     <div class="text-xs text-medical-secondary font-medium mt-2 flex items-center">
-                                        <i class="fas fa-user-md mr-1"></i>{{ user.get_rol_display }}
+                                        <i class="fas fa-user-md mr-1"></i>{% if consultorios_solo_consulta %}Consulta de Consultorios{% elif administracion_consultorios %}Administración de Consultorios{% else %}{{ user.get_rol_display }}{% endif %}
                                     </div>
                                     {% endif %}
                                     {% if user.cargo %}
@@ -106,7 +106,7 @@
                                 </div>
                                 {% endif %}
                                 {% url 'accounts:editar_perfil' as editar_perfil_url %}
-                                {% if editar_perfil_url %}
+                                {% if editar_perfil_url and not consultorios_cuenta_limitada %}
                                 <div class="px-2">
                                     <a href="{{ editar_perfil_url }}" 
                                        class="group flex items-center px-4 py-3 text-sm text-gray-700 hover:bg-gradient-to-r hover:from-medical-primary/10 hover:to-medical-secondary/10 transition-all duration-200 rounded-lg">

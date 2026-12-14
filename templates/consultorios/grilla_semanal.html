@@ -4,6 +4,51 @@
 {% block modulo_title %}Grilla Semanal{% endblock %}
 
 {% block modulo_content %}
+<style>
+  .grilla-filtros, .grilla-profesionales { position: relative; }
+  .grilla-profesionales-panel {
+    position: absolute;
+    top: calc(100% + .4rem);
+    left: 0;
+    z-index: 30;
+    width: min(17rem, calc(100vw - 3rem));
+    max-height: min(15rem, 45vh);
+    overflow-y: auto;
+    background: white;
+    color: #1f2937;
+    padding: .65rem;
+    border: 1px solid #ddd6fe;
+    border-radius: .5rem;
+    box-shadow: 0 8px 18px #24103d33;
+  }
+  .grilla-profesionales-panel label { padding: .35rem .25rem; cursor: pointer; }
+  .grilla-profesionales-panel input { flex: none; }
+  @media (max-width: 640px) {
+    .grilla-filtros { width: 100%; }
+    .grilla-profesionales { position: static; }
+    .grilla-profesionales-panel { width: min(100%, 17rem); }
+  }
+  @keyframes ubicar-bloque { from { outline-color: #6d28d9; } to { outline-color: transparent; } }
+  a[id^="bloque-"]:target { scroll-margin: 5rem; outline: 3px solid transparent; outline-offset: 2px; animation: ubicar-bloque 5s ease-out; }
+  @media (prefers-reduced-motion: reduce) {
+    a[id^="bloque-"]:target { outline-color: #6d28d9; animation: none; }
+  }
+</style>
+<script>
+  document.addEventListener('DOMContentLoaded', () => {
+    const menu = document.querySelector('.grilla-profesionales');
+    if (!menu) return;
+    document.addEventListener('click', event => {
+      if (menu.open && !menu.contains(event.target)) menu.open = false;
+    });
+    menu.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && menu.open) {
+        menu.open = false;
+        menu.querySelector('summary').focus();
+      }
+    });
+  });
+</script>
 <div>
 
   <!-- Header -->
@@ -31,18 +76,23 @@
           Próxima →
         </a>
 
-        <form method="get" class="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-white/30 bg-white/10 px-2 py-1.5">
+        <form method="get" class="grilla-filtros inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-white/30 bg-white/10 px-2 py-1.5">
           <input id="fecha-operativa" type="date" name="fecha" value="{{ fecha_operativa_iso }}"
                  class="rounded border-0 bg-white text-gray-800 px-2 py-1 text-xs shadow-sm" style="width: 130px;">
-          <label for="profesional-filtro" class="sr-only">Profesional</label>
-          <select id="profesional-filtro" name="profesional"
-                  class="rounded border-0 bg-white text-gray-800 px-2 py-1 text-xs shadow-sm"
-                  style="max-width: 220px;">
-            <option value="">Todos los profesionales</option>
-            {% for valor, nombre in profesionales_disponibles %}
-              <option value="{{ valor }}" {% if profesional_filtro == valor %}selected{% endif %}>{{ nombre }}</option>
-            {% endfor %}
-          </select>
+          <details class="grilla-profesionales rounded bg-white px-2 py-1 text-xs text-gray-800">
+            <summary class="cursor-pointer">Profesionales{% if profesionales_filtro %} ({{ profesionales_filtro|length }}){% endif %}</summary>
+            <fieldset class="grilla-profesionales-panel">
+              <legend class="sr-only">Elegí uno o más profesionales</legend>
+              {% for valor, nombre in profesionales_disponibles %}
+                <label class="flex items-center gap-2">
+                  <input type="checkbox" name="profesional" value="{{ valor }}" {% if valor in profesionales_filtro %}checked{% endif %}> {{ nombre }}
+                </label>
+              {% endfor %}
+            </fieldset>
+          </details>
+          <label class="flex items-center gap-1 rounded bg-white px-2 py-1 text-xs text-gray-800">
+            <input type="checkbox" name="residentes" value="1" {% if solo_residentes %}checked{% endif %}> Solo residentes
+          </label>
           {% if mostrar_libres %}
             <input type="hidden" name="libres" value="1">
           {% endif %}
@@ -51,7 +101,7 @@
           </button>
         </form>
 
-        {% if profesional_filtro %}
+        {% if filtro_activo %}
           <a href="{{ url_limpiar_filtro }}"
              class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-white text-sm font-medium border border-white/30 transition"
              title="Quitar el filtro profesional">
@@ -59,7 +109,7 @@
           </a>
           <span class="inline-flex items-center px-3 py-2 rounded-lg bg-white/10 text-violet-100 text-sm border border-white/20 whitespace-nowrap"
                 title="Las franjas libres se desactivan al filtrar por profesional">
-            <i class="fa-solid fa-filter"></i> Vista individual
+            <i class="fa-solid fa-filter"></i> Vista filtrada
           </span>
         {% elif mostrar_libres %}
           <a href="{{ url_ocultar_libres }}"
@@ -163,9 +213,9 @@
   </div>
 
   {# ── Tabla grilla ────────────────────────────────────────────────────── #}
-  {% if profesional_filtro and not tiene_bloques_filtrados %}
+  {% if filtro_activo and not tiene_bloques_filtrados %}
     <div class="mb-4 rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-800">
-      Este profesional no tiene bloques vigentes en la semana seleccionada.
+      No hay bloques que coincidan con los filtros en esta semana.
     </div>
   {% endif %}
   {% if grilla %}

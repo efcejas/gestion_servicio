@@ -13,7 +13,7 @@ Estado actual:
 import hashlib
 
 from django.contrib.auth import get_user_model
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 from django.db import transaction
 from django.db.models import Count, Q
@@ -29,8 +29,10 @@ from consultorios.models import (
     Consultorio,
     EstadoAusenciaCobertura,
     EstadoBloque,
+    EstadoSolicitudExtra,
     ExcepcionBloque,
     FrecuenciaBloque,
+    SolicitudAgendaExtra,
 )
 
 User = get_user_model()
@@ -71,6 +73,8 @@ PALETA_PROFESIONALES = [
     ('#065f46', '#022c22'),
     ('#92400e', '#451a03'),
 ]
+INICIO_JORNADA_CONSULTORIOS = time(8)
+FIN_JORNADA_CONSULTORIOS = time(20)
 
 
 def bloque_es_blando(bloque: BloqueHorario) -> bool:
@@ -129,10 +133,16 @@ def buscar_disponibilidad_bloque(*, dia_semana, hora_inicio, hora_fin,
         .select_related('profesional_interno', 'profesional_externo', 'profesional_asignado_temporal')
     )
 
+    reservas = list(SolicitudAgendaExtra.objects.filter(
+        estado=EstadoSolicitudExtra.APROBADA, fecha_solicitada__in=fechas,
+        hora_inicio__lt=hora_fin, hora_fin__gt=hora_inicio,
+    ))
+    # Las excepciones y las ausencias puntuales no se ofrecen como disponibilidad recurrente.
     resultados = []
     for consultorio in consultorios:
         dias = []
         todos_bloqueos = {}
+        reservas_en_franja = {}
         equipo_en_todas = bool(fechas)
         for fecha in fechas:
             vigentes = [
@@ -186,10 +196,18 @@ def buscar_disponibilidad_bloque(*, dia_semana, hora_inicio, hora_fin,
                     motivos.append('Ecógrafo fuera de servicio.')
                 else:
                     motivos.append('Sin ecógrafo compatible asignado para esta fecha.')
-            libres = _franjas_libres(hora_inicio, hora_fin, conflictos) if equipos else []
+            reservas_dia = [r for r in reservas
+                            if r.consultorio_id == consultorio.pk and r.fecha_solicitada == fecha]
+            reservas_en_franja.update({r.pk: r for r in reservas_dia})
+            motivos.extend(
+                f'Agenda extra aprobada de {r.hora_inicio:%H:%M} a {r.hora_fin:%H:%M}.'
+                for r in reservas_dia
+            )
+            libre_de_cruces = not (conflictos or reservas_dia)
+            libres = _franjas_libres(hora_inicio, hora_fin, conflictos + reservas_dia) if equipos else []
             estado = (
                 'bloqueado' if not libres else
-                'libre' if not conflictos else 'parcial'
+                'libre' if libre_de_cruces else 'parcial'
             )
             dias.append({
                 'fecha': fecha.isoformat(), 'estado': estado, 'franjas': libres,
@@ -197,14 +215,20 @@ def buscar_disponibilidad_bloque(*, dia_semana, hora_inicio, hora_fin,
             })
             todos_bloqueos.update({bloque.pk: bloque for bloque in conflictos})
 
-        comunes = _franjas_libres(hora_inicio, hora_fin, todos_bloqueos.values()) if equipo_en_todas else []
+        bloqueos = [*todos_bloqueos.values(), *reservas_en_franja.values()]
+        comunes = _franjas_libres(hora_inicio, hora_fin, bloqueos) if equipo_en_todas else []
+        revisar_reubicacion = bool(
+            equipo_en_todas and todos_bloqueos and not reservas_en_franja
+            and all(bloque_es_blando(bloque) for bloque in todos_bloqueos.values())
+        )
         estado = (
             'bloqueado' if not comunes else
-            'libre' if not todos_bloqueos else 'parcial'
+            'libre' if not bloqueos else 'parcial'
         )
         resultados.append({
             'id': consultorio.pk, 'nombre': consultorio.nombre, 'estado': estado,
             'franjas': comunes, 'dias': dias,
+            'revisar_reubicacion': revisar_reubicacion,
         })
 
     return {
@@ -227,8 +251,123 @@ def color_profesional_bloque(bloque: BloqueHorario):
     return PALETA_PROFESIONALES[int(digest[:8], 16) % len(PALETA_PROFESIONALES)]
 
 
+def _intervalos_ocupacion(ocupaciones):
+    """Une solapamientos y bloques consecutivos para evitar huecos ficticios."""
+    ordenadas = sorted(
+        ocupaciones,
+        key=lambda item: (item['hora_inicio'], item['hora_fin']),
+    )
+    intervalos = []
+    for item in ordenadas:
+        inicio, fin = item['hora_inicio'], item['hora_fin']
+        if intervalos and inicio <= intervalos[-1][1]:
+            intervalos[-1] = (intervalos[-1][0], max(intervalos[-1][1], fin))
+        else:
+            intervalos.append((inicio, fin))
+    return intervalos
+
+
+def _franjas_libres_operativas(ocupaciones):
+    inicio_jornada = INICIO_JORNADA_CONSULTORIOS
+    fin_jornada = FIN_JORNADA_CONSULTORIOS
+    cursor = inicio_jornada
+    libres = []
+    for inicio, fin in _intervalos_ocupacion(ocupaciones):
+        if fin <= inicio_jornada or inicio >= fin_jornada:
+            continue
+        if inicio > cursor:
+            libres.append((cursor, min(inicio, fin_jornada)))
+        cursor = max(cursor, min(fin, fin_jornada))
+        if cursor >= fin_jornada:
+            break
+    if cursor < fin_jornada:
+        libres.append((cursor, fin_jornada))
+    return libres
+
+
+def _equipamiento_confiable(consultorio, asignaciones_vigentes):
+    asignaciones_sala = [
+        asignacion
+        for asignacion in asignaciones_vigentes
+        if asignacion.consultorio_id == consultorio.pk
+    ]
+    equipos_asignados = {asignacion.equipo_id for asignacion in asignaciones_sala}
+    equipos_compartidos = {
+        equipo_id
+        for equipo_id in equipos_asignados
+        if sum(
+            asignacion.equipo_id == equipo_id
+            for asignacion in asignaciones_vigentes
+        ) > 1
+    }
+
+    confiables = []
+    inciertos = False
+    fuera_servicio = False
+    for asignacion in asignaciones_sala:
+        equipo = asignacion.equipo
+        if (
+            equipo.area != AreaServicio.ECOGRAFIA
+            or equipo.pk in equipos_compartidos
+            or (not asignacion.es_permanente and not asignacion.fecha_fin)
+        ):
+            inciertos = True
+            continue
+        if not equipo.en_servicio:
+            fuera_servicio = True
+            continue
+        confiables.append(equipo)
+
+    if confiables:
+        estado = None
+    elif not asignaciones_sala:
+        estado = 'SIN_EQUIPO'
+    elif inciertos:
+        estado = 'EQUIPO_INCIERTO'
+    elif fuera_servicio:
+        estado = 'MANTENIMIENTO'
+    else:
+        estado = 'EQUIPO_INCIERTO'
+
+    return estado, confiables
+
+
+def residente_disponible_para_reutilizacion(residente, fecha, hora_inicio, hora_fin):
+    if residente.estado_residencia != 'ACTIVO':
+        return False
+    if (AusenciaResidente.objects.filter(residente=residente, fecha_inicio__lte=fecha, fecha_fin__gte=fecha).exists()
+        or RotacionExterna.objects.filter(residente=residente, activo=True, fecha_inicio__lte=fecha, fecha_fin__gte=fecha).exists()):
+        return False
+    inicio, fin = datetime.combine(fecha, hora_inicio), datetime.combine(fecha, hora_fin)
+    for guardia in AsignacionGuardia.objects.filter(
+        residente=residente, fecha__in=(fecha - timedelta(days=1), fecha),
+        estado__in=('PUBLICADA', 'CUMPLIDA'),
+    ).select_related('tipo_guardia'):
+        previo = datetime.combine(guardia.fecha, guardia.tipo_guardia.hora_inicio)
+        siguiente = datetime.combine(guardia.fecha, guardia.tipo_guardia.hora_fin)
+        if siguiente <= previo:
+            siguiente += timedelta(days=1)
+        if previo < fin and siguiente > inicio:
+            return False
+    return True
+
+
+def equipo_para_reutilizacion(bloque, fecha):
+    asignaciones = list(AsignacionEquipoConsultorio.objects.select_related('equipo')
+        .filter(fecha_inicio__lte=fecha)
+        .filter(Q(es_permanente=True) | Q(fecha_fin__gte=fecha) | Q(fecha_fin__isnull=True)))
+    _, equipos = _equipamiento_confiable(bloque.consultorio, asignaciones)
+    ids = {e.pk for e in equipos}
+    usos = BloqueHorario.objects.activos().filter(
+        equipo_id__in=ids, dia_semana=fecha.weekday(),
+        hora_inicio__lt=bloque.hora_fin, hora_fin__gt=bloque.hora_inicio,
+    ).exclude(pk=bloque.pk)
+    ocupados = {b.equipo_id for b in usos if b.esta_vigente(fecha)}
+    return any(e.pk not in ocupados for e in equipos)
+
+
 def obtener_disponibilidad_en_vivo(fecha_hora=None) -> dict:
-    """Resume el estado operativo actual de cada consultorio activo."""
+    """Resume disponibilidad real de hoy, sin asumir compatibilidades del equipo."""
     ahora = timezone.localtime(fecha_hora) if fecha_hora else timezone.localtime()
     fecha = ahora.date()
     hora = ahora.time().replace(second=0, microsecond=0)
@@ -236,7 +375,6 @@ def obtener_disponibilidad_en_vivo(fecha_hora=None) -> dict:
 
     consultorios = list(
         Consultorio.objects.activos()
-        .prefetch_related('asignaciones_equipos__equipo')
         .order_by('nombre')
     )
     bloques = list(
@@ -252,56 +390,131 @@ def obtener_disponibilidad_en_vivo(fecha_hora=None) -> dict:
         .order_by('hora_inicio')
     )
     bloques = [bloque for bloque in bloques if bloque.esta_vigente(fecha)]
+    cancelados = set(
+        ExcepcionBloque.objects.filter(
+            bloque_id__in=[bloque.pk for bloque in bloques],
+            fecha=fecha,
+        ).values_list('bloque_id', flat=True)
+    )
+    bloques = [bloque for bloque in bloques if bloque.pk not in cancelados]
+    ausencias = estados_ausencias_en_periodo(fecha, fecha)
     bloques_por_consultorio = {}
     for bloque in bloques:
         bloques_por_consultorio.setdefault(bloque.consultorio_id, []).append(bloque)
+
+    reservas = list(
+        SolicitudAgendaExtra.objects.filter(
+            estado=EstadoSolicitudExtra.APROBADA,
+            fecha_solicitada=fecha,
+        )
+        .select_related('consultorio', 'profesional_interno', 'profesional_externo')
+        .order_by('hora_inicio')
+    )
+    reservas_por_consultorio = {}
+    for reserva in reservas:
+        reservas_por_consultorio.setdefault(reserva.consultorio_id, []).append(reserva)
+
+    asignaciones_vigentes = list(
+        AsignacionEquipoConsultorio.objects.filter(fecha_inicio__lte=fecha)
+        .filter(
+            Q(es_permanente=True)
+            | Q(fecha_fin__isnull=False, fecha_fin__gte=fecha)
+        )
+        .select_related('equipo')
+    )
 
     resultados = []
     proximo_cambio = None
     for consultorio in consultorios:
         bloques_dia = bloques_por_consultorio.get(consultorio.pk, [])
+        ocupaciones = []
+        for bloque in bloques_dia:
+            ausencia = ausencias.get((bloque.pk, fecha))
+            if ausencia and ausencia['alternativa_confirmada']:
+                continue  # La agenda extra aprobada se agrega aparte.
+            reemplazo = ausencia['cubridor'] if ausencia else ''
+            ocupaciones.append({
+                'tipo': 'BLOQUE',
+                'hora_inicio': bloque.hora_inicio,
+                'hora_fin': bloque.hora_fin,
+                'profesional': reemplazo or bloque.nombre_profesional(),
+                'tipo_actividad': bloque.get_tipo_actividad_display(),
+                'reemplazo_confirmado': bool(reemplazo),
+                'ausencia_pendiente': bool(ausencia and not (reemplazo or ausencia['cerrada_sin_cobertura'])),
+                'ausencia_cerrada': bool(ausencia and ausencia['cerrada_sin_cobertura']),
+                'practica_alternativa': ausencia['practica_alternativa'] if ausencia else '',
+                'bloque': bloque,
+                'url': ausencia['url'] if ausencia else '',
+            })
+        for reserva in reservas_por_consultorio.get(consultorio.pk, []):
+            ocupaciones.append({
+                'tipo': 'RESERVA_EXCLUSIVA',
+                'hora_inicio': reserva.hora_inicio,
+                'hora_fin': reserva.hora_fin,
+                'profesional': reserva.nombre_profesional(),
+                'tipo_actividad': reserva.get_tipo_actividad_display(),
+                'reemplazo_confirmado': False,
+                'ausencia_pendiente': False,
+                'bloque': None,
+                'url': '',
+            })
+
+        intervalos = _intervalos_ocupacion(ocupaciones)
         ocupando = [
-            bloque
-            for bloque in bloques_dia
-            if bloque.hora_inicio <= hora < bloque.hora_fin
+            ocupacion
+            for ocupacion in ocupaciones
+            if ocupacion['hora_inicio'] <= hora < ocupacion['hora_fin']
         ]
-        proximos = [bloque for bloque in bloques_dia if bloque.hora_inicio > hora]
-        asignaciones = list(consultorio.asignaciones_equipos.all())
-        equipos = [
-            asignacion.equipo
-            for asignacion in asignaciones
-            if asignacion.es_permanente
-            or (
-                asignacion.fecha_inicio
-                and asignacion.fecha_inicio <= fecha
-                and asignacion.fecha_fin
-                and fecha <= asignacion.fecha_fin
-            )
-        ]
-        equipos_operativos = [equipo for equipo in equipos if equipo.en_servicio]
+        franja_actual = next(
+            (
+                intervalo
+                for intervalo in intervalos
+                if intervalo[0] <= hora < intervalo[1]
+            ),
+            None,
+        )
+        franjas_libres = _franjas_libres_operativas(ocupaciones)
+        estado_equipo, equipos_operativos = _equipamiento_confiable(
+            consultorio,
+            asignaciones_vigentes,
+        )
+        dentro_jornada = (
+            INICIO_JORNADA_CONSULTORIOS <= hora < FIN_JORNADA_CONSULTORIOS
+        )
 
-        if ocupando:
-            estado = 'OCUPADO'
-        elif not equipos:
-            estado = 'SIN_EQUIPO'
-        elif not equipos_operativos:
-            estado = 'MANTENIMIENTO'
-        else:
+        if estado_equipo:
+            estado = estado_equipo
+        elif franja_actual:
+            estado = 'RESERVADO' if ocupando and all(turno.get('ausencia_cerrada') for turno in ocupando) else 'OCUPADO'
+        elif dentro_jornada:
             estado = 'LIBRE'
-
-        bloques_duros = [bloque for bloque in ocupando if not bloque_es_blando(bloque)]
-        bloques_blandos = [bloque for bloque in ocupando if bloque_es_blando(bloque)]
-        horarios_fin = [bloque.hora_fin for bloque in ocupando]
-        proximo_bloque = proximos[0] if proximos else None
-        if horarios_fin:
-            cambio = min(horarios_fin)
-            descripcion_cambio = 'puede liberar'
-        elif proximo_bloque:
-            cambio = proximo_bloque.hora_inicio
-            descripcion_cambio = 'próximo turno'
         else:
+            estado = 'FUERA_HORARIO'
+
+        franja_utilizable = next(
+            (
+                (max(inicio, hora), fin)
+                for inicio, fin in franjas_libres
+                if not estado_equipo
+                and fin > max(inicio, hora, INICIO_JORNADA_CONSULTORIOS)
+            ),
+            None,
+        )
+        if estado_equipo:
+            franja_utilizable = None
+
+        if estado == 'LIBRE' and franja_utilizable:
+            disponible_hasta = franja_utilizable[1]
+            cambio = franja_utilizable[1]
+            descripcion_cambio = 'disponible hasta'
+        elif franja_actual:
+            disponible_hasta = None
+            cambio = franja_actual[1]
+            descripcion_cambio = 'reservado hasta' if estado == 'RESERVADO' else 'ocupado hasta'
+        else:
+            disponible_hasta = None
             cambio = None
-            descripcion_cambio = 'sin cambios previstos'
+            descripcion_cambio = 'sin franja disponible hoy'
 
         if cambio:
             fecha_cambio = datetime.combine(fecha, cambio, tzinfo=ahora.tzinfo)
@@ -313,25 +526,81 @@ def obtener_disponibilidad_en_vivo(fecha_hora=None) -> dict:
             if not proximo_cambio or fecha_cambio < proximo_cambio['fecha_hora']:
                 proximo_cambio = candidato
 
+        proximo_turno = min(
+            (turno for turno in ocupaciones if turno['hora_inicio'] > hora),
+            key=lambda turno: turno['hora_inicio'],
+            default=None,
+        )
         resultados.append({
             'consultorio': consultorio,
             'estado': estado,
             'ocupando': ocupando,
-            'bloques_duros': bloques_duros,
-            'bloques_blandos': bloques_blandos,
-            'proximo_bloque': proximo_bloque,
+            'ocupaciones': ocupando,
+            'hora_fin_ocupacion': franja_actual[1] if franja_actual else None,
+            'disponible_hasta': disponible_hasta,
+            'franja_utilizable': franja_utilizable,
+            'proximo_turno': proximo_turno,
             'equipos_operativos': equipos_operativos,
             'hora_cambio': cambio,
             'descripcion_cambio': descripcion_cambio,
         })
 
+    disponibles_ahora = [
+        item for item in resultados if item['estado'] == 'LIBRE'
+    ]
+    if disponibles_ahora:
+        elegido = min(
+            disponibles_ahora,
+            key=lambda item: item['consultorio'].nombre.casefold(),
+        )
+        resumen = {
+            'modo': 'AHORA',
+            'consultorio': elegido['consultorio'],
+            'hora_inicio': max(hora, INICIO_JORNADA_CONSULTORIOS),
+            'hora_fin': elegido['disponible_hasta'],
+        }
+    else:
+        proximas = [
+            (item['franja_utilizable'][0], item)
+            for item in resultados
+            if item['franja_utilizable']
+        ]
+        if proximas:
+            _, elegido = min(
+                proximas,
+                key=lambda pareja: (
+                    pareja[0],
+                    pareja[1]['consultorio'].nombre.casefold(),
+                ),
+            )
+            resumen = {
+                'modo': 'PROXIMA',
+                'consultorio': elegido['consultorio'],
+                'hora_inicio': elegido['franja_utilizable'][0],
+                'hora_fin': elegido['franja_utilizable'][1],
+            }
+        else:
+            resumen = {
+                'modo': 'SIN_FRANJA',
+                'consultorio': None,
+                'hora_inicio': None,
+                'hora_fin': None,
+            }
+
     return {
         'fecha_hora': ahora,
         'consultorios': resultados,
+        'resumen': resumen,
         'ocupados': sum(item['estado'] == 'OCUPADO' for item in resultados),
         'libres': sum(item['estado'] == 'LIBRE' for item in resultados),
         'sin_disponibilidad': sum(
-            item['estado'] in {'SIN_EQUIPO', 'MANTENIMIENTO'} for item in resultados
+            item['estado'] in {
+                'SIN_EQUIPO',
+                'MANTENIMIENTO',
+                'EQUIPO_INCIERTO',
+                'FUERA_HORARIO',
+            }
+            for item in resultados
         ),
         'proximo_cambio': proximo_cambio,
     }
@@ -353,14 +622,25 @@ def estados_ausencias_en_periodo(inicio, fin, consultorio=None):
             EstadoAusenciaCobertura.REPORTADA,
             EstadoAusenciaCobertura.PROPUESTA,
             EstadoAusenciaCobertura.CONFIRMADA,
+            EstadoAusenciaCobertura.SIN_COBERTURA,
         ),
-    ).select_related('bloque', 'residente_asignado')
+    ).select_related(
+        'bloque', 'residente_asignado', 'reemplazo_interno', 'reemplazo_externo',
+        'agenda_alternativa__profesional_interno', 'agenda_alternativa__profesional_externo',
+    )
     if consultorio is not None:
         ausencias = ausencias.filter(bloque__consultorio=consultorio)
     estados = {}
     for ausencia in ausencias:
-        cubre = ausencia.residente_asignado if ausencia.estado == EstadoAusenciaCobertura.CONFIRMADA else None
-        if cubre:
+        cubre = ausencia.nombre_reemplazo() if ausencia.estado == EstadoAusenciaCobertura.CONFIRMADA else ''
+        alternativa = ausencia.agenda_alternativa
+        if alternativa and alternativa.estado == EstadoSolicitudExtra.APROBADA:
+            etiqueta = 'Nueva agenda · otra práctica'
+        elif ausencia.practica_alternativa:
+            etiqueta = 'Disponible para otra práctica'
+        elif ausencia.estado == EstadoAusenciaCobertura.SIN_COBERTURA:
+            etiqueta = 'Sin cobertura · sala reservada'
+        elif cubre:
             etiqueta = 'Cobertura confirmada'
         elif ausencia.bloque.permite_cobertura_residente:
             etiqueta = 'Ausente · necesita cobertura'
@@ -368,7 +648,15 @@ def estados_ausencias_en_periodo(inicio, fin, consultorio=None):
             etiqueta = 'Ausente · revisar agenda y sala'
         estados[(ausencia.bloque_id, ausencia.fecha_ausencia)] = {
             'etiqueta': etiqueta,
-            'cubridor': (cubre.get_full_name() or cubre.username) if cubre else '',
+            'cerrada_sin_cobertura': ausencia.estado == EstadoAusenciaCobertura.SIN_COBERTURA,
+            'alternativa_confirmada': alternativa.nombre_profesional() if alternativa else '',
+            'practica_alternativa': ausencia.detalle_practica_alternativa,
+            'cubridor': cubre,
+            'identidad_eges': (
+                ausencia.bloque.consultorio_id, ausencia.bloque.hora_inicio, ausencia.bloque.hora_fin,
+                ausencia.residente_asignado_id or ausencia.reemplazo_interno_id,
+                ausencia.reemplazo_externo_id,
+            ) if cubre else None,
             'url': reverse('consultorios:resolver_ausencia', args=[ausencia.pk]),
         }
     return estados
@@ -434,7 +722,9 @@ def eventos_agenda_consultorio(consultorio, fecha_inicio, fecha_fin, profesional
                 color, borde = '#6b7280', '#374151'
             elif ausencia:
                 color, borde = ('#047857', '#065f46') if ausencia['cubridor'] else ('#92400e', '#78350f')
-                nombre = ausencia['cubridor'] or nombre
+                nombre = ausencia['alternativa_confirmada'] or ausencia['cubridor'] or nombre
+                if ausencia['alternativa_confirmada']:
+                    color, borde = '#047857', '#065f46'
             eventos.append({
                 'id': str(bloque.pk),
                 'title': f'{etiqueta} · {nombre}' if etiqueta else nombre,
@@ -451,7 +741,7 @@ def eventos_agenda_consultorio(consultorio, fecha_inicio, fecha_fin, profesional
                     'profesional': nombre,
                     'estadoAgenda': etiqueta,
                     'ausenciaUrl': ausencia['url'] if ausencia else '',
-                    'actividad': bloque.get_tipo_actividad_display(),
+                    'actividad': (ausencia and ausencia['practica_alternativa']) or bloque.get_tipo_actividad_display(),
                     'tipo': 'Blanda' if es_blando else 'Dura',
                     'frecuencia': (
                         'Cada 15 días'
@@ -602,6 +892,10 @@ def sugerir_cobertura(bloque: BloqueHorario, fecha=None, *, limite=3) -> dict:
                 {otro.profesional_interno_id, otro.profesional_asignado_temporal_id} - {None}
             )
 
+    no_disponibles.update(SolicitudAgendaExtra.objects.filter(
+        estado=EstadoSolicitudExtra.APROBADA, fecha_solicitada=fecha_ref,
+        hora_inicio__lt=bloque.hora_fin, hora_fin__gt=bloque.hora_inicio,
+    ).exclude(profesional_interno_id=None).values_list('profesional_interno_id', flat=True))
     disponibles = residentes_qs.exclude(pk__in=no_disponibles)
     if not disponibles.exists():
         raise SinResidentesDisponiblesError(

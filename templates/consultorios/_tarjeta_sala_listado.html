@@ -1,0 +1,41 @@
+{% extends 'consultorios/_tarjeta_sala.html' %}
+{% block estado_sala %}
+                        {% if consultorio.esta_activo %}
+                            <span class="px-2 py-0.5 text-xs font-semibold text-emerald-700 bg-emerald-100 rounded-full whitespace-nowrap">Activo</span>
+                        {% else %}
+                            <span class="px-2 py-0.5 text-xs font-semibold text-gray-600 bg-gray-100 rounded-full whitespace-nowrap">Inactivo</span>
+                        {% endif %}
+{% endblock %}
+{% block detalle_sala %}
+<div class="grid grid-cols-2 gap-3 mb-4">
+                        <div class="rounded-lg border border-gray-200 p-3 text-center">
+                            <p class="text-xl font-semibold text-gray-900">{{ consultorio.total_bloques }}</p>
+                            <p class="text-xs text-gray-500">bloques activos</p>
+                        </div>
+                        <div class="rounded-lg border border-gray-200 p-3 text-center">
+                            <p class="text-xl font-semibold text-gray-900">{{ consultorio.total_equipos }}</p>
+                            <p class="text-xs text-gray-500">equipos vigentes</p>
+                        </div>
+                    </div>
+
+                    <p class="text-sm text-gray-600 mb-4">
+                        Estado: <span class="font-medium text-gray-800">{% if consultorio.esta_activo %}Operativo{% else %}Inactivo{% endif %}</span>
+                    </p>
+
+                    <div class="flex items-center gap-2">
+                        <a href="{% url 'consultorios:agenda_consultorio' consultorio.pk %}"
+                           class="flex-1 text-center px-3 py-2 bg-violet-600 text-white rounded-lg text-sm font-medium hover:bg-violet-700 transition">
+                            Agenda
+                        </a>
+                        <a href="{% url 'consultorios:detalle' consultorio.pk %}"
+                           class="flex-1 text-center px-3 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition">
+                            Detalle
+                        </a>
+                        {% if puede_configurar_salas %}
+                            <a href="{% url 'consultorios:consultorio_editar' consultorio.pk %}"
+                               class="px-3 py-2 border border-gray-300 text-gray-600 rounded-lg text-sm hover:bg-gray-50 transition">
+                                Editar
+                            </a>
+                        {% endif %}
+                    </div>
+{% endblock %}

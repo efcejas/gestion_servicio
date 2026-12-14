@@ -21,6 +21,10 @@ urlpatterns = [
 
     # Gestión de bloques
     path('bloques/nuevo/', views.BloqueHorarioCreateView.as_view(), name='bloque_crear'),
+    path('registro/', views.RegistroConsultoriosView.as_view(), name='registro_consultorios'),
+    path('acceso-pendiente/', views.acceso_pendiente, name='acceso_pendiente'),
+    path('guia-administracion/', views.guia_administracion, name='guia_administracion'),
+    path('buscar-franjas/', views.pantalla_buscar_franjas, name='pantalla_buscar_franjas'),
     path('bloques/disponibilidad/', views.buscar_disponibilidad, name='buscar_disponibilidad'),
     path('bloques/<int:pk>/editar/', views.BloqueHorarioUpdateView.as_view(), name='bloque_editar'),
     path('bloques/<int:pk>/eliminar/', views.BloqueHorarioDeleteView.as_view(), name='bloque_eliminar'),
@@ -41,6 +45,9 @@ urlpatterns = [
     path('ausencias/<int:ausencia_pk>/confirmar/<int:residente_pk>/', views.confirmar_cobertura, name='confirmar_cobertura'),
     path('ausencias/<int:ausencia_pk>/resolver/', views.resolver_ausencia, name='resolver_ausencia'),
     path('ausencias/<int:ausencia_pk>/confirmar/', views.confirmar_cobertura, name='asignar_cobertura'),
+    path('ausencias/<int:ausencia_pk>/reutilizar-franja/', views.reutilizar_franja_ausencia, name='reutilizar_franja_ausencia'),
+    path('ausencias/<int:ausencia_pk>/confirmar-profesional/', views.confirmar_cobertura_profesional, name='confirmar_cobertura_profesional'),
+    path('ausencias/<int:ausencia_pk>/cerrar-sin-cobertura/', views.cerrar_ausencia_sin_cobertura, name='cerrar_sin_cobertura'),
     path('ausencias/pendientes/', views.ausencias_pendientes, name='ausencias_pendientes'),
     path('ausencias/historial/', views.ausencias_historial, name='ausencias_historial'),
 

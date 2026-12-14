@@ -2,6 +2,8 @@
 Formularios para gestión operativa de consultorios.
 """
 
+from datetime import datetime
+
 from django import forms
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
@@ -23,14 +25,44 @@ from .utils import ConflictDetector
 User = get_user_model()
 
 
+CLASE_CONTROL_CONSULTORIOS = (
+    'consultorios-form-control w-full rounded border border-gray-300 bg-white text-gray-900 '
+    'px-3 py-2 focus:border-blue-500 focus:ring-blue-500'
+)
+
+
+def _fecha_busqueda(label, *, required=True):
+    return forms.DateField(
+        label=label, required=required, input_formats=('%Y-%m-%d', '%d/%m/%Y'),
+        widget=forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date', 'lang': 'es-AR'}),
+        error_messages={'invalid': 'Ingresá una fecha válida en formato día/mes/año.'},
+    )
+
+
 class BuscarDisponibilidadForm(forms.Form):
-    dia_semana = forms.TypedChoiceField(choices=DiaSemana.choices, coerce=int)
-    hora_inicio = forms.TimeField()
-    hora_fin = forms.TimeField()
-    fecha_inicio_vigencia = forms.DateField()
-    fecha_fin_vigencia = forms.DateField(required=False)
-    frecuencia = forms.ChoiceField(choices=FrecuenciaBloque.choices)
-    fecha_referencia_recurrencia = forms.DateField(required=False)
+    dia_semana = forms.TypedChoiceField(label='Día de la semana', choices=DiaSemana.choices, coerce=int)
+    hora_inicio = forms.TimeField(label='Desde las', widget=forms.TimeInput(
+        format='%H:%M', attrs={'type': 'time', 'lang': 'es-AR'}))
+    hora_fin = forms.TimeField(label='Hasta las', widget=forms.TimeInput(
+        format='%H:%M', attrs={'type': 'time', 'lang': 'es-AR'}))
+    frecuencia = forms.ChoiceField(label='Frecuencia', choices=FrecuenciaBloque.choices)
+    fecha_inicio_vigencia = _fecha_busqueda('Fecha de inicio')
+    fecha_fin_vigencia = _fecha_busqueda('Fecha de fin (opcional)', required=False)
+    fecha_referencia_recurrencia = _fecha_busqueda('Primer día de la quincena', required=False)
+
+    def __init__(self, data=None, *args, **kwargs):
+        if data is not None:
+            data = data.copy()
+            for nombre in ('fecha_inicio_vigencia', 'fecha_fin_vigencia', 'fecha_referencia_recurrencia'):
+                valor = data.get(nombre)
+                if isinstance(valor, str) and '/' in valor:
+                    try:
+                        data[nombre] = datetime.strptime(valor, '%d/%m/%Y').date().isoformat()
+                    except ValueError:
+                        pass
+        super().__init__(data, *args, **kwargs)
+        for campo in self.fields.values():
+            campo.widget.attrs['class'] = CLASE_CONTROL_CONSULTORIOS
 
     def clean(self):
         datos = super().clean()
@@ -128,6 +160,10 @@ class BloqueHorarioForm(forms.ModelForm):
             rol__in=['medico_residente', 'jefe_residentes', 'instructor_residentes']
         ).order_by('last_name', 'first_name', 'username')
         self.fields['profesional_asignado_temporal'].required = False
+        for nombre_campo in ('profesional_interno', 'profesional_asignado_temporal'):
+            self.fields[nombre_campo].label_from_instance = (
+                lambda profesional: profesional.get_full_name().strip() or profesional.get_username()
+            )
 
         # Asegura que el navegador muestre las fechas guardadas en edición.
         if self.instance and self.instance.pk:
@@ -428,6 +464,9 @@ class SolicitudAgendaExtraForm(forms.ModelForm):
         self.fields['profesional_externo'].queryset = ProfesionalExterno.objects.activos()
         self.fields['profesional_externo'].required = False
         self.fields['profesional_interno'].required = False
+        self.fields['profesional_interno'].label_from_instance = (
+            lambda profesional: profesional.get_full_name().strip() or profesional.get_username()
+        )
 
         for name, field in self.fields.items():
             if isinstance(field.widget, forms.CheckboxInput):

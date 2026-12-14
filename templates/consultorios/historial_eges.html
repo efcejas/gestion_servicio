@@ -73,6 +73,11 @@
               </td>
               <td class="px-4 py-3 text-gray-400 text-xs max-w-xs truncate">
                 {{ tarea.notas_ejecucion|default:"—" }}
+                {% with fecha=tarea.fecha_afectada|default:tarea.fecha_desde %}
+                  {% if fecha %}
+                    <a class="mt-1 block font-semibold text-teal-800 underline" href="{% url 'consultorios:grilla_semanal' %}?fecha={{ fecha|date:'Y-m-d' }}">Ver en grilla</a>
+                  {% endif %}
+                {% endwith %}
               </td>
             </tr>
           {% endfor %}

@@ -108,6 +108,21 @@ def navbar_links(request):
         }
 
     # ── Items reutilizables ───────────────────────────────────────────────────
+    from consultorios.permisos import es_administracion_consultorios, espera_acceso_consultorios
+    if espera_acceso_consultorios(user):
+        return {'consultorios_cuenta_limitada': True, 'consultorios_solo_consulta': True,
+                'nav_groups': [group('Consultorios', 'fa-hospital',
+                    item('Resumen', 'fa-house', 'consultorios:dashboard'),
+                    item('Grilla', 'fa-calendar', 'consultorios:grilla_semanal'),
+                    item('Salas', 'fa-door-open', 'consultorios:lista'),
+                )]}
+    if es_administracion_consultorios(user):
+        return {'consultorios_cuenta_limitada': True, 'nav_groups': [group('Consultorios', 'fa-hospital',
+            item('Resumen', 'fa-house', 'consultorios:dashboard'),
+            item('Grilla', 'fa-calendar', 'consultorios:grilla_semanal'),
+            item('Guía de trabajo', 'fa-circle-info', 'consultorios:guia_administracion'),
+        )]}
+
     def i_protocolos():
         return item('Protocolos', 'fa-book-medical',
                     'protocolos:elegir', active_ns='protocolos')
@@ -510,7 +525,8 @@ def consultorios_badges(request):
     solicitudes_extra_pendientes = 0
 
     try:
-        if user.is_superuser or rol in ('administrativo', 'jefe_servicio'):
+        from consultorios.permisos import es_administracion_consultorios
+        if user.is_superuser or rol in ('administrativo', 'jefe_servicio') or es_administracion_consultorios(user):
             from consultorios.models import TareaAgendaEGES, EstadoTareaEGES, SolicitudAgendaExtra, EstadoSolicitudExtra
             tareas_eges_pendientes = TareaAgendaEGES.objects.filter(
                 estado=EstadoTareaEGES.PENDIENTE

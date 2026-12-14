@@ -11,10 +11,13 @@
             <div class="flex items-center justify-center w-20 h-20 mx-auto bg-gradient-to-br from-blue-600 via-indigo-600 to-purple-600 rounded-2xl mb-4 shadow-lg">
                 <i class="fas fa-user-plus text-3xl text-white"></i>
             </div>
-            <h2 class="text-3xl font-bold text-gray-900">Crear Cuenta</h2>
-            <p class="mt-2 text-sm text-gray-600">Regístrate para acceder al sistema</p>
+            <h2 class="text-3xl font-bold text-gray-900">{% if registro_consultorios %}Registro para Consultorios{% else %}Crear Cuenta{% endif %}</h2>
+            <p class="mt-2 text-sm text-gray-600">{% if registro_consultorios %}Creá tu cuenta. Jefatura te habilita el acceso después.{% else %}Regístrate para acceder al sistema{% endif %}</p>
         </div>
 
+        {% if not registro_consultorios %}
+          <p class="mb-4 text-center text-sm"><a class="font-semibold text-blue-700 underline" href="{% url 'consultorios:registro_consultorios' %}">Si trabajás en Administración de Consultorios, usá este registro</a></p>
+        {% endif %}
         <!-- Card -->
         <div class="bg-white py-8 px-6 shadow-lg rounded-2xl border border-gray-200">
             

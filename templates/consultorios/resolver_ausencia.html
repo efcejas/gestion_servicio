@@ -1,15 +1,31 @@
 {% extends 'consultorios/base_consultorios.html' %}
 {% block modulo_title %}Resolver ausencia{% endblock %}
 {% block modulo_content %}
-<div class="max-w-2xl rounded-xl border border-gray-200 bg-white p-6">
-  <h1 class="text-2xl font-bold">Resolver ausencia</h1>
-  <p class="mt-2 font-semibold">{{ ausencia.fecha_ausencia|date:"l d/m/Y" }} · {{ ausencia.bloque.consultorio }}</p>
-  <p class="text-gray-700">{{ ausencia.bloque.hora_inicio|time:"H:i" }} a {{ ausencia.bloque.hora_fin|time:"H:i" }} · Ausente: {{ ausencia.nombre_profesional_ausente }}</p>
-  {% if ausencia.residente_asignado and ausencia.estado == 'CONFIRMADA' %}
-    <p class="mt-4 font-semibold text-emerald-800">Cubre: {{ ausencia.residente_asignado.get_full_name|default:ausencia.residente_asignado.username }}</p>
-    <p>La confirmación en Consultorios no cambia EGeS. Revisá la bandeja antes de darlo por cerrado.</p>
+<div class="mx-auto max-w-3xl space-y-4">
+  <header class="rounded-2xl bg-gradient-to-r from-teal-700 to-teal-900 px-5 py-5 text-white shadow-sm sm:px-6">
+    <p class="text-sm font-medium text-teal-100">Consultorios</p>
+    <h1 class="mt-1 text-2xl font-bold">Resolver ausencia</h1>
+  </header>
+  <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6" aria-label="Detalle de la ausencia">
+    <h2 class="text-lg font-bold text-gray-900">{{ ausencia.bloque.consultorio }}</h2>
+    <p class="mt-1 text-sm text-gray-600">{{ ausencia.fecha_ausencia|date:"l d/m/Y" }} &middot; {{ ausencia.bloque.hora_inicio|time:"H:i" }}&ndash;{{ ausencia.bloque.hora_fin|time:"H:i" }}</p>
+    <p class="mt-2 text-sm text-gray-800"><strong>Ausente:</strong> {{ ausencia.nombre_profesional_ausente }}</p>
+
+  {% if ausencia.nombre_reemplazo and ausencia.estado == 'CONFIRMADA' %}
+    <div class="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 p-4">
+      <p class="font-semibold text-emerald-900">Cobertura confirmada: {{ ausencia.nombre_reemplazo }}</p>
+      <p class="mt-1 text-sm text-emerald-900">{% if eges_cobertura_registrada %}La reasignación ya quedó registrada en EGeS.{% else %}El reemplazo ya se ve en la grilla. Falta actualizar EGeS y dejar constancia en la bandeja.{% endif %}</p>
+    </div>
+  {% elif ausencia.estado == 'SIN_COBERTURA' %}
+    <p class="mt-4 rounded-lg bg-slate-100 p-3 font-semibold">Cerrada sin cobertura.{% if not ausencia.practica_alternativa %} La sala sigue reservada.{% endif %}</p>
   {% elif aviso %}
-    <p class="mt-4 rounded-lg bg-amber-50 p-3 text-amber-900">{{ aviso }}</p>
+    <div class="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-amber-900">
+      <p class="font-semibold">Qu&eacute; hacer ahora</p>
+      <p class="mt-1 text-sm">{{ aviso }}</p>
+      {% if ausencia.eges_deshabilitada_registrada %}
+        <p class="mt-2 text-sm font-semibold">Deshabilitaci&oacute;n registrada en EGeS. Todav&iacute;a falta decidir qu&eacute; hacer con la agenda y la sala.</p>
+      {% endif %}
+    </div>
   {% elif candidatos %}
     <form method="post" action="{% url 'consultorios:asignar_cobertura' ausencia.pk %}" class="mt-5 space-y-2">
       {% csrf_token %}
@@ -21,15 +37,93 @@
         {% endfor %}
       </select>
       <p class="text-sm text-gray-700">Antes de confirmar, acordá la cobertura con la persona. No se envía ningún aviso automático.</p>
+      {% if puede_gestionar_eges %}
+        <label class="block text-sm"><input type="checkbox" name="eges_registrado" value="1"> Ya reasigné y verifiqué la agenda en EGeS</label>
+      {% endif %}
       <button type="submit" class="rounded bg-emerald-700 px-4 py-2 font-semibold text-white">Confirmar cobertura</button>
     </form>
   {% endif %}
-  <div class="mt-6 flex flex-wrap gap-4 text-sm">
-    <a class="text-blue-800 underline" href="{% url 'consultorios:ausencias_pendientes' %}">Volver a pendientes</a>
-    <a class="text-blue-800 underline" href="{% url 'consultorios:grilla_semanal' %}?fecha={{ ausencia.fecha_ausencia|date:'Y-m-d' }}#bloque-{{ ausencia.bloque.pk }}">Ver en grilla</a>
+  {% if ausencia.estado == 'SIN_COBERTURA' and puede_gestionar_eges %}
+    <section class="mt-5 space-y-3 rounded-lg border border-teal-200 p-4">
+      <h3 class="font-semibold">Otra práctica, solo en esta fecha</h3>
+      {% if ausencia.agenda_alternativa %}
+        <p>Nueva agenda: {{ ausencia.agenda_alternativa.nombre_profesional }} · {{ ausencia.detalle_practica_alternativa }}.</p>
+        <p class="text-sm">No es un reemplazo. Si el titular vuelve a estar disponible, revisá el cruce antes de cambiar cualquiera de las agendas.</p>
+      {% elif ausencia.practica_alternativa %}
+        <p>Disponible para ofrecer: {{ ausencia.detalle_practica_alternativa }}.</p>
+        <form method="post" action="{% url 'consultorios:reutilizar_franja_ausencia' ausencia.pk %}" class="space-y-2">
+          {% csrf_token %}
+          <label class="block text-sm" for="profesional-alternativo">Profesional habilitado que aceptó</label>
+          <select id="profesional-alternativo" name="profesional" required class="w-full rounded border p-2">
+            <option value="">Elegir profesional</option>
+            <optgroup label="Con usuario">{% for u in reutilizables_internos %}<option value="interno:{{ u.pk }}">{{ u.get_full_name|default:u.username }}</option>{% endfor %}</optgroup>
+            <optgroup label="Ficha externa">{% for u in reutilizables_externos %}<option value="externo:{{ u.pk }}">{{ u.nombre_completo }}</option>{% endfor %}</optgroup>
+          </select>
+          <label class="block text-sm"><input name="recursos_verificados" type="checkbox" value="1" required> Confirmé sala, equipo y que el profesional está habilitado para esta práctica</label>
+          <label class="block text-sm"><input name="eges_registrado" type="checkbox" value="1"> Ya habilité y verifiqué la nueva agenda en EGeS</label>
+          <button name="accion" value="asignar" class="rounded bg-teal-800 px-4 py-2 font-semibold text-white">Confirmar nueva agenda</button>
+        </form>
+        <form method="post" action="{% url 'consultorios:reutilizar_franja_ausencia' ausencia.pk %}">
+          {% csrf_token %}
+          <button name="accion" value="retirar" class="text-sm text-gray-700 underline">Retirar oferta y conservar la reserva</button>
+        </form>
+      {% else %}
+        <form method="post" action="{% url 'consultorios:reutilizar_franja_ausencia' ausencia.pk %}" class="space-y-2">
+          {% csrf_token %}
+          <label class="block text-sm" for="nueva-practica">Categoría</label>
+          <select id="nueva-practica" name="practica" class="w-full rounded border p-2">
+            {% for valor, nombre in practicas_reutilizables %}<option value="{{ valor }}">{{ nombre }}</option>{% endfor %}
+          </select>
+          <label class="block text-sm" for="detalle-practica">Qué práctica se puede ofrecer</label>
+          <input id="detalle-practica" name="detalle_practica" maxlength="120" minlength="3" required class="w-full rounded border p-2">
+          <label class="block text-sm"><input name="recursos_verificados" type="checkbox" value="1" required> Verifiqué sala y equipo para esta práctica. Los turnos originales se resuelven por separado.</label>
+          <button name="accion" value="ofrecer" class="rounded bg-teal-800 px-4 py-2 font-semibold text-white">Ofrecer franja para otra práctica</button>
+        </form>
+      {% endif %}
+    </section>
+  {% endif %}
+  {% if fechas_cobertura %}
+    <form method="post" action="{% url 'consultorios:confirmar_cobertura_profesional' ausencia.pk %}" class="mt-5 space-y-3 rounded-lg border border-teal-200 p-4">
+      {% csrf_token %}
+      <h3 class="font-semibold text-teal-900">Asignar reemplazo para la misma práctica</h3>
+      <label for="reemplazo-profesional" class="block text-sm">Profesional que aceptó</label>
+      <select id="reemplazo-profesional" name="profesional" required class="w-full rounded border border-gray-300 p-2">
+        <option value="">Elegir profesional</option>
+        <optgroup label="Con usuario en el sistema">
+          {% for u in internos %}<option value="interno:{{ u.pk }}">{{ u.get_full_name|default:u.username }}</option>{% endfor %}
+        </optgroup>
+        <optgroup label="Ficha externa, sin usuario">
+          {% for u in externos %}<option value="externo:{{ u.pk }}">{{ u.nombre_completo }}</option>{% endfor %}
+        </optgroup>
+      </select>
+      <fieldset class="space-y-1">
+        <legend class="font-medium">Fechas acordadas</legend>
+        {% for turno in fechas_cobertura %}
+          <label class="block text-sm"><input type="checkbox" name="ausencias" value="{{ turno.pk }}" {% if turno.pk == ausencia.pk %}checked{% endif %}> {{ turno.fecha_ausencia|date:"d/m/Y" }} · {{ turno.bloque.consultorio }} · {{ turno.bloque.hora_inicio|time:"H:i" }} a {{ turno.bloque.hora_fin|time:"H:i" }}</label>
+        {% endfor %}
+      </fieldset>
+      <label class="block text-sm"><input type="checkbox" name="practica_verificada" value="1" required> Confirmé que puede hacer la práctica y aceptó estas fechas</label>
+      <label class="block text-sm"><input type="checkbox" name="eges_registrado" value="1"> Ya lo cargué y verifiqué en EGeS para todas las fechas seleccionadas</label>
+      <button class="rounded bg-teal-800 px-4 py-2 font-semibold text-white">Confirmar reemplazo profesional</button>
+    </form>
+  {% endif %}
+  {% if pendiente and puede_gestionar_eges %}
+    <form method="post" action="{% url 'consultorios:cerrar_sin_cobertura' ausencia.pk %}" class="mt-5 space-y-2 rounded-lg border border-slate-200 p-4">
+      {% csrf_token %}
+      <p class="text-sm">Cierra la ausencia, sin liberar la sala ni crear otra agenda.</p>
+      {% if not ausencia.eges_deshabilitada_registrada %}
+        <label class="block text-sm"><input type="checkbox" name="eges_registrado" value="1" required> Ya deshabilité y verifiqué la agenda en EGeS</label>
+      {% endif %}
+      <button type="submit" class="rounded bg-slate-800 px-4 py-2 font-semibold text-white">Cerrar sin cobertura</button>
+    </form>
+  {% endif %}
+  <div class="mt-6 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-4 text-sm">
+    <a class="inline-flex items-center rounded-lg border border-gray-200 px-3 py-2 font-medium text-gray-700 hover:bg-gray-50" href="{% url 'consultorios:ausencias_pendientes' %}">Volver a pendientes</a>
+    <a class="inline-flex items-center rounded-lg border border-gray-200 px-3 py-2 font-medium text-gray-700 hover:bg-gray-50" href="{% url 'consultorios:grilla_semanal' %}?fecha={{ ausencia.fecha_ausencia|date:'Y-m-d' }}#bloque-{{ ausencia.bloque.pk }}">Ver bloque en la grilla</a>
     {% if puede_gestionar_eges %}
-      <a class="text-blue-800 underline" href="{% url 'consultorios:bandeja_eges' %}">Abrir bandeja EGeS</a>
+      <a class="inline-flex items-center rounded-lg bg-cyan-700 px-3 py-2 font-semibold text-white hover:bg-cyan-800" href="{% url 'consultorios:bandeja_eges' %}">Abrir bandeja EGeS</a>
     {% endif %}
   </div>
+  </section>
 </div>
 {% endblock %}

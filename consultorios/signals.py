@@ -20,6 +20,7 @@ from .models import (
     EstadoAusenciaCobertura,
     EstadoBloque,
     EstadoTareaEGES,
+    FrecuenciaBloque,
     OrigenTareaEGES,
     TareaAgendaEGES,
 )
@@ -75,15 +76,18 @@ def bloque_horario_post_save(sender, instance, created, **kwargs):
     if created:
         # Bloque nuevo activo → habilitar agenda en EGES
         if instance.estado == EstadoBloque.ACTIVO:
+            frecuencia = instance.get_frecuencia_display()
+            referencia = ''
+            if instance.frecuencia == FrecuenciaBloque.QUINCENAL:
+                ancla = instance.fecha_referencia_recurrencia or instance.fecha_inicio_vigencia
+                referencia = f' Referencia quincenal: {ancla:%d/%m/%Y}.'
             _crear_tarea(
                 accion=AccionEGES.HABILITAR,
                 origen=OrigenTareaEGES.BLOQUE_NUEVO,
                 bloque=instance,
-                notas=(
-                    f'Nuevo bloque creado: {instance.get_dia_semana_display()} '
-                    f'{instance.hora_inicio.strftime("%H:%M")}-{instance.hora_fin.strftime("%H:%M")}. '
-                    f'Habilitar agenda para {instance.nombre_profesional()}.'
-                ),
+                fecha_desde=instance.fecha_inicio_vigencia,
+                fecha_hasta=instance.fecha_fin_vigencia,
+                notas=f'{instance.get_dia_semana_display()} | Frecuencia: {frecuencia}.{referencia}',
             )
         return
 
@@ -202,7 +206,7 @@ def ausencia_post_save(sender, instance, created, **kwargs):
     if (
         estado_anterior != EstadoAusenciaCobertura.CONFIRMADA
         and estado_nuevo == EstadoAusenciaCobertura.CONFIRMADA
-        and instance.residente_asignado
+        and (instance.residente_asignado_id or instance.reemplazo_interno_id or instance.reemplazo_externo_id)
     ):
         pendientes = TareaAgendaEGES.objects.filter(
             estado=EstadoTareaEGES.PENDIENTE,
@@ -216,16 +220,16 @@ def ausencia_post_save(sender, instance, created, **kwargs):
             profesional_externo_id=instance.profesional_ausente_externo_id,
         )
         notas = (
-            f'{instance.residente_asignado.get_full_name() or instance.residente_asignado.username} '
-            f'cubre a {instance.nombre_profesional_ausente()} el {instance.fecha_ausencia}. '
+            f'{instance.nombre_reemplazo()} '
+            f'cubre a {instance.nombre_profesional_ausente()} el {instance.fecha_ausencia:%d/%m/%Y}. '
             'Reasignar en EGES y verificar que la agenda del reemplazo quede habilitada.'
         )
         # Una sola instrucción vigente. Una tarea ya ejecutada conserva su historial.
         actualizadas = pendientes.update(
             accion=AccionEGES.REASIGNAR,
             origen=OrigenTareaEGES.AUSENCIA_CON_COBERTURA,
-            profesional_interno_id=instance.residente_asignado_id,
-            profesional_externo_id=None,
+            profesional_interno_id=instance.residente_asignado_id or instance.reemplazo_interno_id,
+            profesional_externo_id=instance.reemplazo_externo_id,
             fecha_desde=None,
             fecha_hasta=None,
             notas=notas,
@@ -238,7 +242,8 @@ def ausencia_post_save(sender, instance, created, **kwargs):
                 fecha_afectada=instance.fecha_ausencia,
                 hora_inicio=bloque.hora_inicio,
                 hora_fin=bloque.hora_fin,
-                profesional_interno_id=instance.residente_asignado_id,
+                profesional_interno_id=instance.residente_asignado_id or instance.reemplazo_interno_id,
+                profesional_externo_id=instance.reemplazo_externo_id,
                 notas=notas,
             )
 

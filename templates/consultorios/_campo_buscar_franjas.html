@@ -1,0 +1,5 @@
+<div{% if campo.name == 'fecha_referencia_recurrencia' %} id="campo-referencia-quincenal"{% endif %}>
+  <label class="mb-1 block text-sm font-semibold text-gray-800" for="{{ campo.id_for_label }}">{{ campo.label }}</label>
+  {{ campo }}
+  {% for error in campo.errors %}<p class="mt-1 text-sm text-red-700">{{ error }}</p>{% endfor %}
+</div>

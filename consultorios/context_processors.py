@@ -5,6 +5,7 @@ Inyecta variables de contexto comunes en todas las vistas del módulo.
 """
 
 from .models import AusenciaCobertura, EstadoAusenciaCobertura
+from .permisos import es_administracion_consultorios
 
 
 def consultorios_context(request):
@@ -28,7 +29,11 @@ def consultorios_context(request):
             ]
         ).count()
 
+    administracion_consultorios = es_administracion_consultorios(request.user)
     return {
+        'administracion_consultorios': administracion_consultorios,
+        'puede_configurar_salas': puede and not administracion_consultorios,
+        'puede_eliminar_bloques': puede and not administracion_consultorios,
         'puede_gestionar_bloques': puede,
         'ausencias_pendientes_count': count,
     }

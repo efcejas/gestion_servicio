@@ -1,0 +1,77 @@
+{% extends 'consultorios/_tarjeta_sala.html' %}
+{% block estado_sala %}
+            <span class="rounded-full px-2 py-0.5 text-right text-xs font-semibold leading-tight
+              {% if item.ocupando|length == 1 and item.ocupando.0.ausencia_pendiente %}bg-amber-100 text-amber-900
+              {% elif item.estado == 'LIBRE' %}bg-emerald-100 text-emerald-800
+              {% elif item.estado == 'OCUPADO' %}bg-red-100 text-red-800
+              {% else %}bg-amber-100 text-amber-900{% endif %}">
+              {% if item.ocupando|length == 1 and item.ocupando.0.ausencia_pendiente %}Pendiente de resolver
+              {% elif item.estado == 'LIBRE' %}Disponible ahora
+              {% elif item.estado == 'RESERVADO' %}Reservado · sin cobertura
+              {% elif item.estado == 'OCUPADO' %}Ocupado
+              {% elif item.estado == 'SIN_EQUIPO' %}Sin ecógrafo asignado
+              {% elif item.estado == 'MANTENIMIENTO' %}Ecógrafo fuera de servicio
+              {% elif item.estado == 'EQUIPO_INCIERTO' %}Equipo no verificado
+              {% else %}Fuera del horario{% endif %}
+            </span>
+{% endblock %}
+{% block detalle_sala %}
+{% if item.ocupando %}
+              <div class="space-y-2">
+                {% for ocupacion in item.ocupando %}
+                  <div class="rounded-lg border border-gray-200 bg-gray-50 p-3">
+                    <p class="font-semibold text-gray-900">{{ ocupacion.profesional }}</p>
+                    <p class="mt-0.5 text-sm text-gray-600">
+                      {{ ocupacion.hora_inicio|time:"H:i" }}–{{ ocupacion.hora_fin|time:"H:i" }}
+                      {% if ocupacion.tipo == 'RESERVA_EXCLUSIVA' %}· Reserva exclusiva
+                      {% elif ocupacion.reemplazo_confirmado %}· Reemplazo confirmado
+                      {% elif ocupacion.practica_alternativa %} &middot; Disponible para {{ ocupacion.practica_alternativa }}
+                      {% elif ocupacion.ausencia_cerrada %} &middot; Sin cobertura
+                      {% elif ocupacion.ausencia_pendiente %}{% if item.ocupando|length > 1 %} &middot; Ausencia sin resolver{% endif %}
+                      {% else %}· {{ ocupacion.tipo_actividad }}{% endif %}
+                    </p>
+                  </div>
+                {% endfor %}
+              </div>
+              {% if item.ocupando|length > 1 or item.hora_fin_ocupacion > item.ocupando.0.hora_fin %}
+                <p class="mt-3 text-sm font-medium text-gray-700">
+                  Sin disponibilidad hasta las {{ item.hora_fin_ocupacion|time:"H:i" }}.
+                </p>
+              {% endif %}
+            {% elif item.estado == 'LIBRE' %}
+              <div class="rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+                <p class="font-semibold text-emerald-900">Se puede usar ahora</p>
+                <p class="mt-0.5 text-sm text-emerald-800">Hasta las {{ item.disponible_hasta|time:"H:i" }}.</p>
+              </div>
+            {% else %}
+              <div class="rounded-lg border border-amber-200 bg-amber-50 p-3">
+                <p class="font-semibold text-amber-900">
+                  {% if item.estado == 'SIN_EQUIPO' %}No hay un ecógrafo vigente asignado.
+                  {% elif item.estado == 'MANTENIMIENTO' %}El ecógrafo verificado está fuera de servicio.
+                  {% elif item.estado == 'EQUIPO_INCIERTO' %}No hay datos confiables para usar esta sala.
+                  {% else %}La sala está fuera de la jornada operativa (08:00–20:00).{% endif %}
+                </p>
+              </div>
+            {% endif %}
+
+            {% if item.proximo_turno %}
+              <div class="mt-3 border-t border-gray-100 pt-3 text-sm text-gray-600">
+                <span class="font-semibold text-gray-900">Pr&oacute;ximo turno:</span>
+                {{ item.proximo_turno.profesional }} &middot; {{ item.proximo_turno.hora_inicio|time:"H:i" }}
+                {% if item.proximo_turno.ausencia_pendiente %}&middot; Ausencia sin resolver
+                {% elif item.proximo_turno.reemplazo_confirmado %}&middot; Reemplazo confirmado
+                {% elif item.proximo_turno.tipo == 'RESERVA_EXCLUSIVA' %}&middot; Reserva exclusiva{% endif %}
+              </div>
+            {% endif %}
+
+            <div class="mt-4 grid grid-cols-2 gap-2">
+              <a href="{% url 'consultorios:agenda_consultorio' item.consultorio.pk %}?fecha={{ disponibilidad_actual.fecha_hora|date:'Y-m-d' }}"
+                 class="px-3 py-2 bg-violet-600 text-white rounded-lg text-sm font-medium text-center hover:bg-violet-700 transition">
+                <i class="fas fa-calendar-week"></i> Agenda
+              </a>
+              <a href="{% url 'consultorios:disponibilidad_dia' item.consultorio.pk disponibilidad_actual.fecha_hora.weekday %}?fecha={{ disponibilidad_actual.fecha_hora|date:'Y-m-d' }}"
+                 class="px-3 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium text-center hover:bg-blue-700 transition">
+                Hoy
+              </a>
+            </div>
+{% endblock %}

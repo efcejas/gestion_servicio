@@ -669,6 +669,7 @@ class EstadoAusenciaCobertura(models.TextChoices):
     PROPUESTA = 'PROPUESTA', 'Propuesta'
     CONFIRMADA = 'CONFIRMADA', 'Confirmada'
     CANCELADA = 'CANCELADA', 'Cancelada'
+    SIN_COBERTURA = 'SIN_COBERTURA', 'Cerrada sin cobertura'
 
 
 class MotivoAusencia(models.TextChoices):
@@ -758,6 +759,22 @@ class AusenciaCobertura(models.Model):
         blank=True,
         null=True,
         help_text='Residente finalmente asignado para cubrir'
+    )
+
+    reemplazo_interno = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+        related_name='reemplazos_profesionales_consultorios', blank=True, null=True,
+    )
+    reemplazo_externo = models.ForeignKey(
+        ProfesionalExterno, on_delete=models.PROTECT,
+        related_name='reemplazos_profesionales_consultorios', blank=True, null=True,
+    )
+
+    practica_alternativa = models.CharField(max_length=20, choices=TipoActividad.choices, blank=True)
+    detalle_practica_alternativa = models.CharField(max_length=120, blank=True)
+    agenda_alternativa = models.OneToOneField(
+        'SolicitudAgendaExtra', on_delete=models.PROTECT,
+        related_name='ausencia_de_origen', blank=True, null=True,
     )
 
     estado = models.CharField(
@@ -855,9 +872,12 @@ class AusenciaCobertura(models.Model):
                 )
 
         # El estado CONFIRMADA requiere residente asignado.
-        if self.estado == EstadoAusenciaCobertura.CONFIRMADA and not self.residente_asignado_id:
+        asignados = sum(bool(pk) for pk in (self.residente_asignado_id, self.reemplazo_interno_id, self.reemplazo_externo_id))
+        if asignados > 1:
+            raise ValidationError('No puede asignar más de un reemplazo al mismo turno.')
+        if self.estado == EstadoAusenciaCobertura.CONFIRMADA and asignados != 1:
             raise ValidationError(
-                'Para confirmar una cobertura debe indicar residente asignado.'
+                'Para confirmar una cobertura debe indicar un reemplazo.'
             )
 
         # Sugerido/asignado deben tener rol de residente.
@@ -869,6 +889,12 @@ class AusenciaCobertura(models.Model):
                 raise ValidationError(
                     {campo: 'El usuario debe tener rol medico_residente.'}
                 )
+
+    def nombre_reemplazo(self):
+        interno = self.residente_asignado or self.reemplazo_interno
+        if interno:
+            return interno.get_full_name() or interno.get_username()
+        return self.reemplazo_externo.nombre_completo() if self.reemplazo_externo else ''
 
     def nombre_profesional_ausente(self):
         """Nombre del profesional ausente para UI y auditoría."""
@@ -1035,6 +1061,14 @@ class TareaAgendaEGES(models.Model):
             models.Index(fields=['estado', 'fecha_creacion']),
             models.Index(fields=['consultorio', 'estado']),
         ]
+
+    @property
+    def notas_para_bandeja(self):
+        notas = self.notas or ''
+        if self.origen == OrigenTareaEGES.AUSENCIA_CON_COBERTURA and self.fecha_afectada:
+            fecha = self.fecha_afectada
+            return notas.replace(f' el {fecha.isoformat()}.', f' el {fecha:%d/%m/%Y}.', 1)
+        return notas
 
     def __str__(self):
         profesional = self.nombre_profesional()

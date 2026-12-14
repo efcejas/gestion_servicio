@@ -5,6 +5,7 @@ Vistas para la app consultorios.
 
 import hashlib
 from datetime import date, datetime, time, timedelta
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from django.shortcuts import render, get_object_or_404, redirect
 from django.db import transaction
@@ -33,6 +34,7 @@ from .models import (
     EstadoSolicitudExtra,
     EstadoTareaEGES,
     ExcepcionBloque,
+    FrecuenciaBloque,
     OrigenTareaEGES,
     ProfesionalExterno,
     SolicitudAgendaExtra,
@@ -41,6 +43,9 @@ from .models import (
     TipoTitularBloque,
 )
 from .utils import ConflictDetector
+from .permisos import es_administracion_consultorios, GRUPO_REGISTRO_CONSULTORIOS
+from accounts.views import UserRegisterView
+from django.contrib.auth.models import Group
 from .feriados import URL_FUENTE, feriados_en_periodo
 from .forms import BuscarDisponibilidadForm, BloqueHorarioForm, AusenciaCoberturaForm, ConsultorioForm, ProfesionalExternoForm
 from .forms import MigracionAgendaForm
@@ -49,6 +54,8 @@ from .services import (
     aplicar_migracion_agenda,
     buscar_disponibilidad_bloque,
     estados_ausencias_en_periodo,
+    equipo_para_reutilizacion,
+    residente_disponible_para_reutilizacion,
     eventos_agenda_consultorio,
     ocurrencia_gestionable,
     obtener_disponibilidad_en_vivo,
@@ -230,7 +237,7 @@ def usuario_puede_gestionar_bloques(user):
     """Permisos para alta/edición de bloques en UI operativa."""
     if not user.is_authenticated:
         return False
-    if user.is_superuser:
+    if user.is_superuser or es_administracion_consultorios(user):
         return True
     return user.rol in {
         'jefe_servicio',
@@ -257,6 +264,35 @@ class GestionBloquesMixin(LoginRequiredMixin, UserPassesTestMixin):
 
     def test_func(self):
         return usuario_puede_gestionar_bloques(self.request.user)
+
+
+@login_required
+def pantalla_buscar_franjas(request):
+    if not usuario_puede_gestionar_bloques(request.user):
+        raise PermissionDenied
+    hoy = timezone.localdate()
+    form = BuscarDisponibilidadForm(request.GET or None, initial={
+        'fecha_inicio_vigencia': hoy, 'dia_semana': hoy.weekday(), 'frecuencia': 'SEMANAL',
+    })
+    resultado = None
+    if form.is_bound and form.is_valid():
+        resultado = buscar_disponibilidad_bloque(**form.cleaned_data)
+        resultado['consultorios'].sort(key=lambda fila: (
+            0 if fila['estado'] == 'libre' else 1 if fila['revisar_reubicacion'] else 2,
+            fila['nombre'].casefold(),
+        ))
+        parametros = {clave: valor for clave, valor in form.cleaned_data.items() if valor is not None}
+        for sala in resultado['consultorios']:
+            for dia in sala['dias']:
+                dia['fecha_legible'] = date.fromisoformat(dia['fecha'])
+            for franja in sala['franjas']:
+                q = urlencode({
+                    **parametros, 'consultorio': sala['id'],
+                    'hora_inicio': franja['inicio'], 'hora_fin': franja['fin'],
+                    'desde_busqueda': '1',
+                })
+                franja['crear_url'] = f"{reverse('consultorios:bloque_crear')}?{q}"
+    return render(request, 'consultorios/buscar_franjas.html', {'form': form, 'resultado': resultado})
 
 
 @login_required
@@ -437,9 +473,41 @@ class BloqueHorarioCreateView(GestionBloquesMixin, CreateView):
             except ValueError:
                 pass
 
+        for nombre in ('fecha_fin_vigencia', 'fecha_referencia_recurrencia'):
+            valor = self.request.GET.get(nombre)
+            if valor:
+                try:
+                    initial[nombre] = date.fromisoformat(valor)
+                except ValueError:
+                    pass
+        frecuencia = self.request.GET.get('frecuencia')
+        if frecuencia in FrecuenciaBloque.values:
+            initial['frecuencia'] = frecuencia
+        externo_id = self.request.GET.get('profesional_externo', '')
+        if externo_id.isascii() and externo_id.isdigit() and len(externo_id) <= 18:
+            profesional = ProfesionalExterno.objects.filter(pk=int(externo_id), esta_activo=True).first()
+            if profesional:
+                initial['profesional_externo'] = profesional.pk
+                initial['profesional_interno'] = None
+                initial['tipo_titular'] = TipoTitularBloque.NOMINAL
         return initial
 
+    @transaction.atomic
     def form_valid(self, form):
+        if self.request.GET.get('desde_busqueda') == '1':
+            b = form.instance
+            Consultorio.objects.select_for_update().get(pk=b.consultorio_id)
+            resultado = buscar_disponibilidad_bloque(
+                dia_semana=b.dia_semana, hora_inicio=b.hora_inicio, hora_fin=b.hora_fin,
+                fecha_inicio_vigencia=b.fecha_inicio_vigencia, fecha_fin_vigencia=b.fecha_fin_vigencia,
+                frecuencia=b.frecuencia, fecha_referencia_recurrencia=b.fecha_referencia_recurrencia,
+            )
+            if not resultado['fechas'] or not any(
+                sala['id'] == b.consultorio_id and sala['estado'] == 'libre'
+                for sala in resultado['consultorios']
+            ):
+                form.add_error(None, 'La franja ya no está libre para todas las fechas revisadas. Volvé a consultar antes de guardar.')
+                return self.form_invalid(form)
         form.instance.creado_por = self.request.user
         return super().form_valid(form)
 
@@ -466,6 +534,10 @@ class BloqueHorarioCreateView(GestionBloquesMixin, CreateView):
             context['franja_hora_inicio'] = hora_inicio
             context['franja_hora_fin'] = hora_fin
         context['next_url'] = self.request.GET.get('next') or self.request.POST.get('next', '')
+        if self.request.GET.get('desde_busqueda') == '1':
+            context['alta_externa_url'] = reverse('consultorios:profesional_nuevo') + '?' + urlencode(
+                {'volver_bloque': self.request.get_full_path()}
+            )
         context['titulo'] = 'Crear Bloque Horario'
         context['boton_accion'] = 'Crear bloque'
         return context
@@ -888,6 +960,29 @@ def feriados_agenda_api(request):
     })
 
 
+def _enlaces_pendientes_eges_semana(inicio, fin, ausencias):
+    pendientes = {}
+    for tarea in TareaAgendaEGES.objects.filter(
+        estado=EstadoTareaEGES.PENDIENTE,
+        origen=OrigenTareaEGES.AUSENCIA_CON_COBERTURA,
+        accion=AccionEGES.REASIGNAR,
+        fecha_afectada__range=(inicio, fin),
+    ):
+        clave = (tarea.fecha_afectada, tarea.consultorio_id, tarea.hora_inicio, tarea.hora_fin,
+                 tarea.profesional_interno_id, tarea.profesional_externo_id)
+        pendientes.setdefault(clave, []).append(tarea.pk)
+    resultado = {}
+    for (bloque_id, fecha), estado in ausencias.items():
+        identidad = estado.get('identidad_eges')
+        if identidad:
+            ids = pendientes.get((fecha, *identidad), ())
+            if len(ids) == 1:
+                resultado[bloque_id, fecha] = (
+                    f"{reverse('consultorios:bandeja_eges')}?tarea={ids[0]}#tarea-{ids[0]}"
+                )
+    return resultado
+
+
 @login_required
 def grilla_semanal(request):
     """
@@ -911,7 +1006,8 @@ def grilla_semanal(request):
       ]
     """
     hoy = timezone.now().date()
-    profesional_filtro = (request.GET.get('profesional') or '').strip()
+    profesionales_filtro = set(request.GET.getlist('profesional'))
+    solo_residentes = request.GET.get('residentes') == '1'
     mostrar_libres = request.GET.get('libres') == '1'
     focus_bloque_id = request.GET.get('focus_bloque')
     focus_bloque_id = int(focus_bloque_id) if focus_bloque_id and focus_bloque_id.isdigit() else None
@@ -987,16 +1083,32 @@ def grilla_semanal(request):
         },
         key=lambda opcion: opcion[1].casefold(),
     )
-    if profesional_filtro not in {valor for valor, _ in profesionales_disponibles}:
-        profesional_filtro = ''
-    if profesional_filtro:
+    profesionales_filtro &= {valor for valor, _ in profesionales_disponibles}
+    profesional_filtro = next(iter(profesionales_filtro)) if len(profesionales_filtro) == 1 and not solo_residentes else ''
+    filtro_activo = bool(profesionales_filtro or solo_residentes)
+    if filtro_activo:
         mostrar_libres = False
+    titulares_residentes = {
+        TipoTitularBloque.RESIDENTE_R1, TipoTitularBloque.RESIDENTE_R2,
+        TipoTitularBloque.RESIDENTE_R3, TipoTitularBloque.RESIDENTE_R4,
+        TipoTitularBloque.JEFES_RESIDENTES,
+    }
 
     ausencias_semana = estados_ausencias_en_periodo(semana_inicio, semana_fin)
+    enlaces_eges = (
+        _enlaces_pendientes_eges_semana(semana_inicio, semana_fin, ausencias_semana)
+        if _es_administrativo(request.user) else {}
+    )
     colores_por_profesional = {}
     indice = {}
     for bloque in bloques_vigentes_semana:
-        if profesional_filtro and _filtro_profesional_bloque(bloque) != profesional_filtro:
+        if profesionales_filtro and _filtro_profesional_bloque(bloque) not in profesionales_filtro:
+            continue
+        if solo_residentes and not (
+            bloque.tipo_titular in titulares_residentes
+            or any(getattr(usuario, 'rol', None) in {'medico_residente', 'jefe_residentes'}
+                   for usuario in (bloque.profesional_interno, bloque.profesional_asignado_temporal))
+        ):
             continue
         key_profesional = _key_profesional_bloque(bloque)
         estilos = colores_por_profesional.setdefault(
@@ -1014,6 +1126,7 @@ def grilla_semanal(request):
             else ausencias_semana.get((bloque.pk, bloque.fecha_columna))
         )
 
+        bloque.url_eges_pendiente = enlaces_eges.get((bloque.pk, bloque.fecha_columna), '')
         key = (bloque.consultorio_id, bloque.dia_semana)
         indice.setdefault(key, []).append(bloque)
 
@@ -1053,8 +1166,9 @@ def grilla_semanal(request):
     params_base['fecha'] = fecha_referencia.isoformat()
     if mostrar_libres:
         params_base['libres'] = '1'
-    if profesional_filtro:
-        params_base['profesional'] = profesional_filtro
+    params_base.setlist('profesional', sorted(profesionales_filtro))
+    if solo_residentes:
+        params_base['residentes'] = '1'
 
     params_anterior = params_base.copy()
     params_anterior['fecha'] = (fecha_referencia - timedelta(days=7)).isoformat()
@@ -1071,6 +1185,7 @@ def grilla_semanal(request):
     params_ocultar_libres.pop('libres', None)
     params_limpiar_filtro = params_base.copy()
     params_limpiar_filtro.pop('profesional', None)
+    params_limpiar_filtro.pop('residentes', None)
 
     context = {
         'grilla': grilla,
@@ -1079,6 +1194,9 @@ def grilla_semanal(request):
         'dias_cabecera': dias_cabecera,
         'mostrar_libres': mostrar_libres,
         'profesionales_disponibles': profesionales_disponibles,
+        'profesionales_filtro': profesionales_filtro,
+        'solo_residentes': solo_residentes,
+        'filtro_activo': filtro_activo,
         'profesional_filtro': profesional_filtro,
         'tiene_bloques_filtrados': any(
             dia['bloques']
@@ -1396,6 +1514,205 @@ def _url_gestion_ausencia(pk):
     return reverse('consultorios:resolver_ausencia', args=[pk])
 
 
+_ESTADOS_AUSENCIA_PENDIENTE = (EstadoAusenciaCobertura.REPORTADA, EstadoAusenciaCobertura.PROPUESTA)
+_ROLES_REEMPLAZO_PROFESIONAL = ('medico_staff', 'jefe_servicio')
+
+
+def _ausencias_mismo_reporte(ausencia):
+    base = AusenciaCobertura.objects.filter(estado__in=_ESTADOS_AUSENCIA_PENDIENTE)
+    if not ausencia.fecha_fin_ausencia:
+        return base.filter(pk=ausencia.pk)
+    return base.filter(
+        profesional_ausente_interno_id=ausencia.profesional_ausente_interno_id,
+        profesional_ausente_externo_id=ausencia.profesional_ausente_externo_id,
+        fecha_fin_ausencia=ausencia.fecha_fin_ausencia, reportado_por_id=ausencia.reportado_por_id,
+        motivo=ausencia.motivo, detalle_motivo=ausencia.detalle_motivo,
+        bloque__tipo_actividad=ausencia.bloque.tipo_actividad,
+    )
+
+
+def _profesional_ocupado(fecha, inicio, fin, interno=None, externo=None):
+    if interno:
+        titular = Q(profesional_interno=interno) | Q(profesional_asignado_temporal=interno)
+        cobertura = Q(reemplazo_interno=interno) | Q(residente_asignado=interno)
+        extra = Q(profesional_interno=interno)
+    else:
+        titular = Q(profesional_externo=externo)
+        cobertura = Q(reemplazo_externo=externo)
+        extra = titular
+    return (
+        any(b.esta_vigente(fecha) for b in BloqueHorario.objects.activos().filter(
+            titular, dia_semana=fecha.weekday(), hora_inicio__lt=fin, hora_fin__gt=inicio))
+        or AusenciaCobertura.objects.filter(
+            Q(profesional_ausente_interno=interno) if interno else Q(profesional_ausente_externo=externo),
+            fecha_ausencia=fecha,
+        ).exclude(estado=EstadoAusenciaCobertura.CANCELADA).exists()
+        or AusenciaCobertura.objects.filter(
+            cobertura, fecha_ausencia=fecha, estado=EstadoAusenciaCobertura.CONFIRMADA,
+            bloque__hora_inicio__lt=fin, bloque__hora_fin__gt=inicio,
+        ).exists()
+        or SolicitudAgendaExtra.objects.filter(
+            extra, estado=EstadoSolicitudExtra.APROBADA,
+            fecha_solicitada=fecha, hora_inicio__lt=fin, hora_fin__gt=inicio,
+        ).exists()
+    )
+
+
+def _profesional_confirmado(request, *, interno_qs, externo_qs):
+    valor = request.POST.get('profesional', '')
+    tipo, _, clave = valor.partition(':')
+    if not clave.isascii() or not clave.isdigit() or len(clave) > 18:
+        return None, None
+    clave = int(clave)
+    if tipo == 'interno':
+        return interno_qs.select_for_update().filter(pk=clave).first(), None
+    if tipo == 'externo':
+        return None, externo_qs.select_for_update().filter(pk=clave).first()
+    return None, None
+
+
+def _profesionales_cobertura():
+    return (
+        User.objects.filter(is_active=True, rol__in=_ROLES_REEMPLAZO_PROFESIONAL)
+        .order_by('last_name', 'first_name', 'username'),
+        ProfesionalExterno.objects.filter(esta_activo=True).order_by('apellido', 'nombre'),
+    )
+
+
+@require_POST
+@login_required
+def confirmar_cobertura_profesional(request, ausencia_pk):
+    if not (usuario_puede_gestionar_bloques(request.user) and _es_administrativo(request.user)):
+        raise PermissionDenied
+    destino = _url_gestion_ausencia(ausencia_pk)
+    origen = get_object_or_404(AusenciaCobertura, pk=ausencia_pk)
+    raw = request.POST.getlist('ausencias')
+    if not raw or len(raw) > 60 or any(not id.isascii() or not id.isdigit() or len(id) > 18 for id in raw):
+        messages.error(request, 'Elegí las fechas acordadas.')
+        return redirect(destino)
+    ids = {int(id) for id in raw}
+    if request.POST.get('practica_verificada') != '1':
+        messages.error(request, 'Confirmá que el reemplazo está habilitado para la misma práctica y aceptó las fechas.')
+        return redirect(destino)
+    registrado = request.POST.get('eges_registrado') == '1'
+    with transaction.atomic():
+        interno_qs, externo_qs = _profesionales_cobertura()
+        interno, externo = _profesional_confirmado(request, interno_qs=interno_qs, externo_qs=externo_qs)
+        if not (interno or externo):
+            messages.error(request, 'Elegí un profesional activo.')
+            return redirect(destino)
+        turnos = list(_ausencias_mismo_reporte(origen).select_for_update()
+                      .filter(pk__in=ids).order_by('pk'))
+        if len(turnos) != len(ids):
+            messages.error(request, 'Alguna fecha ya no está pendiente. Volvé a revisar la selección.')
+            return redirect(destino)
+        revisados = []
+        for turno in turnos:
+            b, fecha = turno.bloque, turno.fecha_ausencia
+            cruza_seleccion = any(d == fecha and a < b.hora_fin and z > b.hora_inicio
+                                  for d, a, z in revisados)
+            if (not ocurrencia_gestionable(b, fecha) or cruza_seleccion
+                    or _profesional_ocupado(fecha, b.hora_inicio, b.hora_fin, interno, externo)):
+                messages.error(request, f'{fecha:%d/%m/%Y}: el turno cambió o el profesional no está disponible. No se guardó ninguna fecha.')
+                return redirect(destino)
+            revisados.append((fecha, b.hora_inicio, b.hora_fin))
+        for turno in turnos:
+            turno.reemplazo_interno, turno.reemplazo_externo = interno, externo
+            turno.residente_sugerido = None
+            turno.estado = EstadoAusenciaCobertura.CONFIRMADA
+            turno.save(update_fields=['reemplazo_interno', 'reemplazo_externo', 'residente_sugerido',
+                                      'estado', 'fecha_modificacion'])
+            b = turno.bloque
+            tareas = list(TareaAgendaEGES.objects.select_for_update().filter(
+                accion=AccionEGES.REASIGNAR, origen=OrigenTareaEGES.AUSENCIA_CON_COBERTURA,
+                estado=EstadoTareaEGES.PENDIENTE, fecha_afectada=turno.fecha_ausencia,
+                consultorio_id=b.consultorio_id, hora_inicio=b.hora_inicio, hora_fin=b.hora_fin,
+                profesional_interno=interno, profesional_externo=externo,
+            )[:2])
+            if len(tareas) != 1:
+                transaction.set_rollback(True)
+                messages.error(request, 'No se pudo identificar una única tarea de EGeS por fecha. No se guardó ninguna.')
+                return redirect(destino)
+            if registrado:
+                tareas[0].marcar_ejecutada(usuario=request.user)
+    primera = min(turnos, key=lambda a: (a.fecha_ausencia, a.bloque.hora_inicio))
+    messages.success(request, f'Cobertura confirmada para {len(turnos)} turno(s). ' + (
+        'Quedó registrada la carga manual en EGeS.' if registrado else 'Quedó una tarea de EGeS por fecha.'))
+    return redirect(f"{reverse('consultorios:grilla_semanal')}?fecha={primera.fecha_ausencia.isoformat()}#bloque-{primera.bloque_id}")
+
+
+@require_POST
+@login_required
+def reutilizar_franja_ausencia(request, ausencia_pk):
+    if not (usuario_puede_gestionar_bloques(request.user) and _es_administrativo(request.user)):
+        raise PermissionDenied
+    destino = _url_gestion_ausencia(ausencia_pk)
+    accion = request.POST.get('accion')
+    with transaction.atomic():
+        ausencia = get_object_or_404(AusenciaCobertura.objects.select_for_update(), pk=ausencia_pk)
+        b, fecha = ausencia.bloque, ausencia.fecha_ausencia
+        if ausencia.estado != EstadoAusenciaCobertura.SIN_COBERTURA or ausencia.agenda_alternativa_id:
+            messages.error(request, 'La ausencia debe estar cerrada y sin otra agenda confirmada.')
+            return redirect(destino)
+        if accion == 'retirar' and ausencia.practica_alternativa:
+            ausencia.practica_alternativa = ausencia.detalle_practica_alternativa = ''
+            ausencia.save(update_fields=['practica_alternativa', 'detalle_practica_alternativa', 'fecha_modificacion'])
+            messages.success(request, 'Se retiró la oferta. La sala conserva su reserva.')
+            return redirect(destino)
+        if accion == 'asignar':
+            qs_i, qs_e = _profesionales_cobertura()
+            qs_i = User.objects.filter(is_active=True, rol__in=(*_ROLES_REEMPLAZO_PROFESIONAL, 'medico_residente'))
+            interno, externo = _profesional_confirmado(request, interno_qs=qs_i, externo_qs=qs_e)
+            if not (interno or externo) or not ausencia.practica_alternativa:
+                messages.error(request, 'Primero ofrecé la franja y elegí un profesional activo.')
+                return redirect(destino)
+        if accion not in ('ofrecer', 'asignar') or request.POST.get('recursos_verificados') != '1':
+            messages.error(request, 'Confirmá que se pueden usar la sala y el equipo para esa práctica.')
+            return redirect(destino)
+        sala = Consultorio.objects.select_for_update().get(pk=b.consultorio_id)
+        reservas = SolicitudAgendaExtra.objects.filter(
+            consultorio=sala, estado=EstadoSolicitudExtra.APROBADA, fecha_solicitada=fecha,
+            hora_inicio__lt=b.hora_fin, hora_fin__gt=b.hora_inicio,
+        )
+        vecinos = BloqueHorario.objects.activos().filter(
+            consultorio=sala, dia_semana=fecha.weekday(), hora_inicio__lt=b.hora_fin, hora_fin__gt=b.hora_inicio,
+        ).exclude(pk=b.pk)
+        if (not sala.esta_activo or not ocurrencia_gestionable(b, fecha) or reservas.exists()
+                or any(x.esta_vigente(fecha) for x in vecinos) or not equipo_para_reutilizacion(b, fecha)):
+            messages.error(request, 'No se pudo verificar la disponibilidad de la sala y el ecógrafo. No se hizo ningún cambio.')
+            return redirect(destino)
+        if accion == 'ofrecer':
+            actividad = request.POST.get('practica', '')
+            detalle = request.POST.get('detalle_practica', '').strip()
+            if actividad not in {TipoActividad.ECO_GENERAL, TipoActividad.ECO_DOPPLER} or not 3 <= len(detalle) <= 120:
+                messages.error(request, 'Indicá la categoría y describí la práctica alternativa.')
+                return redirect(destino)
+            ausencia.practica_alternativa, ausencia.detalle_practica_alternativa = actividad, detalle
+            ausencia.save(update_fields=['practica_alternativa', 'detalle_practica_alternativa', 'fecha_modificacion'])
+            messages.success(request, 'Franja disponible para ofrecer manualmente. No se enviaron avisos ni se modificó EGeS.')
+            return redirect(destino)
+        if _profesional_ocupado(fecha, b.hora_inicio, b.hora_fin, interno, externo):
+            messages.error(request, 'Ese profesional no está disponible en esta fecha y horario.')
+            return redirect(destino)
+        if interno and interno.rol == 'medico_residente':
+            # No usar las reglas de cobertura de la práctica original: verificar licencias y guardias para el nuevo uso.
+            if not residente_disponible_para_reutilizacion(interno, fecha, b.hora_inicio, b.hora_fin):
+                messages.error(request, 'El residente tiene una ausencia, rotación o guardia que impide asignarlo.')
+                return redirect(destino)
+        nueva = SolicitudAgendaExtra.objects.create(
+            solicitante=request.user, consultorio=sala, profesional_interno=interno, profesional_externo=externo,
+            fecha_solicitada=fecha, hora_inicio=b.hora_inicio, hora_fin=b.hora_fin,
+            tipo_actividad=ausencia.practica_alternativa, motivo='Otra práctica: ' + ausencia.detalle_practica_alternativa,
+        )
+        nueva.aprobar(jefe=request.user)
+        if request.POST.get('eges_registrado') == '1':
+            nueva.tarea_eges.marcar_ejecutada(usuario=request.user)
+        ausencia.agenda_alternativa = nueva
+        ausencia.save(update_fields=['agenda_alternativa', 'fecha_modificacion'])
+    messages.success(request, 'Nueva agenda confirmada solo para esa fecha. La agenda original sigue cerrada sin cobertura.')
+    return redirect(f"{reverse('consultorios:grilla_semanal')}?fecha={fecha.isoformat()}#bloque-{b.pk}")
+
+
 @login_required
 def resolver_ausencia(request, ausencia_pk):
     if not usuario_puede_gestionar_bloques(request.user):
@@ -1422,8 +1739,36 @@ def resolver_ausencia(request, ausencia_pk):
             )
     elif pendiente:
         aviso = 'La ocurrencia ya no está activa o fue cancelada. No se puede asignar cobertura.'
+    eges_cobertura_registrada = False
+    if pendiente:
+        _anotar_estado_eges_ausencias([ausencia])
+    elif ausencia.estado == EstadoAusenciaCobertura.CONFIRMADA and ausencia.nombre_reemplazo():
+        eges_cobertura_registrada = TareaAgendaEGES.objects.filter(
+            consultorio_id=ausencia.bloque.consultorio_id, fecha_afectada=ausencia.fecha_ausencia,
+            hora_inicio=ausencia.bloque.hora_inicio, hora_fin=ausencia.bloque.hora_fin,
+            profesional_interno_id=ausencia.residente_asignado_id or ausencia.reemplazo_interno_id,
+            profesional_externo_id=ausencia.reemplazo_externo_id,
+            accion=AccionEGES.REASIGNAR, origen=OrigenTareaEGES.AUSENCIA_CON_COBERTURA,
+            estado=EstadoTareaEGES.EJECUTADO,
+        ).exists()
+    fechas_cobertura, internos, externos = [], [], []
+    if pendiente and _es_administrativo(request.user):
+        fechas_cobertura = _ausencias_mismo_reporte(ausencia).select_related(
+            'bloque__consultorio').order_by('fecha_ausencia', 'bloque__hora_inicio')[:60]
+        internos, externos = _profesionales_cobertura()
+    reutilizables_internos, reutilizables_externos = [], []
+    if ausencia.estado == EstadoAusenciaCobertura.SIN_COBERTURA and _es_administrativo(request.user):
+        reutilizables_internos = User.objects.filter(
+            is_active=True, rol__in=(*_ROLES_REEMPLAZO_PROFESIONAL, 'medico_residente'),
+        ).order_by('last_name', 'first_name')
+        _, reutilizables_externos = _profesionales_cobertura()
     return render(request, 'consultorios/resolver_ausencia.html', {
         'ausencia': ausencia, 'candidatos': candidatos, 'aviso': aviso,
+        'pendiente': pendiente,
+        'fechas_cobertura': fechas_cobertura, 'internos': internos, 'externos': externos,
+        'reutilizables_internos': reutilizables_internos, 'reutilizables_externos': reutilizables_externos,
+        'practicas_reutilizables': [(v, label) for v, label in TipoActividad.choices if v in (TipoActividad.ECO_GENERAL, TipoActividad.ECO_DOPPLER)],
+        'eges_cobertura_registrada': eges_cobertura_registrada,
         'puede_gestionar_eges': _es_administrativo(request.user),
     })
 
@@ -1435,6 +1780,9 @@ def confirmar_cobertura(request, ausencia_pk, residente_pk=None):
         raise PermissionDenied
 
     destino = _url_gestion_ausencia(ausencia_pk)
+    registrado = request.POST.get('eges_registrado') == '1'
+    if registrado and not _es_administrativo(request.user):
+        raise PermissionDenied
     if residente_pk is None:
         try:
             residente_pk = int(request.POST.get('residente', ''))
@@ -1467,8 +1815,83 @@ def confirmar_cobertura(request, ausencia_pk, residente_pk=None):
         ausencia.estado = EstadoAusenciaCobertura.CONFIRMADA
         ausencia.save(update_fields=['residente_asignado', 'estado', 'fecha_modificacion'])
 
+        if registrado:
+            tareas = TareaAgendaEGES.objects.select_for_update().filter(
+                accion=AccionEGES.REASIGNAR, origen=OrigenTareaEGES.AUSENCIA_CON_COBERTURA,
+                estado=EstadoTareaEGES.PENDIENTE, consultorio_id=bloque.consultorio_id,
+                fecha_afectada=fecha, hora_inicio=bloque.hora_inicio, hora_fin=bloque.hora_fin,
+                profesional_interno_id=residente.pk, profesional_externo__isnull=True,
+            )
+            unicas = list(tareas[:2])
+            if len(unicas) != 1:
+                transaction.set_rollback(True)
+                messages.error(request, 'No se pudo identificar la tarea de EGeS. Revisá la bandeja antes de confirmar.')
+                return redirect(destino)
+            unicas[0].marcar_ejecutada(usuario=request.user)
+    if registrado:
+        messages.success(request, 'Cobertura confirmada y reasignación registrada en EGeS.')
+        return redirect(f"{reverse('consultorios:grilla_semanal')}?fecha={fecha.isoformat()}#bloque-{bloque.pk}")
     messages.success(request, 'Cobertura confirmada en Consultorios. Falta reflejarla en EGeS.')
-    return redirect('consultorios:ausencias_pendientes')
+    return redirect(f"{reverse('consultorios:grilla_semanal')}?fecha={fecha.isoformat()}#bloque-{bloque.pk}")
+
+
+@require_POST
+@login_required
+def cerrar_ausencia_sin_cobertura(request, ausencia_pk):
+    if not (usuario_puede_gestionar_bloques(request.user) and _es_administrativo(request.user)):
+        raise PermissionDenied
+    registrado = request.POST.get('eges_registrado') == '1'
+    destino = _url_gestion_ausencia(ausencia_pk)
+    with transaction.atomic():
+        ausencia = get_object_or_404(AusenciaCobertura.objects.select_for_update(), pk=ausencia_pk)
+        if ausencia.estado not in (EstadoAusenciaCobertura.REPORTADA, EstadoAusenciaCobertura.PROPUESTA):
+            messages.info(request, 'La ausencia ya fue resuelta.')
+            return redirect(destino)
+        _anotar_estado_eges_ausencias([ausencia])
+        if not ausencia.eges_deshabilitada_registrada and not registrado:
+            messages.error(request, 'Primero registrá y verificá la deshabilitación manual en EGeS.')
+            return redirect(destino)
+        if registrado and not ausencia.eges_deshabilitada_registrada:
+            tareas = TareaAgendaEGES.objects.select_for_update().filter(
+                accion=AccionEGES.DESHABILITAR, origen=OrigenTareaEGES.AUSENCIA_SIN_COBERTURA,
+                estado=EstadoTareaEGES.PENDIENTE, consultorio_id=ausencia.bloque.consultorio_id,
+                fecha_afectada=ausencia.fecha_ausencia, hora_inicio=ausencia.bloque.hora_inicio,
+                hora_fin=ausencia.bloque.hora_fin, profesional_interno_id=ausencia.profesional_ausente_interno_id,
+                profesional_externo_id=ausencia.profesional_ausente_externo_id,
+            )
+            unicas = list(tareas[:2])
+            if len(unicas) != 1:
+                messages.error(request, 'No se encontró una única tarea. Revisá la bandeja de EGeS antes de cerrar.')
+                return redirect(destino)
+            unicas[0].marcar_ejecutada(usuario=request.user)
+        ausencia.estado = EstadoAusenciaCobertura.SIN_COBERTURA
+        ausencia.residente_sugerido = None
+        ausencia.save(update_fields=['estado', 'residente_sugerido', 'fecha_modificacion'])
+    messages.success(request, 'Ausencia cerrada sin cobertura. La sala conserva su reserva.')
+    return redirect(destino)
+
+
+def _anotar_estado_eges_ausencias(ausencias):
+    if not ausencias:
+        return
+    coincidencias = set(
+        TareaAgendaEGES.objects.filter(
+            estado=EstadoTareaEGES.EJECUTADO,
+            accion=AccionEGES.DESHABILITAR,
+            origen=OrigenTareaEGES.AUSENCIA_SIN_COBERTURA,
+            fecha_afectada__in={a.fecha_ausencia for a in ausencias},
+            consultorio_id__in={a.bloque.consultorio_id for a in ausencias},
+        ).values_list(
+            'fecha_afectada', 'consultorio_id', 'hora_inicio', 'hora_fin',
+            'profesional_interno_id', 'profesional_externo_id',
+        )
+    )
+    for a in ausencias:
+        a.eges_deshabilitada_registrada = (
+            a.fecha_ausencia, a.bloque.consultorio_id, a.bloque.hora_inicio,
+            a.bloque.hora_fin, a.profesional_ausente_interno_id,
+            a.profesional_ausente_externo_id,
+        ) in coincidencias
 
 
 @login_required
@@ -1483,6 +1906,7 @@ def ausencias_pendientes(request):
             'profesional_ausente_externo', 'residente_sugerido',
         )
         .order_by('fecha_ausencia', 'bloque__consultorio__nombre', 'bloque__hora_inicio'))
+    _anotar_estado_eges_ausencias(ausencias)
     return render(request, 'consultorios/ausencias_pendientes.html', {
         'ausencias': ausencias, 'total': len(ausencias),
         'puede_gestionar_eges': _es_administrativo(request.user),
@@ -1597,11 +2021,30 @@ class ProfesionalExternoCreateView(GestionBloquesMixin, CreateView):
     form_class = ProfesionalExternoForm
     template_name = 'consultorios/profesional_form.html'
 
+    def _volver_al_bloque(self, profesional=None):
+        valor = self.request.POST.get('volver_bloque') or self.request.GET.get('volver_bloque', '')
+        if not valor or len(valor) > 2500:
+            return ''
+        try:
+            url = urlsplit(valor)
+        except ValueError:
+            return ''
+        if url.scheme or url.netloc or url.path != reverse('consultorios:bloque_crear'):
+            return ''
+        campos = {'consultorio', 'dia_semana', 'hora_inicio', 'hora_fin', 'frecuencia',
+                  'fecha_inicio_vigencia', 'fecha_fin_vigencia', 'fecha_referencia_recurrencia'}
+        q = {k: v for k, v in parse_qsl(url.query) if k in campos}
+        q['desde_busqueda'] = '1'
+        if profesional and profesional.esta_activo:
+            q['profesional_externo'] = profesional.pk
+        return f"{url.path}?{urlencode(q)}"
+
     def get_success_url(self):
-        return reverse('consultorios:profesionales_lista')
+        return self._volver_al_bloque(self.object) or reverse('consultorios:profesionales_lista')
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+        ctx['volver_bloque'] = self._volver_al_bloque()
         ctx['titulo'] = 'Nuevo Profesional Externo'
         ctx['boton_accion'] = 'Agregar profesional'
         return ctx
@@ -1642,7 +2085,7 @@ def _es_administrativo(user):
         return False
     if user.is_superuser:
         return True
-    return getattr(user, 'rol', None) in {'administrativo', 'jefe_servicio'}
+    return es_administracion_consultorios(user) or getattr(user, 'rol', None) in {'administrativo', 'jefe_servicio'}
 
 
 def _es_jefe_servicio(user):
@@ -1669,7 +2112,42 @@ def bandeja_eges(request):
         .order_by('fecha_creacion')
     )
 
+    id_tarea = request.GET.get('tarea', '')
+    enfocada = None
+    if id_tarea.isascii() and id_tarea.isdigit() and len(id_tarea) <= 18:
+        enfocada = tareas.filter(pk=int(id_tarea)).values_list('pk', flat=True).first()
+    ultima_tarea_id = request.session.pop('consultorios_tarea_eges_registrada', None)
+    ultima_tarea = TareaAgendaEGES.objects.filter(
+        pk=ultima_tarea_id, estado=EstadoTareaEGES.EJECUTADO, ejecutado_por=request.user,
+    ).select_related('consultorio').first() if ultima_tarea_id else None
+    url_grilla_registrada = ''
+    if ultima_tarea:
+        fecha = ultima_tarea.fecha_afectada or ultima_tarea.fecha_desde
+        if fecha:
+            ancla = ''
+            if ultima_tarea.origen == OrigenTareaEGES.AUSENCIA_CON_COBERTURA:
+                identidad = (
+                    Q(residente_asignado_id=ultima_tarea.profesional_interno_id)
+                    | Q(reemplazo_interno_id=ultima_tarea.profesional_interno_id)
+                    if ultima_tarea.profesional_interno_id else
+                    Q(reemplazo_externo_id=ultima_tarea.profesional_externo_id)
+                )
+                bloques = list(AusenciaCobertura.objects.filter(
+                    identidad, fecha_ausencia=fecha, estado=EstadoAusenciaCobertura.CONFIRMADA,
+                    bloque__consultorio_id=ultima_tarea.consultorio_id,
+                    bloque__hora_inicio=ultima_tarea.hora_inicio,
+                    bloque__hora_fin=ultima_tarea.hora_fin,
+                ).values_list('bloque_id', flat=True)[:2])
+                if len(bloques) == 1:
+                    ancla = f'#bloque-{bloques[0]}'
+            url_grilla_registrada = (
+                f"{reverse('consultorios:grilla_semanal')}?fecha={fecha.isoformat()}{ancla}"
+            )
+
     return render(request, 'consultorios/bandeja_eges.html', {
+        'ultima_tarea': ultima_tarea,
+        'eges_tarea_enfocada': enfocada,
+        'url_grilla_registrada': url_grilla_registrada,
         'tareas': tareas,
         'total_pendientes': tareas.count(),
     })
@@ -1697,6 +2175,7 @@ def marcar_tarea_ejecutada(request, pk):
         notas = request.POST.get('notas_ejecucion', '').strip()
         tarea.marcar_ejecutada(usuario=request.user, notas=notas)
 
+    request.session['consultorios_tarea_eges_registrada'] = tarea.pk
     messages.success(
         request,
         f'Tarea marcada como ejecutada en EGES: {tarea.get_accion_display()} — {tarea.consultorio.nombre}.'
@@ -1727,6 +2206,35 @@ def historial_eges(request):
 # Solicitudes de agenda extra (jefe_servicio aprueba/rechaza)
 # ---------------------------------------------------------------------------
 
+class RegistroConsultoriosView(UserRegisterView):
+    success_message = 'Cuenta creada. Ya podés consultar agendas. Para gestionarlas, pedile a Jefatura que te habilite.'
+
+    @transaction.atomic
+    def form_valid(self, form):
+        form.instance.rol = None
+        form.instance.perfil_completo = True
+        respuesta = super().form_valid(form)
+        self.object.groups.add(Group.objects.get(name=GRUPO_REGISTRO_CONSULTORIOS))
+        return respuesta
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx['registro_consultorios'] = True
+        return ctx
+
+
+@login_required
+def acceso_pendiente(request):
+    return render(request, 'consultorios/acceso_pendiente.html')
+
+
+@login_required
+def guia_administracion(request):
+    if not _es_administrativo(request.user):
+        raise PermissionDenied
+    return render(request, 'consultorios/guia_administracion.html')
+
+
 @login_required
 def solicitudes_extra_lista(request):
     """
@@ -1736,7 +2244,7 @@ def solicitudes_extra_lista(request):
     """
     es_jefe = _es_jefe_servicio(request.user)
 
-    if es_jefe:
+    if es_jefe or es_administracion_consultorios(request.user):
         solicitudes = SolicitudAgendaExtra.objects.select_related(
             'consultorio', 'profesional_interno', 'profesional_externo',
             'solicitante', 'resuelto_por', 'tarea_eges',
