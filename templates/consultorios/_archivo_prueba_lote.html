@@ -1,0 +1,42 @@
+{% if request.user.is_superuser %}
+  <form id="archivo-prueba-lote" method="post" action="{% url 'consultorios:archivo_prueba_lote' tipo_archivo %}"
+        class="sticky top-2 z-10 mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm">
+    {% csrf_token %}
+    <span class="text-sm text-gray-700" data-contador aria-live="polite">Seleccioná solo registros que reconozcas como pruebas.</span>
+    <button type="submit" class="rounded-lg bg-slate-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
+      Archivar seleccionados como prueba
+    </button>
+    <button type="button" data-limpiar hidden class="text-sm font-semibold text-gray-700">Limpiar selección</button>
+  </form>
+  <script>
+    (() => {
+      const form = document.getElementById('archivo-prueba-lote');
+      const submit = form.querySelector('[type="submit"]');
+      const contador = form.querySelector('[data-contador]');
+      const limpiar = form.querySelector('[data-limpiar]');
+      const marcados = () => Array.from(form.elements).filter(input => input.name === 'seleccion' && input.checked);
+      function actualizar() {
+        const n = marcados().length;
+        contador.textContent = n ? n + (n === 1 ? ' registro seleccionado' : ' registros seleccionados')
+          : 'Seleccioná solo registros que reconozcas como pruebas.';
+        submit.disabled = !n;
+        limpiar.hidden = !n;
+      }
+      document.addEventListener('change', event => {
+        if (event.target.form === form && event.target.name === 'seleccion') actualizar();
+      });
+      limpiar.addEventListener('click', () => {
+        marcados().forEach(input => { input.checked = false; });
+        actualizar();
+      });
+      form.addEventListener('submit', event => {
+        const n = marcados().length;
+        if (!n || !window.confirm('¿Archivar como prueba los registros seleccionados (' + n +
+            ')? No se modificará la agenda ni EGeS.')) event.preventDefault();
+      });
+      // El formulario se incluye antes de las casillas.
+      document.addEventListener('DOMContentLoaded', actualizar);
+      window.addEventListener('pageshow', actualizar);
+    })();
+  </script>
+{% endif %}

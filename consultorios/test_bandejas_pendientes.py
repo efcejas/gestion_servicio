@@ -98,3 +98,40 @@ class BandejasPendientesTest(TestCase):
         self.client.post(self.url("tarea_eges_ejecutada", tarea.pk), {"accion_vista": tarea.accion})
         tarea.refresh_from_db()
         self.assertEqual(tarea.estado, EstadoTareaEGES.PENDIENTE)
+
+    def test_archivo_en_lote_solo_casillas_marcadas_en_ambas_bandejas(self):
+        elegidas = [self.ausencia(d) for d in (self.ayer, self.despues)]
+        sin_tocar = self.ausencia(self.hoy)
+        vista = self.client.get(self.url("ausencias_pendientes"))
+        self.assertContains(vista, 'name="seleccion"', count=3)
+        self.assertContains(vista, 'Archivar seleccionados como prueba')
+        self.assertRedirects(self.client.post(self.url("archivo_prueba_lote", "ausencia"),
+                                              {"seleccion": [a.pk for a in elegidas]}),
+                             self.url("ausencias_pendientes"))
+        self.assertEqual(set(AusenciaCobertura.objects.filter(archivado_prueba_por=self.supervisor)
+                             .values_list("pk", flat=True)), {a.pk for a in elegidas})
+        sin_tocar.refresh_from_db()
+        self.assertIsNone(sin_tocar.archivado_prueba_en)
+        tareas = list(TareaAgendaEGES.objects.filter(fecha_afectada__in=[a.fecha_ausencia for a in elegidas]))
+        self.assertRedirects(self.client.post(self.url("archivo_prueba_lote", "eges"),
+                                              {"seleccion": [t.pk for t in tareas]}),
+                             self.url("bandeja_eges"))
+        self.assertEqual(set(TareaAgendaEGES.objects.filter(archivado_prueba_por=self.supervisor,
+                                                           estado=EstadoTareaEGES.PENDIENTE)
+                             .values_list("pk", flat=True)), {t.pk for t in tareas})
+        self.assertFalse(TareaAgendaEGES.objects.filter(
+            fecha_afectada=self.hoy, archivado_prueba_en__isnull=False).exists())
+
+    def test_archivo_lote_rechaza_seleccion_vacia_desactualizada_y_sin_permiso(self):
+        vigente = self.ausencia(self.hoy)
+        cerrada = self.ausencia(self.ayer)
+        AusenciaCobertura.objects.filter(pk=cerrada.pk).update(estado=EstadoAusenciaCobertura.CANCELADA)
+        url = self.url("archivo_prueba_lote", "ausencia")
+        self.assertEqual(self.client.get(url).status_code, 405)
+        for seleccion in ([], [vigente.pk, cerrada.pk], [vigente.pk, "otro"]):
+            self.assertRedirects(self.client.post(url, {"seleccion": seleccion}), self.url("ausencias_pendientes"))
+        vigente.refresh_from_db()
+        self.assertIsNone(vigente.archivado_prueba_en)
+        self.client.force_login(self.recepcion)
+        self.assertNotContains(self.client.get(self.url("ausencias_pendientes")), 'name="seleccion"')
+        self.assertEqual(self.client.post(url, {"seleccion": [vigente.pk]}).status_code, 403)

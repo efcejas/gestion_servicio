@@ -1920,11 +1920,7 @@ def _secciones_pendientes(registros, fecha_operativa, *, foco=None):
     ]
 
 
-@require_POST
-@login_required
-def archivo_prueba(request, tipo, pk):
-    if not request.user.is_superuser:
-        raise PermissionDenied
+def _sujetos_archivo_prueba(tipo):
     if tipo == 'ausencia':
         modelo, estados = AusenciaCobertura, _ESTADOS_AUSENCIA_PENDIENTE
         pendientes, historial = 'ausencias_pendientes', 'ausencias_historial'
@@ -1933,6 +1929,43 @@ def archivo_prueba(request, tipo, pk):
         pendientes, historial = 'bandeja_eges', 'historial_eges'
     else:
         raise Http404
+    return modelo, estados, pendientes, historial
+
+
+@require_POST
+@login_required
+def archivo_prueba_lote(request, tipo):
+    if not request.user.is_superuser:
+        raise PermissionDenied
+    modelo, estados, pendientes, _ = _sujetos_archivo_prueba(tipo)
+    destino = f'consultorios:{pendientes}'
+    seleccion = request.POST.getlist('seleccion')
+    if (not seleccion or len(seleccion) > 500
+            or any(not pk.isascii() or not pk.isdigit() or len(pk) > 18 for pk in seleccion)):
+        messages.warning(request, 'Seleccioná entre 1 y 500 registros de prueba.')
+        return redirect(destino)
+    ids = {int(pk) for pk in seleccion}
+    with transaction.atomic():
+        validos = list(modelo.objects.select_for_update().filter(
+            pk__in=ids, estado__in=estados, archivado_prueba_en__isnull=True,
+        ).order_by('pk').values_list('pk', flat=True))
+        if set(validos) != ids:
+            messages.warning(request, 'La selección cambió. No se archivó ningún registro; revisá la bandeja.')
+            return redirect(destino)
+        # Es una clasificación administrativa, no una transición del circuito clínico.
+        modelo.objects.filter(pk__in=validos).update(
+            archivado_prueba_en=timezone.now(), archivado_prueba_por=request.user,
+        )
+    messages.success(request, f'Registros archivados como prueba: {len(validos)}. No se modificó la agenda ni EGeS.')
+    return redirect(destino)
+
+
+@require_POST
+@login_required
+def archivo_prueba(request, tipo, pk):
+    if not request.user.is_superuser:
+        raise PermissionDenied
+    modelo, estados, pendientes, historial = _sujetos_archivo_prueba(tipo)
     operacion = request.POST.get('operacion')
     if operacion not in ('archivar', 'restaurar'):
         from django.http import HttpResponseBadRequest

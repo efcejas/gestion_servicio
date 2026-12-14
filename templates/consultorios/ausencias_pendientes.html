@@ -27,6 +27,7 @@
   </div>
 
   {% if ausencias %}
+    {% include 'consultorios/_archivo_prueba_lote.html' with tipo_archivo='ausencia' %}
     {% for seccion in secciones %}
       {% if seccion.plegada %}
         <details class="mb-5 rounded-xl border border-gray-200 p-3" {% if seccion.abierta %}open{% endif %}>
@@ -70,6 +71,7 @@
             <div class="flex items-center gap-2 shrink-0">
               <a class="px-3 py-1.5 rounded-lg border border-gray-300 text-xs font-semibold"
                  href="{% url 'consultorios:resolver_ausencia' aus.pk %}">Resolver ausencia</a>
+              {% include 'consultorios/_archivo_prueba_casilla.html' with objeto=aus %}
               {% include 'consultorios/_archivo_prueba_accion.html' with tipo_archivo='ausencia' objeto=aus %}
             </div>
 

@@ -48,6 +48,7 @@ urlpatterns = [
     path('ausencias/<int:ausencia_pk>/reutilizar-franja/', views.reutilizar_franja_ausencia, name='reutilizar_franja_ausencia'),
     path('ausencias/<int:ausencia_pk>/confirmar-profesional/', views.confirmar_cobertura_profesional, name='confirmar_cobertura_profesional'),
     path('ausencias/<int:ausencia_pk>/cerrar-sin-cobertura/', views.cerrar_ausencia_sin_cobertura, name='cerrar_sin_cobertura'),
+    path('pendientes/archivo/<str:tipo>/lote/', views.archivo_prueba_lote, name='archivo_prueba_lote'),
     path('pendientes/archivo/<str:tipo>/<int:pk>/', views.archivo_prueba, name='archivo_prueba'),
     path('ausencias/pendientes/', views.ausencias_pendientes, name='ausencias_pendientes'),
     path('ausencias/historial/', views.ausencias_historial, name='ausencias_historial'),

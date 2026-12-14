@@ -1,0 +1,7 @@
+{% if request.user.is_superuser %}
+  <label class="inline-flex items-center gap-2 px-2 py-1 text-xs text-gray-700">
+    <input type="checkbox" form="archivo-prueba-lote" name="seleccion" value="{{ objeto.pk }}" autocomplete="off"
+           aria-label="Seleccionar registro para archivar como prueba">
+    Seleccionar
+  </label>
+{% endif %}
