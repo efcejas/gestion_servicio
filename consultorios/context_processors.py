@@ -23,6 +23,7 @@ def consultorios_context(request):
     count = 0
     if puede:
         count = AusenciaCobertura.objects.filter(
+            archivado_prueba_en__isnull=True,
             estado__in=[
                 EstadoAusenciaCobertura.REPORTADA,
                 EstadoAusenciaCobertura.PROPUESTA,

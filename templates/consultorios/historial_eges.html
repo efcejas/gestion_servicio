@@ -86,4 +86,24 @@
     </div>
   {% endif %}
 </div>
+{% if archivadas_prueba %}
+<section class="my-6 bg-white rounded-xl border border-gray-200 p-4">
+  <h2 class="font-semibold mb-3">Archivadas como prueba ({{ archivadas_prueba|length }})</h2>
+  <ul class="divide-y divide-gray-200">
+    {% for tarea in archivadas_prueba %}
+      <li class="py-2 flex flex-wrap items-center justify-between gap-3">
+        <div class="text-sm text-gray-700">
+          {{ tarea.get_accion_display }} · {{ tarea.consultorio.nombre }}
+          {% if tarea.fecha_afectada or tarea.fecha_desde %}
+            · {% firstof tarea.fecha_afectada|date:"d/m/Y" tarea.fecha_desde|date:"d/m/Y" %}
+          {% endif %}
+          · {% firstof tarea.profesional_interno.get_full_name tarea.profesional_interno.username tarea.profesional_externo %}
+          <p class="text-xs text-gray-600">Archivada {{ tarea.archivado_prueba_en|date:"d/m/Y H:i" }}{% if tarea.archivado_prueba_por %} por {% firstof tarea.archivado_prueba_por.get_full_name tarea.archivado_prueba_por.username %}{% endif %}. No ejecutada en EGeS.</p>
+        </div>
+        {% include 'consultorios/_archivo_prueba_accion.html' with tipo_archivo='eges' objeto=tarea %}
+      </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 {% endblock %}

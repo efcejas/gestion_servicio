@@ -99,6 +99,10 @@
                 {% else %}
                   <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-500">{{ aus.get_estado_display }}</span>
                 {% endif %}
+              {% if aus.archivado_prueba_en %}
+                <p class="mt-1 text-xs font-semibold text-gray-700">Archivada como prueba · {{ aus.archivado_prueba_en|date:"d/m/Y H:i" }}{% if aus.archivado_prueba_por %} · {% firstof aus.archivado_prueba_por.get_full_name aus.archivado_prueba_por.username %}{% endif %}</p>
+                {% include 'consultorios/_archivo_prueba_accion.html' with tipo_archivo='ausencia' objeto=aus %}
+              {% endif %}
               </td>
             </tr>
           {% endfor %}

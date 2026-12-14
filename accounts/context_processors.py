@@ -529,6 +529,7 @@ def consultorios_badges(request):
         if user.is_superuser or rol in ('administrativo', 'jefe_servicio') or es_administracion_consultorios(user):
             from consultorios.models import TareaAgendaEGES, EstadoTareaEGES, SolicitudAgendaExtra, EstadoSolicitudExtra
             tareas_eges_pendientes = TareaAgendaEGES.objects.filter(
+                archivado_prueba_en__isnull=True,
                 estado=EstadoTareaEGES.PENDIENTE
             ).count()
 

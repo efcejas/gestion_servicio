@@ -681,7 +681,19 @@ class MotivoAusencia(models.TextChoices):
     OTRO = 'OTRO', 'Otro'
 
 
-class AusenciaCobertura(models.Model):
+class ArchivoOperativoMixin(models.Model):
+    # Archivar no cambia el evento ni afirma que se ejecutó en el sistema externo.
+    archivado_prueba_en = models.DateTimeField(null=True, blank=True)
+    archivado_prueba_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='+',
+    )
+
+    class Meta:
+        abstract = True
+
+
+class AusenciaCobertura(ArchivoOperativoMixin):
     """
     Registra una ausencia de un bloque y su circuito de cobertura.
 
@@ -933,7 +945,7 @@ class EstadoTareaEGES(models.TextChoices):
     EJECUTADO = 'EJECUTADO', 'Ejecutado en EGES'
 
 
-class TareaAgendaEGES(models.Model):
+class TareaAgendaEGES(ArchivoOperativoMixin):
     """
     Tarea concreta para la administrativa: qué debe hacer en EGES
     como consecuencia de un evento en este sistema.

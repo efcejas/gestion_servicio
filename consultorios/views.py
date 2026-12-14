@@ -963,6 +963,7 @@ def feriados_agenda_api(request):
 def _enlaces_pendientes_eges_semana(inicio, fin, ausencias):
     pendientes = {}
     for tarea in TareaAgendaEGES.objects.filter(
+        archivado_prueba_en__isnull=True,
         estado=EstadoTareaEGES.PENDIENTE,
         origen=OrigenTareaEGES.AUSENCIA_CON_COBERTURA,
         accion=AccionEGES.REASIGNAR,
@@ -1519,7 +1520,9 @@ _ROLES_REEMPLAZO_PROFESIONAL = ('medico_staff', 'jefe_servicio')
 
 
 def _ausencias_mismo_reporte(ausencia):
-    base = AusenciaCobertura.objects.filter(estado__in=_ESTADOS_AUSENCIA_PENDIENTE)
+    base = AusenciaCobertura.objects.filter(
+        estado__in=_ESTADOS_AUSENCIA_PENDIENTE, archivado_prueba_en__isnull=True,
+    )
     if not ausencia.fecha_fin_ausencia:
         return base.filter(pk=ausencia.pk)
     return base.filter(
@@ -1585,7 +1588,7 @@ def confirmar_cobertura_profesional(request, ausencia_pk):
     if not (usuario_puede_gestionar_bloques(request.user) and _es_administrativo(request.user)):
         raise PermissionDenied
     destino = _url_gestion_ausencia(ausencia_pk)
-    origen = get_object_or_404(AusenciaCobertura, pk=ausencia_pk)
+    origen = get_object_or_404(AusenciaCobertura, pk=ausencia_pk, archivado_prueba_en__isnull=True)
     raw = request.POST.getlist('ausencias')
     if not raw or len(raw) > 60 or any(not id.isascii() or not id.isdigit() or len(id) > 18 for id in raw):
         messages.error(request, 'Elegí las fechas acordadas.')
@@ -1625,7 +1628,8 @@ def confirmar_cobertura_profesional(request, ausencia_pk):
             b = turno.bloque
             tareas = list(TareaAgendaEGES.objects.select_for_update().filter(
                 accion=AccionEGES.REASIGNAR, origen=OrigenTareaEGES.AUSENCIA_CON_COBERTURA,
-                estado=EstadoTareaEGES.PENDIENTE, fecha_afectada=turno.fecha_ausencia,
+                estado=EstadoTareaEGES.PENDIENTE, archivado_prueba_en__isnull=True,
+                fecha_afectada=turno.fecha_ausencia,
                 consultorio_id=b.consultorio_id, hora_inicio=b.hora_inicio, hora_fin=b.hora_fin,
                 profesional_interno=interno, profesional_externo=externo,
             )[:2])
@@ -1722,7 +1726,9 @@ def resolver_ausencia(request, ausencia_pk):
         pk=ausencia_pk,
     )
     candidatos, aviso = [], ''
-    pendiente = ausencia.estado in (EstadoAusenciaCobertura.REPORTADA, EstadoAusenciaCobertura.PROPUESTA)
+    if ausencia.archivado_prueba_en:
+        return redirect('consultorios:ausencias_historial')
+    pendiente = ausencia.estado in _ESTADOS_AUSENCIA_PENDIENTE
     if pendiente and ocurrencia_gestionable(ausencia.bloque, ausencia.fecha_ausencia):
         if ausencia.bloque.permite_cobertura_residente:
             try:
@@ -1795,7 +1801,7 @@ def confirmar_cobertura(request, ausencia_pk, residente_pk=None):
         if not residente.es_residente_activo():
             raise PermissionDenied
         ausencia = get_object_or_404(AusenciaCobertura.objects.select_for_update(), pk=ausencia_pk)
-        if ausencia.estado not in (EstadoAusenciaCobertura.REPORTADA, EstadoAusenciaCobertura.PROPUESTA):
+        if ausencia.archivado_prueba_en or ausencia.estado not in _ESTADOS_AUSENCIA_PENDIENTE:
             messages.info(request, 'La ausencia ya fue resuelta.')
             return redirect(destino)
         bloque = ausencia.bloque
@@ -1818,7 +1824,7 @@ def confirmar_cobertura(request, ausencia_pk, residente_pk=None):
         if registrado:
             tareas = TareaAgendaEGES.objects.select_for_update().filter(
                 accion=AccionEGES.REASIGNAR, origen=OrigenTareaEGES.AUSENCIA_CON_COBERTURA,
-                estado=EstadoTareaEGES.PENDIENTE, consultorio_id=bloque.consultorio_id,
+                estado=EstadoTareaEGES.PENDIENTE, archivado_prueba_en__isnull=True, consultorio_id=bloque.consultorio_id,
                 fecha_afectada=fecha, hora_inicio=bloque.hora_inicio, hora_fin=bloque.hora_fin,
                 profesional_interno_id=residente.pk, profesional_externo__isnull=True,
             )
@@ -1844,7 +1850,7 @@ def cerrar_ausencia_sin_cobertura(request, ausencia_pk):
     destino = _url_gestion_ausencia(ausencia_pk)
     with transaction.atomic():
         ausencia = get_object_or_404(AusenciaCobertura.objects.select_for_update(), pk=ausencia_pk)
-        if ausencia.estado not in (EstadoAusenciaCobertura.REPORTADA, EstadoAusenciaCobertura.PROPUESTA):
+        if ausencia.archivado_prueba_en or ausencia.estado not in _ESTADOS_AUSENCIA_PENDIENTE:
             messages.info(request, 'La ausencia ya fue resuelta.')
             return redirect(destino)
         _anotar_estado_eges_ausencias([ausencia])
@@ -1854,7 +1860,7 @@ def cerrar_ausencia_sin_cobertura(request, ausencia_pk):
         if registrado and not ausencia.eges_deshabilitada_registrada:
             tareas = TareaAgendaEGES.objects.select_for_update().filter(
                 accion=AccionEGES.DESHABILITAR, origen=OrigenTareaEGES.AUSENCIA_SIN_COBERTURA,
-                estado=EstadoTareaEGES.PENDIENTE, consultorio_id=ausencia.bloque.consultorio_id,
+                estado=EstadoTareaEGES.PENDIENTE, archivado_prueba_en__isnull=True, consultorio_id=ausencia.bloque.consultorio_id,
                 fecha_afectada=ausencia.fecha_ausencia, hora_inicio=ausencia.bloque.hora_inicio,
                 hora_fin=ausencia.bloque.hora_fin, profesional_interno_id=ausencia.profesional_ausente_interno_id,
                 profesional_externo_id=ausencia.profesional_ausente_externo_id,
@@ -1894,21 +1900,76 @@ def _anotar_estado_eges_ausencias(ausencias):
         ) in coincidencias
 
 
+def _secciones_pendientes(registros, fecha_operativa, *, foco=None):
+    hoy = timezone.localdate()
+    grupos = [[], [], [], []]
+    for registro in registros:
+        fecha = fecha_operativa(registro)
+        indice = 2 if fecha is None else 0 if fecha == hoy else 1 if fecha > hoy else 3
+        grupos[indice].append(registro)
+    for indice, grupo in enumerate(grupos):
+        if indice != 2:
+            # El orden horario preestablecido se conserva para una misma fecha.
+            grupo.sort(key=fecha_operativa, reverse=indice == 3)
+    return [
+        {'titulo': titulo, 'items': grupo, 'plegada': indice == 3,
+         'abierta': foco is not None and any(r.pk == foco for r in grupo)}
+        for indice, (titulo, grupo) in enumerate(zip(
+            ('Hoy', 'Próximos', 'Sin fecha operativa', 'Fechas pasadas sin resolver'), grupos,
+        )) if grupo
+    ]
+
+
+@require_POST
+@login_required
+def archivo_prueba(request, tipo, pk):
+    if not request.user.is_superuser:
+        raise PermissionDenied
+    if tipo == 'ausencia':
+        modelo, estados = AusenciaCobertura, _ESTADOS_AUSENCIA_PENDIENTE
+        pendientes, historial = 'ausencias_pendientes', 'ausencias_historial'
+    elif tipo == 'eges':
+        modelo, estados = TareaAgendaEGES, (EstadoTareaEGES.PENDIENTE,)
+        pendientes, historial = 'bandeja_eges', 'historial_eges'
+    else:
+        raise Http404
+    operacion = request.POST.get('operacion')
+    if operacion not in ('archivar', 'restaurar'):
+        from django.http import HttpResponseBadRequest
+        return HttpResponseBadRequest()
+    with transaction.atomic():
+        item = get_object_or_404(modelo.objects.select_for_update(), pk=pk)
+        if item.estado not in estados:
+            messages.warning(request, 'Solo se pueden archivar o restaurar pendientes de prueba.')
+        elif operacion == 'archivar' and not item.archivado_prueba_en:
+            item.archivado_prueba_en = timezone.now()
+            item.archivado_prueba_por = request.user
+            item.save(update_fields=['archivado_prueba_en', 'archivado_prueba_por'])
+            messages.success(request, 'Archivado como prueba. No se cambió la agenda ni se registró una acción en EGeS.')
+        elif operacion == 'restaurar' and item.archivado_prueba_en:
+            item.archivado_prueba_en = None
+            item.archivado_prueba_por = None
+            item.save(update_fields=['archivado_prueba_en', 'archivado_prueba_por'])
+            messages.success(request, 'El registro volvió a los pendientes.')
+    return redirect(f'consultorios:{historial if operacion == "restaurar" else pendientes}')
+
+
 @login_required
 def ausencias_pendientes(request):
     if not usuario_puede_gestionar_bloques(request.user):
         raise PermissionDenied
 
     ausencias = list(AusenciaCobertura.objects
-        .filter(estado__in=[EstadoAusenciaCobertura.REPORTADA, EstadoAusenciaCobertura.PROPUESTA])
+        .filter(estado__in=_ESTADOS_AUSENCIA_PENDIENTE, archivado_prueba_en__isnull=True)
         .select_related(
             'bloque__consultorio', 'profesional_ausente_interno',
             'profesional_ausente_externo', 'residente_sugerido',
         )
-        .order_by('fecha_ausencia', 'bloque__consultorio__nombre', 'bloque__hora_inicio'))
+        .order_by('fecha_ausencia', 'bloque__hora_inicio', 'bloque__consultorio__nombre', 'pk'))
     _anotar_estado_eges_ausencias(ausencias)
     return render(request, 'consultorios/ausencias_pendientes.html', {
         'ausencias': ausencias, 'total': len(ausencias),
+        'secciones': _secciones_pendientes(ausencias, lambda a: a.fecha_ausencia),
         'puede_gestionar_eges': _es_administrativo(request.user),
     })
 
@@ -1932,13 +1993,15 @@ def ausencias_historial(request):
             'profesional_ausente_externo',
             'residente_asignado',
             'residente_sugerido',
-            'reportado_por',
+            'reportado_por', 'archivado_prueba_por',
         )
         .order_by('-fecha_ausencia', 'bloque__consultorio__nombre')
     )
 
-    if estado_filter:
-        ausencias = ausencias.filter(estado=estado_filter)
+    if estado_filter == 'ARCHIVO_PRUEBA':
+        ausencias = ausencias.filter(archivado_prueba_en__isnull=False)
+    elif estado_filter:
+        ausencias = ausencias.filter(estado=estado_filter, archivado_prueba_en__isnull=True)
     if consultorio_filter:
         ausencias = ausencias.filter(bloque__consultorio_id=consultorio_filter)
 
@@ -1948,7 +2011,7 @@ def ausencias_historial(request):
         'ausencias': ausencias,
         'total': ausencias.count(),
         'consultorios': consultorios,
-        'estados': EstadoAusenciaCobertura.choices,
+        'estados': [*EstadoAusenciaCobertura.choices, ('ARCHIVO_PRUEBA', 'Archivada como prueba')],
         'estado_filter': estado_filter,
         'consultorio_filter': consultorio_filter,
     })
@@ -2100,16 +2163,16 @@ def _es_jefe_servicio(user):
 def bandeja_eges(request):
     """
     Bandeja de TareaAgendaEGES pendientes para la administrativa.
-    Muestra las tareas PENDIENTE ordenadas por fecha de creación.
+    Prioriza la fecha de agenda afectada, no la fecha de carga.
     """
     if not _es_administrativo(request.user):
         raise PermissionDenied
 
     tareas = (
         TareaAgendaEGES.objects
-        .filter(estado=EstadoTareaEGES.PENDIENTE)
+        .filter(estado=EstadoTareaEGES.PENDIENTE, archivado_prueba_en__isnull=True)
         .select_related('consultorio', 'profesional_interno', 'profesional_externo', 'creado_por')
-        .order_by('fecha_creacion')
+        .order_by('hora_inicio', 'fecha_creacion', 'pk')
     )
 
     id_tarea = request.GET.get('tarea', '')
@@ -2144,12 +2207,14 @@ def bandeja_eges(request):
                 f"{reverse('consultorios:grilla_semanal')}?fecha={fecha.isoformat()}{ancla}"
             )
 
+    lista = list(tareas)
     return render(request, 'consultorios/bandeja_eges.html', {
         'ultima_tarea': ultima_tarea,
         'eges_tarea_enfocada': enfocada,
         'url_grilla_registrada': url_grilla_registrada,
-        'tareas': tareas,
-        'total_pendientes': tareas.count(),
+        'tareas': lista,
+        'total_pendientes': len(lista),
+        'secciones': _secciones_pendientes(lista, lambda t: t.fecha_afectada or t.fecha_desde, foco=enfocada),
     })
 
 
@@ -2165,6 +2230,9 @@ def marcar_tarea_ejecutada(request, pk):
 
     with transaction.atomic():
         tarea = get_object_or_404(TareaAgendaEGES.objects.select_for_update(), pk=pk)
+        if tarea.archivado_prueba_en:
+            messages.warning(request, 'La tarea está archivada como prueba.')
+            return redirect('consultorios:bandeja_eges')
         if tarea.estado != EstadoTareaEGES.PENDIENTE:
             messages.warning(request, 'Esta tarea ya fue ejecutada anteriormente.')
             return redirect('consultorios:bandeja_eges')
@@ -2199,6 +2267,9 @@ def historial_eges(request):
     return render(request, 'consultorios/historial_eges.html', {
         'tareas': tareas,
         'total': tareas.count(),
+        'archivadas_prueba': TareaAgendaEGES.objects.filter(archivado_prueba_en__isnull=False)
+            .select_related('consultorio', 'profesional_interno', 'profesional_externo', 'archivado_prueba_por')
+            .order_by('-archivado_prueba_en', '-pk'),
     })
 
 
@@ -2358,6 +2429,7 @@ def agendas_descubiertas(request):
                 EstadoAusenciaCobertura.REPORTADA,
                 EstadoAusenciaCobertura.PROPUESTA,
             ],
+            archivado_prueba_en__isnull=True,
             fecha_ausencia__gte=hoy,
             fecha_ausencia__lte=hasta,
         )
@@ -2429,6 +2501,7 @@ def generar_tareas_eges_reasignacion(request):
                 EstadoAusenciaCobertura.REPORTADA,
                 EstadoAusenciaCobertura.PROPUESTA,
             ],
+            archivado_prueba_en__isnull=True,
             fecha_ausencia__gte=hoy,
             fecha_ausencia__lte=hasta,
             bloque__permite_cobertura_residente=False,
@@ -2448,6 +2521,7 @@ def generar_tareas_eges_reasignacion(request):
     for ausencia in ausencias:
         bloque = ausencia.bloque
         existe_pendiente = TareaAgendaEGES.objects.filter(
+            archivado_prueba_en__isnull=True,
             estado=EstadoTareaEGES.PENDIENTE,
             accion=AccionEGES.REASIGNAR,
             origen=OrigenTareaEGES.AUSENCIA_SIN_COBERTURA,
@@ -2510,10 +2584,7 @@ def generar_tarea_eges_reasignacion_ausencia(request, pk):
     semanas = int(request.POST.get('semanas', 4))
     semanas = max(1, min(semanas, 12))
 
-    if ausencia.estado not in [
-        EstadoAusenciaCobertura.REPORTADA,
-        EstadoAusenciaCobertura.PROPUESTA,
-    ]:
+    if ausencia.archivado_prueba_en or ausencia.estado not in _ESTADOS_AUSENCIA_PENDIENTE:
         messages.info(request, 'La ausencia seleccionada ya no requiere gestión de cobertura.')
         return redirect(f"{reverse('consultorios:agendas_descubiertas')}?semanas={semanas}")
 

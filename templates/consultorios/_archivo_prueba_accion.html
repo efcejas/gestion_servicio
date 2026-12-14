@@ -1,0 +1,13 @@
+{% if request.user.is_superuser %}
+  <form method="post" action="{% url 'consultorios:archivo_prueba' tipo_archivo objeto.pk %}"
+    {% if not objeto.archivado_prueba_en %}onsubmit="return window.confirm('¿Este registro es de prueba? Saldrá de pendientes y avisos. No se modificará la agenda ni EGeS.');"{% endif %}>
+    {% csrf_token %}
+    {% if objeto.archivado_prueba_en %}
+      <input type="hidden" name="operacion" value="restaurar">
+      <button type="submit" class="text-xs font-semibold text-blue-700 px-2 py-1">Restaurar a pendientes</button>
+    {% else %}
+      <input type="hidden" name="operacion" value="archivar">
+      <button type="submit" class="text-xs font-semibold text-gray-600 px-2 py-1">Archivar como prueba</button>
+    {% endif %}
+  </form>
+{% endif %}

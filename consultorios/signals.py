@@ -209,6 +209,7 @@ def ausencia_post_save(sender, instance, created, **kwargs):
         and (instance.residente_asignado_id or instance.reemplazo_interno_id or instance.reemplazo_externo_id)
     ):
         pendientes = TareaAgendaEGES.objects.filter(
+            archivado_prueba_en__isnull=True,
             estado=EstadoTareaEGES.PENDIENTE,
             accion=AccionEGES.DESHABILITAR,
             origen=OrigenTareaEGES.AUSENCIA_SIN_COBERTURA,

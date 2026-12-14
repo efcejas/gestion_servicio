@@ -43,11 +43,19 @@
     <div class="bg-white border border-gray-100 rounded-xl shadow-sm p-12 text-center">
       <i class="fa-solid fa-circle-check text-5xl text-green-400 mb-4"></i>
       <p class="text-xl font-semibold text-gray-700">Sin tareas pendientes</p>
-      <p class="text-gray-400 mt-1">Todas las agendas están actualizadas en EGES.</p>
+      <p class="text-gray-400 mt-1">No hay tareas que requieran una acción en esta bandeja.</p>
     </div>
   {% else %}
-    <div class="space-y-3">
-      {% for tarea in tareas %}
+    {% for seccion in secciones %}
+      {% if seccion.plegada %}
+        <details class="mb-5 rounded-xl border border-gray-200 p-3" {% if seccion.abierta %}open{% endif %}>
+          <summary class="cursor-pointer font-semibold text-gray-700">{{ seccion.titulo }} ({{ seccion.items|length }})</summary>
+      {% else %}
+        <section class="mb-5" aria-label="{{ seccion.titulo }}">
+          <h2 class="mb-2 font-semibold text-gray-700">{{ seccion.titulo }} ({{ seccion.items|length }})</h2>
+      {% endif %}
+    <div class="space-y-3 mt-2">
+      {% for tarea in seccion.items %}
         <div id="tarea-{{ tarea.pk }}" class="bg-white border border-gray-100 rounded-xl shadow-sm p-5{% if tarea.pk == eges_tarea_enfocada %} eges-tarea-enfocada{% endif %}">
           <div class="flex items-start justify-between gap-4">
 
@@ -126,11 +134,14 @@
                       class="inline-flex items-center gap-2 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white text-sm font-medium rounded-lg transition">
                 <i class="fa-solid fa-check"></i> Ya lo hice en EGeS
               </button>
+              {% include 'consultorios/_archivo_prueba_accion.html' with tipo_archivo='eges' objeto=tarea %}
             </div>
           </div>
         </div>
       {% endfor %}
     </div>
+      {% if seccion.plegada %}</details>{% else %}</section>{% endif %}
+    {% endfor %}
   {% endif %}
 </div>
 

@@ -27,8 +27,16 @@
   </div>
 
   {% if ausencias %}
-    <div class="space-y-3">
-      {% for aus in ausencias %}
+    {% for seccion in secciones %}
+      {% if seccion.plegada %}
+        <details class="mb-5 rounded-xl border border-gray-200 p-3" {% if seccion.abierta %}open{% endif %}>
+          <summary class="cursor-pointer font-semibold text-gray-700">{{ seccion.titulo }} ({{ seccion.items|length }})</summary>
+      {% else %}
+        <section class="mb-5" aria-label="{{ seccion.titulo }}">
+          <h2 class="mb-2 font-semibold text-gray-700">{{ seccion.titulo }} ({{ seccion.items|length }})</h2>
+      {% endif %}
+    <div class="space-y-3 mt-2">
+      {% for aus in seccion.items %}
         <div class="bg-white border border-gray-200 rounded-xl shadow-sm">
           <div class="flex flex-col sm:flex-row sm:items-center gap-4 px-5 py-4">
 
@@ -62,12 +70,15 @@
             <div class="flex items-center gap-2 shrink-0">
               <a class="px-3 py-1.5 rounded-lg border border-gray-300 text-xs font-semibold"
                  href="{% url 'consultorios:resolver_ausencia' aus.pk %}">Resolver ausencia</a>
+              {% include 'consultorios/_archivo_prueba_accion.html' with tipo_archivo='ausencia' objeto=aus %}
             </div>
 
           </div>
         </div>
       {% endfor %}
     </div>
+      {% if seccion.plegada %}</details>{% else %}</section>{% endif %}
+    {% endfor %}
 
   {% else %}
     <div class="text-center py-16 bg-white border border-gray-100 rounded-xl">
@@ -75,7 +86,7 @@
         <i class="fas fa-check-circle text-5xl text-green-400"></i>
       </div>
       <p class="text-gray-500 font-semibold text-lg">No hay ausencias pendientes</p>
-      <p class="text-sm text-gray-400 mt-1">Todas las ausencias tienen cobertura confirmada o fueron canceladas.</p>
+      <p class="text-sm text-gray-400 mt-1">No hay ausencias que requieran una acción en esta bandeja.</p>
     </div>
   {% endif %}
 
