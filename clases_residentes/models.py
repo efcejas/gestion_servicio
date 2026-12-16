@@ -236,6 +236,11 @@ class ClaseResidente(models.Model):
         Obtiene la URL pública del archivo optimizada para visualización.
         Asegura que sea accesible por visualizadores externos como Office Online.
         """
+        if self.archivo_video:
+            return self.archivo_video.build_url(
+                secure=True, format='mp4', video_codec='h264', audio_codec='aac'
+            )
+
         if not self.archivo:
             return None
         
@@ -276,16 +281,18 @@ class ClaseResidente(models.Model):
         Retorna True si el archivo es un video.
         Verifica tanto el campo tipo_archivo como la extensión real.
         """
-        # Priorizar el campo tipo_archivo si está definido
-        if self.tipo_archivo == 'video':
+        # El video de Cloudinary vive separado del documento.
+        if self.archivo_video:
             return True
-        # Fallback: detectar por extensión
         return self.get_tipo_archivo_detectado() == 'video'
     
     def get_mime_type(self):
         """
         Retorna el MIME type aproximado según el tipo y extensión del archivo.
         """
+        if self.archivo_video:
+            return 'video/mp4'
+
         if not self.archivo:
             return None
         

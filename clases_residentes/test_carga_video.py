@@ -1,3 +1,6 @@
+from unittest.mock import patch
+
+from cloudinary import CloudinaryResource
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase
 
@@ -32,3 +35,28 @@ class CargaVideoFormTests(SimpleTestCase):
     def test_documento_opcional_no_regresa(self):
         form = ClaseResidenteForm(self.datos(modo_material='documento'))
         self.assertTrue(form.is_valid(), form.errors)
+
+
+class ArchivoVideoTests(SimpleTestCase):
+    def test_cloudinary_video_no_necesita_documento_para_reproducirse(self):
+        recurso = CloudinaryResource('clases_residentes/videos/prueba', resource_type='video')
+        clase = ClaseResidente(archivo_video=recurso, tipo_archivo='video')
+        self.assertFalse(clase.archivo)
+        self.assertTrue(clase.tiene_archivo())
+        self.assertTrue(clase.es_video())
+        self.assertEqual(clase.get_mime_type(), 'video/mp4')
+        with patch.object(recurso, 'build_url', return_value='https://example.com/prueba.mp4') as construir:
+            self.assertEqual(clase.get_archivo_url_publico(), 'https://example.com/prueba.mp4')
+            construir.assert_called_once_with(secure=True, format='mp4', video_codec='h264', audio_codec='aac')
+
+    def test_video_legacy_conserva_tipo_y_mime(self):
+        clase = ClaseResidente(archivo='anterior.webm')
+        self.assertTrue(clase.tiene_archivo())
+        self.assertTrue(clase.es_video())
+        self.assertEqual(clase.get_mime_type(), 'video/webm')
+
+    def test_documento_no_es_video(self):
+        clase = ClaseResidente(archivo='presentacion.pdf')
+        self.assertTrue(clase.tiene_archivo())
+        self.assertFalse(clase.es_video())
+        self.assertEqual(clase.get_mime_type(), 'application/pdf')
