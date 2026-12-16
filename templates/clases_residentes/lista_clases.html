@@ -1,6 +1,7 @@
 {% extends 'layouts/base_tailwind.html' %}
 {% load static %}
 
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/clases-formularios.css' %}?v=1">{% endblock %}
 {% block title %}Clases de Residentes{% endblock %}
 
 {% block content %}
@@ -27,37 +28,15 @@
     </div>
 
     <!-- Barra de búsqueda y filtros -->
-    <div class="bg-white rounded-lg shadow-md p-4 mb-6">
-        <form method="get" class="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <!-- Búsqueda -->
-            <div class="md:col-span-2">
-                <input type="text" 
-                       name="q" 
-                       value="{{ request.GET.q }}"
-                       placeholder="Buscar por título, descripción o tags..."
-                       class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
-            </div>
-            
-            <!-- Categoría -->
-            <div>
-                <select name="categoria" 
-                        class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
-                    <option value="">Todas las categorías</option>
-                    {% for value, label in categorias %}
-                        <option value="{{ value }}" {% if request.GET.categoria == value %}selected{% endif %}>{{ label }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            
-            <!-- Botón buscar -->
-            <div>
-                <button type="submit" 
-                        class="w-full bg-purple-600 hover:bg-purple-700 text-white font-semibold py-2.5 px-4 rounded-lg transition duration-200">
-                    <i class="fas fa-search mr-2"></i>Buscar
-                </button>
-            </div>
-        </form>
-    </div>
+    <form method="get" class="clases-panel-form clases-form clases-filter" aria-label="Filtrar clases">
+        <label class="clases-filter-label clases-filter-busqueda"><span>Buscar</span><input type="search" name="q" value="{{ request.GET.q }}" placeholder="Título, descripción o etiquetas"></label>
+        <label class="clases-filter-label"><span>Categoría</span><select name="categoria">
+            <option value="">Todas las categorías</option>
+            {% for value, label in categorias %}<option value="{{ value }}" {% if request.GET.categoria == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select></label>
+
+        <button type="submit" class="clases-cta clases-primary"><i class="fas fa-search" aria-hidden="true"></i> Aplicar filtros</button>
+    </form>
 
     <!-- Quick links -->
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">

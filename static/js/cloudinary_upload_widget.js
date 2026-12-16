@@ -30,18 +30,26 @@ function initCloudinaryVideoWidget() {
     const videoProgressText = document.getElementById('video-progress-text');
     const videoPreviewContainer = document.getElementById('video-preview-container');
     const videoPublicIdInput = document.getElementById('id_archivo_video_public_id');
-    const archivoVideoInput = document.getElementById('id_archivo_video');
+    const claseForm = document.getElementById('clase-form');
+    let subiendo = false;
     
     if (!uploadBtn) {
         console.warn('[Cloudinary] Botón upload-video-btn no encontrado');
         return;
     }
 
+    claseForm?.addEventListener('submit', (event) => {
+        if (subiendo) {
+            event.preventDefault();
+            showError('Esperá a que termine de subir el video antes de guardar.');
+        }
+    });
+
     if (!window.CLOUDINARY_CLOUD_NAME) {
         console.error('[Cloudinary] CLOUDINARY_CLOUD_NAME no configurado');
         uploadBtn.addEventListener('click', (e) => {
             e.preventDefault();
-            alert('Error: Cloudinary no está configurado. Verifica las variables de entorno.');
+            showError('La carga de video no está configurada. Avisale a quien administra el sistema.');
         });
         return;
     }
@@ -50,13 +58,15 @@ function initCloudinaryVideoWidget() {
         console.error('[Cloudinary] Librería cloudinary no cargada');
         uploadBtn.addEventListener('click', (e) => {
             e.preventDefault();
-            alert('Error: La librería de Cloudinary no se cargó correctamente. Verifica tu conexión a Internet.');
+            showError('No se pudo abrir el cargador de videos. Revisá tu conexión y recargá la página.');
         });
         return;
     }
 
     // Crear widget de Cloudinary
-    const widget = cloudinary.createUploadWidget(
+    let widget;
+    try {
+    widget = cloudinary.createUploadWidget(
         {
             cloudName: window.CLOUDINARY_CLOUD_NAME,
             uploadPreset: window.CLOUDINARY_UPLOAD_PRESET,
@@ -141,19 +151,23 @@ function initCloudinaryVideoWidget() {
             language: 'es'
         },
         (error, result) => {
-            if (error) {
-                console.error('Error en widget de Cloudinary:', error);
-                showError('Error al subir el video. Por favor, intenta nuevamente.');
+            if (error || result?.event === 'error') {
+                subiendo = false;
+                showError(uploadError(error || result.info));
                 hideProgress();
                 return;
             }
 
-            // Manejar eventos
+            if (!result) return;
             if (result.event === 'queues-start') {
+                subiendo = true;
+                clearError();
                 showProgress();
             }
 
             if (result.event === 'upload-added') {
+                subiendo = true;
+                showProgress();
                 updateProgress(0, 'Preparando subida...');
             }
 
@@ -163,18 +177,23 @@ function initCloudinaryVideoWidget() {
             }
 
             if (result.event === 'success') {
-                const { public_id, secure_url, resource_type, format, duration, bytes } = result.info;
+                subiendo = false;
+                const { public_id, secure_url, duration, bytes } = result.info;
+                if (!public_id || !videoPublicIdInput) {
+                    hideProgress();
+                    showError('La carga no devolvió una referencia de video válida. Volvé a intentar.');
+                    return;
+                }
+                clearError();
+                const eliminarVideo = document.getElementById('eliminar-video');
+                if (eliminarVideo) eliminarVideo.value = '0';
+                document.getElementById('video-upload-existing')?.classList.add('hidden');
                 
                 console.log('Video subido exitosamente:', public_id);
                 
                 // Guardar public_id en el campo oculto
                 if (videoPublicIdInput) {
                     videoPublicIdInput.value = public_id;
-                }
-                
-                // Guardar en el campo archivo_video también (formato Cloudinary)
-                if (archivoVideoInput) {
-                    archivoVideoInput.value = `video/upload/${public_id}`;
                 }
                 
                 // Mostrar preview
@@ -187,16 +206,24 @@ function initCloudinaryVideoWidget() {
                 }, 2000);
             }
 
-            if (result.event === 'abort') {
+            if (['abort', 'queues-end', 'close'].includes(result.event)) {
+                subiendo = false;
+                if (result.event === 'abort') showError('La carga del video se canceló. Podés volver a intentarlo.');
                 hideProgress();
             }
         }
     );
 
+    } catch {
+        showError('No se pudo iniciar la carga de video. Recargá la página e intentá de nuevo.');
+        return;
+    }
+
     // Evento click en botón de subir
     uploadBtn.addEventListener('click', (e) => {
         e.preventDefault();
-        widget.open();
+        clearError();
+        try { widget.open(); } catch { showError('No se pudo abrir el cargador de videos.'); }
     });
 
     // Funciones helper
@@ -254,8 +281,27 @@ function initCloudinaryVideoWidget() {
     }
 
     function showError(message) {
-        // Mostrar mensaje de error (puedes personalizarlo)
-        alert(message);
+        const aviso = document.getElementById('video-upload-error');
+        if (!aviso) return;
+        document.getElementById('tab-video')?.click();
+        aviso.textContent = message;
+        aviso.classList.remove('hidden');
+    }
+
+    function clearError() {
+        const aviso = document.getElementById('video-upload-error');
+        if (!aviso) return;
+        aviso.textContent = '';
+        aviso.classList.add('hidden');
+    }
+
+    function uploadError(error) {
+        const detalle = String(error?.statusText || error?.message || error?.error?.message || '');
+        if (/size|too large|peso|tamañ/i.test(detalle)) return 'El video supera el tamaño permitido para la carga.';
+        if (/preset|unauthori[sz]ed|401|403/i.test(detalle)) return 'El servicio de videos rechazó la configuración de carga. Avisale a quien administra el sistema.';
+        if (/format|extension|unsupported/i.test(detalle)) return 'El formato del video no es compatible. Probá con un archivo MP4.';
+        if (/duration/i.test(detalle)) return 'El video supera la duración permitida para la carga.';
+        return 'No se pudo completar la carga del video. Probá de nuevo; la clase todavía no se guardó.';
     }
 
     function formatBytes(bytes) {
@@ -277,11 +323,9 @@ function initCloudinaryVideoWidget() {
 // Función global para eliminar video
 window.removeVideo = function() {
     const videoPublicIdInput = document.getElementById('id_archivo_video_public_id');
-    const archivoVideoInput = document.getElementById('id_archivo_video');
     const videoPreviewContainer = document.getElementById('video-preview-container');
     
     if (videoPublicIdInput) videoPublicIdInput.value = '';
-    if (archivoVideoInput) archivoVideoInput.value = '';
     if (videoPreviewContainer) videoPreviewContainer.innerHTML = '';
     
     // Marcar para eliminación si es edición

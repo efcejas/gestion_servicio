@@ -1,0 +1,42 @@
+/* Componentes de formulario del módulo Clases, sin tocar el tema global. */
+.clases-shell{max-width:64rem;margin:auto;padding:0 1rem 2rem;color:#1e293b}
+.clases-hero{padding:clamp(1.25rem,3vw,2rem);border-radius:1rem;margin:1rem 0;color:white;background:linear-gradient(120deg,var(--color-primario,#1e3a8a),var(--color-secundario,#4338ca));box-shadow:0 10px 28px #0f172a20}
+.clases-hero h1{margin:.2rem 0;font-size:clamp(1.65rem,3vw,2.15rem);font-weight:750;line-height:1.15}
+.clases-hero p{margin:.5rem 0 0;color:#fff}
+.clases-kicker{font-size:.72rem;font-weight:750;letter-spacing:.1em;text-transform:uppercase}
+.clases-form{color:#1e293b}
+.clases-form-section,.clases-panel-form{min-width:0;background:#fff;border:1px solid #dbe3ee;border-radius:.875rem;box-shadow:0 2px 6px #0f172a0c}
+.clases-form-section{padding:clamp(1rem,3vw,1.5rem);margin:0 0 1rem}
+.clases-panel-form{padding:1rem;margin:0 0 1.5rem}
+.clases-section-heading{display:flex;align-items:flex-start;gap:.75rem;margin-bottom:1rem}
+.clases-section-heading h2{font-size:1.05rem;font-weight:750;line-height:1.35}
+.clases-section-heading p,.clases-help{font-size:.82rem;color:#475569;margin:.25rem 0 0}
+.clases-icon{display:grid;place-items:center;width:2.2rem;height:2.2rem;flex:none;border-radius:.65rem;background:#e8eefc;color:#284573}
+.clases-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+.clases-wide{grid-column:1 / -1}
+.clases-caption,.clases-filter-label>span{display:block;margin-bottom:.3rem;font-size:.85rem;font-weight:700;color:#1e293b}
+.clases-field input:not([type=hidden],[type=checkbox]),.clases-field select,.clases-field textarea,.clases-filter-label input,.clases-filter-label select{width:100%;min-width:0;padding:.6rem .75rem;border:1px solid #bac8da;border-radius:.55rem;background:#fff;color:#0f172a;font-size:.92rem}
+.clases-field input[type=file]{padding:.4rem}
+.clases-field input[type=file]::file-selector-button{border:0;background:#e8eefc;color:#203f73;border-radius:.4rem;padding:.35rem .6rem;margin-right:.6rem;font-weight:650}
+.clases-form :is(input,select,textarea,button,a):focus-visible{outline:2px solid #2355a0;outline-offset:2px}
+.clases-form .errorlist{margin:.3rem 0;color:#9f1239;font-size:.84rem}
+.clases-form [aria-invalid=true]{border-color:#be123c!important}
+.clases-years{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}
+.clases-years label{display:inline-flex;align-items:center;gap:.4rem;border:1px solid #cad5e5;border-radius:999px;padding:.4rem .65rem;background:#f8fafc;font-size:.85rem}
+.clases-years label:has(input:checked){background:#e1edff;border-color:#385e98;color:#152e5a}
+.clases-tabs{display:grid;grid-template-columns:1fr 1fr;gap:.45rem;padding:.3rem;border:1px solid #d5e0ef;border-radius:.7rem;background:#edf2fa;margin-bottom:.9rem}
+.clases-tab{padding:.52rem .4rem;text-align:center;font-size:.88rem;font-weight:700;border:1px solid transparent;border-radius:.45rem;color:#334155}
+.clases-tab[aria-pressed=true]{background:#fff;border-color:#c4d2e7;color:#1e3a65;box-shadow:0 1px 3px #0f172a15}
+.clases-upload-note{padding:.85rem;border-radius:.55rem;background:#f3f6fb;border:1px solid #d8e2ef;margin-bottom:.75rem;color:#334155;font-size:.84rem}
+.clases-cover{margin-top:1rem;padding-top:1rem;border-top:1px solid #dbe3ee}
+.clases-actions{display:flex;gap:.6rem;justify-content:flex-end;align-items:center;flex-wrap:wrap}
+.clases-cta{display:inline-flex;justify-content:center;align-items:center;gap:.5rem;border:1px solid transparent;border-radius:.55rem;padding:.6rem .95rem;font-size:.87rem;font-weight:700;text-decoration:none;min-height:2.5rem}
+.clases-primary{background:#204378;color:#fff}.clases-primary:hover{background:#162f58}
+.clases-secondary{background:#fff;border-color:#c4d1e2;color:#253b56}.clases-secondary:hover{background:#f1f5fa}
+.clases-danger{background:#a6162c;color:#fff}.clases-danger:hover{background:#861325}
+.clases-error{background:#fff1f2;border:1px solid #fecdd3;border-radius:.7rem;padding:.8rem 1rem;color:#881337;margin-bottom:1rem}
+.clases-alert-title{font-weight:750}
+.clases-thumbnail{max-width:min(100%,12rem);max-height:8rem;border-radius:.55rem;margin:.5rem 0}
+.clases-filter{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:end;gap:.8rem}
+.clases-filter-busqueda{grid-column:span 2}
+@media(max-width:700px){.clases-grid,.clases-filter{grid-template-columns:1fr}.clases-filter-busqueda{grid-column:auto}.clases-actions>*{flex:1}}

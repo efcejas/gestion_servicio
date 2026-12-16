@@ -1,329 +1,124 @@
 {% extends "layouts/base_tailwind.html" %}
 {% load static %}
-
-{% block title %}
-{% if form.instance.pk %}Editar{% else %}Nueva{% endif %} Clase
-{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/clases-formularios.css' %}?v=1">{% endblock %}
+{% block title %}{% if form.instance.pk %}Editar clase{% else %}Nueva clase{% endif %}{% endblock %}
 
 {% block content %}
-<div class="max-w-4xl mx-auto px-4 py-0">
+<main class="clases-shell">
+    <nav aria-label="Ubicación"><a href="{% url 'clases_residentes:lista' %}" class="clases-cta clases-secondary"><i class="fas fa-arrow-left" aria-hidden="true"></i> Volver a Clases</a></nav>
+    <header class="clases-hero">
+        <span class="clases-kicker">Docencia · Clases</span>
+        <h1>{% if form.instance.pk %}Editar clase{% else %}Nueva clase{% endif %}</h1>
+        {% if form.instance.pk %}<p>{{ form.instance.titulo }}</p>
+        {% else %}<p>Completá los datos y elegí cómo compartir el material con los residentes.</p>{% endif %}
+    </header>
 
-    <!-- Breadcrumb -->
-    <nav class="text-sm font-medium text-gray-600 mb-4" aria-label="Breadcrumb">
-        <ol class="list-reset flex">
-            <li>
-                <a href="{% url 'clases_residentes:lista' %}" class="text-gray-600 hover:text-gray-800">
-                    <i class="fas fa-graduation-cap mr-1"></i> Clases
-                </a>
-            </li>
-            <li><span class="mx-2">/</span></li>
-            <li class="text-gray-800 font-semibold">
-                {% if form.instance.pk %}
-                    <i class="fas fa-edit mr-1"></i> Editar Clase
-                {% else %}
-                    <i class="fas fa-plus mr-1"></i> Nueva Clase
-                {% endif %}
-            </li>
-        </ol>
-    </nav>
-
-    <!-- Banner Guía de Presentaciones -->
-    <div class="bg-gradient-to-r from-teal-400 to-cyan-500 rounded-lg shadow-md p-4 mb-6 flex items-center">
-        <i class="fas fa-lightbulb text-yellow-300 text-3xl mr-4"></i>
-        <div class="flex-1">
-            <p class="text-white font-semibold">
-                ¿Necesitás ayuda con tu presentación? 
-                <a href="{% url 'clases_residentes:guia_presentaciones' %}" 
-                   target="_blank" 
-                   class="underline hover:text-yellow-200 font-bold">
-                    Consultá nuestra Guía de Buenas Prácticas
-                </a>
-                <i class="fas fa-external-link-alt ml-1 text-sm"></i>
-            </p>
-        </div>
-    </div>
-
-    <!-- Card Header -->
-    <div class="bg-gradient-to-br from-blue-600 to-indigo-700 rounded-lg shadow-md p-8 mb-6 text-white">
-        <h1 class="text-2xl font-bold text-white flex items-center">
-            {% if form.instance.pk %}
-            <i class="fas fa-edit mr-3 text-blue-200"></i> Editar Clase
-            {% else %}
-            <i class="fas fa-plus mr-3 text-blue-200"></i> Nueva Clase
-            {% endif %}
-        </h1>
-        {% if form.instance.pk %}
-        <p class="text-blue-100 mt-2 text-center md:text-left">
-            Editando la clase: <strong>"{{ form.instance.titulo }}"</strong>
-        </p>
-        {% else %}
-        <p class="text-blue-100 mt-2 text-center md:text-left">
-            Acá podrás crear una nueva clase
-        </p>
-        {% endif %}
-    </div>
-
-    <form method="post" enctype="multipart/form-data" class="bg-white rounded-lg shadow p-6 space-y-6">
+    <form id="clase-form" method="post" enctype="multipart/form-data" class="clases-form">
         {% csrf_token %}
-
-        {% if form.non_field_errors %}
-        <div class="bg-red-50 border border-red-200 text-red-700 p-3 rounded">
+        {{ form.modo_material }}
+        {% if form.errors %}
+        <div role="alert" class="clases-error">
+            <p class="clases-alert-title">No se guardó la clase. Revisá los campos marcados.</p>
             {{ form.non_field_errors }}
+            {% for campo in form %}{% if campo.errors %}
+            <div><strong>{% if campo.name == 'archivo_video_public_id' %}Video{% else %}{{ campo.label }}{% endif %}</strong>{{ campo.errors }}</div>
+            {% endif %}{% endfor %}
         </div>
         {% endif %}
-
-        <!-- Título + Categoría -->
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div>
-                <label class="block text-sm font-semibold mb-1">Título *</label>
-                {{ form.titulo }}
-                {{ form.titulo.errors }}
+        <section class="clases-form-section" aria-labelledby="clase-datos">
+            <div class="clases-section-heading"><span class="clases-icon"><i class="fas fa-pen" aria-hidden="true"></i></span><div>
+                <h2 id="clase-datos">Datos de la clase</h2><p>El título, la categoría y la fecha son obligatorios.</p>
+            </div></div>
+            <div class="clases-grid">
+                <div class="clases-field clases-wide"><label class="clases-caption" for="{{ form.titulo.id_for_label }}">Título</label>{{ form.titulo }}{{ form.titulo.errors }}</div>
+                <div class="clases-field"><label class="clases-caption" for="{{ form.categoria.id_for_label }}">Categoría</label>{{ form.categoria }}{{ form.categoria.errors }}</div>
+                <div class="clases-field"><label class="clases-caption" for="{{ form.fecha_clase.id_for_label }}">Fecha de la clase</label>{{ form.fecha_clase }}{{ form.fecha_clase.errors }}</div>
+                <div class="clases-field clases-wide"><label class="clases-caption" for="{{ form.descripcion.id_for_label }}">Descripción <span class="clases-help">(opcional)</span></label>{{ form.descripcion }}{{ form.descripcion.errors }}</div>
             </div>
+        </section>
 
-            <div>
-                <label class="block text-sm font-semibold mb-1">Categoría *</label>
-                {{ form.categoria }}
-                {{ form.categoria.errors }}
+        <section class="clases-form-section" aria-labelledby="clase-material">
+            <div class="clases-section-heading"><span class="clases-icon"><i class="fas fa-folder-open" aria-hidden="true"></i></span><div>
+                <h2 id="clase-material">Material de la clase</h2>
+                <p>Elegí documento o video. <a class="underline" href="{% url 'clases_residentes:guia_presentaciones' %}" target="_blank" rel="noopener">Guía de presentaciones</a></p>
+            </div></div>
+            <div class="clases-tabs" role="group" aria-label="Tipo de material">
+                <button type="button" id="tab-documento" class="clases-tab" aria-pressed="true" aria-controls="panel-documento"><i class="fas fa-file-pdf" aria-hidden="true"></i> Documento</button>
+                <button type="button" id="tab-video" class="clases-tab" aria-pressed="false" aria-controls="panel-video"><i class="fas fa-video" aria-hidden="true"></i> Video</button>
             </div>
-        </div>
-
-        <!-- Fecha + Años -->
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div>
-                <label class="block text-sm font-semibold mb-1">Fecha de la clase *</label>
-                {{ form.fecha_clase }}
-                {{ form.fecha_clase.errors }}
-            </div>
-
-            <div>
-                <label class="block text-sm font-semibold mb-1">
-                    Dirigida a (años de residencia)
-                </label>
-
-                <div class="rounded-lg border border-gray-200 bg-gray-50 p-3">
-                    <div class="grid grid-cols-4 gap-3">
-                    {% for opt in form.anios_dirigidos %}
-                        <label class="flex items-center gap-2 text-sm text-gray-700 select-none">
-                        {{ opt.tag }}
-                        <span>{{ opt.choice_label }}</span>
-                        </label>
-                    {% endfor %}
-                    </div>
-
-                    <p class="text-xs text-gray-500 mt-2">
-                    Dejar vacío para “Todos los años”
-                    </p>
-                </div>
-
-                {% if form.anios_dirigidos.errors %}
-                    <p class="text-red-600 text-xs mt-1">{{ form.anios_dirigidos.errors.0 }}</p>
-                {% endif %}
-            </div>
-        </div>
-
-        <!-- Descripción -->
-        <div>
-            <label class="block text-sm font-semibold mb-1">Descripción</label>
-            {{ form.descripcion }}
-            {{ form.descripcion.errors }}
-        </div>
-
-        <!-- Archivos: Documentos y Videos -->
-        <div class="space-y-4">
-            <h3 class="text-sm font-semibold text-gray-900 border-b pb-2 mb-4">Archivos de la clase</h3>
-            
-            <!-- Tabs para elegir tipo de archivo -->
-            <div class="flex gap-2 border-b border-gray-200">
-                <button type="button" id="tab-documento" class="tab-btn active px-4 py-2 text-sm font-medium border-b-2 border-blue-600 text-blue-600">
-                    <i class="fas fa-file-pdf mr-2"></i>Documento (PPT/PDF)
-                </button>
-                <button type="button" id="tab-video" class="tab-btn px-4 py-2 text-sm font-medium border-b-2 border-transparent text-gray-500 hover:text-gray-700">
-                    <i class="fas fa-video mr-2"></i>Video
-                </button>
-            </div>
-
-            <!-- Panel de Documento -->
-            <div id="panel-documento" class="tab-panel">
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <div>
-                        <label class="block text-sm font-semibold mb-1">
-                            Archivo de documento (PPT, PDF, KEY)
-                        </label>
-                        {{ form.archivo }}
-                        {{ form.archivo.errors }}
-                        <p class="text-xs text-gray-500 mt-1">
-                            Sube una presentación PowerPoint o PDF (hasta 50 MB)
-                        </p>
-
-                        {% if form.instance.archivo %}
-                        <p class="text-xs text-green-600 mt-1">
-                            ✓ Archivo actual cargado
-                        </p>
-                        {% endif %}
-                    </div>
-
-                    <div>
-                        <label class="block text-sm font-semibold mb-1">
-                            Imagen de portada
-                        </label>
-                        {{ form.archivo_thumbnail }}
-                        {{ form.archivo_thumbnail.errors }}
-                        <p class="text-xs text-gray-500 mt-1">
-                            Imagen de portada para la clase
-                        </p>
-
-                        {% if form.instance.archivo_thumbnail %}
-                        <img src="{{ form.instance.archivo_thumbnail.url }}"
-                             class="mt-2 rounded max-h-40">
-                        {% endif %}
-                    </div>
+            <div id="panel-documento">
+                <div class="clases-field">
+                    <label class="clases-caption" for="{{ form.archivo.id_for_label }}">Archivo de la presentación</label>
+                    {{ form.archivo }}{{ form.archivo.errors }}
+                    <p class="clases-help">Formatos admitidos: PDF, PPT, PPTX y KEY.</p>
+                    {% if form.instance.archivo %}<p class="clases-help">Ya hay un documento cargado. Si no elegís otro, se conserva.</p>{% endif %}
                 </div>
             </div>
-
-            <!-- Panel de Video -->
-            <div id="panel-video" class="tab-panel hidden">
-                <div class="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-4">
-                    <div class="flex gap-3">
-                        <svg class="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                        </svg>
-                        <div class="text-sm text-blue-900">
-                            <p class="font-semibold mb-1">Subida optimizada para videos grandes</p>
-                            <ul class="list-disc list-inside space-y-1 text-xs">
-                                <li>Los videos se suben directamente a Cloudinary (sin pasar por el servidor)</li>
-                                <li>Máximo 100 MB (plan gratuito Cloudinary), hasta 60 minutos de duración</li>
-                                <li>Formatos: MP4, MOV, AVI, WMV, FLV, MKV, WebM</li>
-                                <li>Con barra de progreso en tiempo real</li>
-                            </ul>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Botón para abrir widget de Cloudinary -->
-                <button type="button" id="upload-video-btn" 
-                        class="flex items-center gap-2 px-4 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-lg hover:from-blue-700 hover:to-indigo-700 transition-all shadow-md hover:shadow-lg">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
-                    </svg>
-                    Subir Video
-                </button>
-
-                <!-- Barra de progreso -->
+            <div id="panel-video" hidden>
+                <div class="clases-upload-note">Subí el video y esperá la confirmación antes de guardar. El cargador admite MP4, MOV y otros formatos de video, con un máximo de 100 MB.</div>
+                <button type="button" id="upload-video-btn" class="clases-cta clases-secondary"><i class="fas fa-cloud-arrow-up" aria-hidden="true"></i> Subir video</button>
                 <div id="video-upload-progress" class="hidden mt-4">
                     <div class="w-full bg-gray-200 rounded-full h-3 overflow-hidden">
-                        <div id="video-progress-bar" class="bg-blue-600 h-3 rounded-full transition-all duration-300" 
-                             style="width: 0%" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+                        <div id="video-progress-bar" class="bg-blue-600 h-3 rounded-full transition-all" style="width:0%" role="progressbar" aria-label="Progreso de carga del video" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
                     </div>
-                    <p id="video-progress-text" class="text-xs text-gray-600 mt-2">Subiendo...</p>
+                    <p id="video-progress-text" class="clases-help" role="status">Subiendo…</p>
                 </div>
-
-                <!-- Preview del video -->
                 <div id="video-preview-container"></div>
-
-                <!-- Campos ocultos para guardar el public_id -->
-                {{ form.archivo_video }}
-                {{ form.archivo_video_public_id }}
+                <p id="video-upload-error" role="alert" class="hidden clases-error mt-3"></p>
+                {% if form.archivo_video_public_id.value %}
+                <p class="clases-help" id="video-upload-existing">El video ya se subió. Podés corregir los otros campos sin volver a subirlo.</p>
+                {% elif form.instance.archivo_video %}
+                <p class="clases-help" id="video-upload-existing">Esta clase ya tiene un video.</p>
+                {% endif %}
+                {{ form.archivo_video_public_id }}{{ form.archivo_video_public_id.errors }}
                 <input type="hidden" name="eliminar_video" id="eliminar-video" value="0">
-
-                <!-- Imagen de portada también para videos -->
-                <div class="mt-6">
-                    <label class="block text-sm font-semibold mb-1">
-                        Imagen de portada (opcional)
-                    </label>
-                    {{ form.archivo_thumbnail }}
-                    {{ form.archivo_thumbnail.errors }}
-                    <p class="text-xs text-gray-500 mt-1">
-                        Cloudinary generará una automáticamente, pero puedes subir una personalizada
-                    </p>
-
-                    {% if form.instance.archivo_thumbnail %}
-                    <img src="{{ form.instance.archivo_thumbnail.url }}"
-                         class="mt-2 rounded max-h-40">
-                    {% endif %}
-                </div>
             </div>
-        </div>
+            <div class="clases-field clases-cover">
+                <label class="clases-caption" for="{{ form.archivo_thumbnail.id_for_label }}">Imagen de portada <span class="clases-help">(opcional)</span></label>
+                {{ form.archivo_thumbnail }}{{ form.archivo_thumbnail.errors }}
+                {% if form.instance.archivo_thumbnail %}<img src="{{ form.instance.archivo_thumbnail.url }}" class="clases-thumbnail" alt="Portada actual">{% endif %}
+            </div>
+        </section>
 
-        <style>
-        .tab-btn.active {
-            border-bottom-color: #2563EB;
-            color: #2563EB;
-        }
-        .tab-panel.hidden {
-            display: none;
-        }
-        </style>
-
-        <script>
-        // Lógica de tabs
-        document.addEventListener('DOMContentLoaded', function() {
-            const tabDocumento = document.getElementById('tab-documento');
-            const tabVideo = document.getElementById('tab-video');
-            const panelDocumento = document.getElementById('panel-documento');
-            const panelVideo = document.getElementById('panel-video');
-
-            tabDocumento.addEventListener('click', function() {
-                tabDocumento.classList.add('active', 'text-blue-600', 'border-blue-600');
-                tabDocumento.classList.remove('text-gray-500', 'border-transparent');
-                tabVideo.classList.remove('active', 'text-blue-600', 'border-blue-600');
-                tabVideo.classList.add('text-gray-500', 'border-transparent');
-                panelDocumento.classList.remove('hidden');
-                panelVideo.classList.add('hidden');
-            });
-
-            tabVideo.addEventListener('click', function() {
-                tabVideo.classList.add('active', 'text-blue-600', 'border-blue-600');
-                tabVideo.classList.remove('text-gray-500', 'border-transparent');
-                tabDocumento.classList.remove('active', 'text-blue-600', 'border-blue-600');
-                tabDocumento.classList.add('text-gray-500', 'border-transparent');
-                panelVideo.classList.remove('hidden');
-                panelDocumento.classList.add('hidden');
-            });
-        });
-        </script>
-
-        <!-- Tags -->
-        <div>
-            <label class="block text-sm font-semibold mb-1">Tags</label>
-            {{ form.tags }}
-            <p class="text-xs text-gray-500 mt-1">
-                Separados por comas
-            </p>
-        </div>
-
-        <!-- Destacada -->
-        {% if form.es_destacada.is_hidden == False %}
-        <div class="flex items-center gap-2">
-            {{ form.es_destacada }}
-            <label class="text-sm">Clase destacada</label>
-        </div>
-        {% endif %}
-
-        <!-- Botones -->
-        <div class="flex justify-end gap-3 pt-4 border-t">
-            <a href="{% url 'clases_residentes:lista' %}"
-               class="px-4 py-2 rounded bg-gray-200 hover:bg-gray-300">
-                Cancelar
-            </a>
-
-            <button type="submit"
-                    class="px-5 py-2 rounded bg-blue-600 text-white hover:bg-blue-700">
-                Guardar
-            </button>
+        <section class="clases-form-section" aria-labelledby="clase-audiencia">
+            <div class="clases-section-heading"><span class="clases-icon"><i class="fas fa-users" aria-hidden="true"></i></span><div>
+                <h2 id="clase-audiencia">Destinatarios y etiquetas</h2>
+            </div></div>
+            <div class="clases-grid">
+                <fieldset><legend class="clases-caption">Años de residencia</legend>
+                    <div class="clases-years">{% for choice in form.anios_dirigidos %}<label>{{ choice.tag }}{{ choice.choice_label }}</label>{% endfor %}</div>
+                    {{ form.anios_dirigidos.errors }}<p class="clases-help">Si no marcás ninguno, queda disponible para todos los años.</p>
+                </fieldset>
+                <div class="clases-field"><label class="clases-caption" for="{{ form.tags.id_for_label }}">Etiquetas <span class="clases-help">(opcional)</span></label>{{ form.tags }}{{ form.tags.errors }}<p class="clases-help">Separalas por comas.</p></div>
+                {% if form.es_destacada.is_hidden %}{{ form.es_destacada }}
+                {% else %}<div class="clases-wide"><label>{{ form.es_destacada }} Destacar esta clase</label>{{ form.es_destacada.errors }}</div>{% endif %}
+            </div>
+        </section>
+        <div class="clases-actions">
+            <a href="{% if form.instance.pk %}{% url 'clases_residentes:detalle' form.instance.pk %}{% else %}{% url 'clases_residentes:lista' %}{% endif %}" class="clases-cta clases-secondary">Cancelar</a>
+            <button type="submit" class="clases-cta clases-primary"><i class="fas fa-check" aria-hidden="true"></i>{% if form.instance.pk %}Guardar cambios{% else %}Guardar clase{% endif %}</button>
         </div>
     </form>
-</div>
-
-<!-- Scripts de Cloudinary -->
-<script src="https://upload-widget.cloudinary.com/global/all.js" type="text/javascript"></script>
+</main>
 <script>
-    // Configuración global de Cloudinary
-    window.CLOUDINARY_CLOUD_NAME = '{{ CLOUDINARY_CLOUD_NAME }}';
+    (function () {
+        const modo = document.getElementById('id_modo_material');
+        const botones = [document.getElementById('tab-documento'),document.getElementById('tab-video')];
+        function activar(tipo) {
+            modo.value = tipo;
+            for (const boton of botones) {
+                const seleccionado = boton.id === 'tab-' + tipo;
+                boton.setAttribute('aria-pressed', String(seleccionado));
+                document.getElementById(boton.getAttribute('aria-controls')).hidden = !seleccionado;
+            }
+        }
+        botones[0].addEventListener('click', () => activar('documento'));
+        botones[1].addEventListener('click', () => activar('video'));
+        activar(modo.value === 'video' ? 'video' : 'documento');
+    })();
+    window.CLOUDINARY_CLOUD_NAME = '{{ CLOUDINARY_CLOUD_NAME|escapejs }}';
     window.CLOUDINARY_UPLOAD_PRESET = 'clases_residentes_unsigned';
-    console.log('[DEBUG] CLOUDINARY_CLOUD_NAME:', window.CLOUDINARY_CLOUD_NAME);
-    console.log('[DEBUG] cloudinary library loaded:', typeof cloudinary !== 'undefined');
 </script>
-<script src="{% static 'js/cloudinary_upload_widget.js' %}?v=5"></script>
-
+<script src="https://upload-widget.cloudinary.com/global/all.js" defer></script>
+<script src="{% static 'js/cloudinary_upload_widget.js' %}?v=6" defer></script>
 {% endblock %}
-

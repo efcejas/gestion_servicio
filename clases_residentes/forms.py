@@ -1,4 +1,6 @@
+from cloudinary import CloudinaryResource
 from django import forms
+from django.core.files.uploadedfile import UploadedFile
 from .models import ClaseResidente, ComentarioClase
 
 class ClaseResidenteForm(forms.ModelForm):
@@ -18,13 +20,18 @@ class ClaseResidenteForm(forms.ModelForm):
     # Campo oculto para guardar el public_id del video subido a Cloudinary
     archivo_video_public_id = forms.CharField(
         widget=forms.HiddenInput(),
-        required=False
+        required=False,
+        max_length=240,
+    )
+    modo_material = forms.ChoiceField(
+        choices=(('documento', 'Documento'), ('video', 'Video')),
+        required=False, widget=forms.HiddenInput(), initial='documento',
     )
     
     class Meta:
         model = ClaseResidente
         fields = ['titulo', 'descripcion', 'categoria', 'anios_dirigidos', 
-                  'archivo', 'archivo_video', 'archivo_thumbnail', 'fecha_clase', 'tags', 'es_destacada']
+                  'archivo', 'archivo_thumbnail', 'fecha_clase', 'tags', 'es_destacada']
         widgets = {
             'titulo': forms.TextInput(attrs={
                 'class': 'w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors',
@@ -42,7 +49,6 @@ class ClaseResidenteForm(forms.ModelForm):
                 'class': 'w-full text-sm text-gray-900 border border-gray-300 rounded-lg cursor-pointer bg-gray-50 focus:outline-none',
                 'accept': '.ppt,.pptx,.pdf,.key'
             }),
-            'archivo_video': forms.HiddenInput(),  # Se maneja con widget de Cloudinary
             'archivo_thumbnail': forms.FileInput(attrs={
                 'class': 'w-full text-sm text-gray-900 border border-gray-300 rounded-lg cursor-pointer bg-gray-50 focus:outline-none',
                 'accept': 'image/*'
@@ -67,6 +73,8 @@ class ClaseResidenteForm(forms.ModelForm):
         # Si el usuario NO es jefe o instructor, ocultar campo es_destacada
         if self.usuario and self.usuario.rol not in ['jefe_residentes', 'instructor_residentes', 'jefe_servicio']:
             self.fields['es_destacada'].widget = forms.HiddenInput()
+        if self.instance.pk and self.instance.es_video():
+            self.initial['modo_material'] = 'video'
         # Forzar formato de fecha para edición
         if 'fecha_clase' in self.fields and self.instance and self.instance.pk and self.instance.fecha_clase:
             self.initial['fecha_clase'] = self.instance.fecha_clase.strftime('%Y-%m-%d')
@@ -79,7 +87,7 @@ class ClaseResidenteForm(forms.ModelForm):
         archivo = self.cleaned_data.get('archivo')
         if archivo:
             # Solo validar si es un archivo nuevo (no un FileField existente)
-            if hasattr(archivo, 'name'):
+            if isinstance(archivo, UploadedFile):
                 nombre_archivo = archivo.name.lower()
                 extension = nombre_archivo.split('.')[-1] if '.' in nombre_archivo else ''
                 
@@ -96,6 +104,20 @@ class ClaseResidenteForm(forms.ModelForm):
         
         return archivo
     
+    def clean(self):
+        datos = super().clean()
+        nuevo_video = datos.get('archivo_video_public_id')
+        nuevo_documento = isinstance(datos.get('archivo'), UploadedFile)
+        quitar_video = self.data.get('eliminar_video') == '1'
+        if nuevo_video and nuevo_documento:
+            self.add_error('archivo_video_public_id', 'Elegí un video o un documento, no los dos.')
+        elif (datos.get('modo_material') == 'video' and not nuevo_video
+              and not (self.instance.archivo_video and not quitar_video)
+              and not (quitar_video and self.instance.pk)
+              and 'archivo_video_public_id' not in self.errors):
+            self.add_error('archivo_video_public_id', 'Subí el video y esperá que termine antes de guardar.')
+        return datos
+
     def save(self, commit=True):
         instance = super().save(commit=False)
         # Convertir MultipleChoiceField a lista para JSONField
@@ -105,16 +127,14 @@ class ClaseResidenteForm(forms.ModelForm):
         # Manejar public_id de video de Cloudinary
         archivo_video_public_id = self.cleaned_data.get('archivo_video_public_id')
         if archivo_video_public_id:
-            instance.archivo_video = archivo_video_public_id
+            instance.archivo_video = CloudinaryResource(archivo_video_public_id, resource_type='video')
             instance.tipo_archivo = 'video'
             # Limpiar archivo de documento si se sube video
             instance.archivo = None
         
         # Detectar automáticamente el tipo de archivo si hay un archivo de documento nuevo
         archivo = self.cleaned_data.get('archivo')
-        if archivo and hasattr(archivo, 'name'):
-            nombre_archivo = archivo.name.lower()
-            extension = nombre_archivo.split('.')[-1] if '.' in nombre_archivo else ''
+        if isinstance(archivo, UploadedFile):
             instance.tipo_archivo = 'documento'
             # Limpiar video si se sube documento
             instance.archivo_video = None
@@ -125,7 +145,7 @@ class ClaseResidenteForm(forms.ModelForm):
             if request.POST.get('eliminar_archivo') == '1' and instance.archivo:
                 instance.archivo.delete(save=False)
                 instance.archivo = None
-            if request.POST.get('eliminar_video') == '1' and instance.archivo_video:
+            if request.POST.get('eliminar_video') == '1' and instance.archivo_video and not archivo_video_public_id:
                 instance.archivo_video = None
             if request.POST.get('eliminar_imagen') == '1' and instance.archivo_thumbnail:
                 instance.archivo_thumbnail = None

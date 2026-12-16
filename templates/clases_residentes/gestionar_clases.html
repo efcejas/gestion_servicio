@@ -1,6 +1,7 @@
 {% extends 'layouts/base_tailwind.html' %}
 {% load static %}
 
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/clases-formularios.css' %}?v=1">{% endblock %}
 {% block title %}Gestionar Clases{% endblock %}
 
 {% block content %}
@@ -79,26 +80,15 @@
     </div>
 
     <!-- Filtros -->
-    <div class="bg-white rounded-lg shadow-md p-4 mb-6">
-        <form method="get" class="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div class="md:col-span-1">
-                <input type="text" name="q" value="{{ request.GET.q }}" placeholder="Buscar por título o autor..." class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500">
-            </div>
-            <select name="categoria" class="px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500">
-                <option value="">Todas las categorías</option>
-                {% for value, label in categorias %}
-                    <option value="{{ value }}" {% if request.GET.categoria == value %}selected{% endif %}>{{ label }}</option>
-                {% endfor %}
-            </select>
-            <select name="estado" class="px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500">
-                <option value="">Todos los estados</option>
-                <option value="activa" {% if request.GET.estado == 'activa' %}selected{% endif %}>Activas</option>
-                <option value="inactiva" {% if request.GET.estado == 'inactiva' %}selected{% endif %}>Inactivas</option>
-                <option value="destacada" {% if request.GET.estado == 'destacada' %}selected{% endif %}>Destacadas</option>
-            </select>
-            <button type="submit" class="bg-green-600 hover:bg-green-700 text-white font-semibold py-2.5 px-4 rounded-lg transition duration-200 flex items-center justify-center"><i class="fas fa-search mr-2"></i>Buscar</button>
-        </form>
-    </div>
+    <form method="get" class="clases-panel-form clases-form clases-filter" aria-label="Filtrar clases">
+        <label class="clases-filter-label"><span>Buscar</span><input type="search" name="q" value="{{ request.GET.q }}" placeholder="Título o autor"></label>
+        <label class="clases-filter-label"><span>Categoría</span><select name="categoria">
+            <option value="">Todas las categorías</option>
+            {% for value, label in categorias %}<option value="{{ value }}" {% if request.GET.categoria == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select></label>
+        <label class="clases-filter-label"><span>Estado</span><select name="estado"><option value="">Todos los estados</option><option value="activa" {% if request.GET.estado == 'activa' %}selected{% endif %}>Activas</option><option value="inactiva" {% if request.GET.estado == 'inactiva' %}selected{% endif %}>Inactivas</option><option value="destacada" {% if request.GET.estado == 'destacada' %}selected{% endif %}>Destacadas</option></select></label>
+        <button type="submit" class="clases-cta clases-primary"><i class="fas fa-search" aria-hidden="true"></i> Aplicar filtros</button>
+    </form>
 
     <!-- Tabla de clases -->
     {% if clases %}
