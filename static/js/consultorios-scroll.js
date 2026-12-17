@@ -4,41 +4,37 @@
     const ventana = contenedor.querySelector('[data-semana-scroll], .fc-view-harness');
     if (!ventana) return;
 
-    const [anterior, siguiente] = nav.querySelectorAll('button');
-    const barra = nav.querySelector('input');
+    const pista = nav.firstElementChild;
     const calendario = ventana.classList.contains('fc-view-harness');
 
-    function actualizar() {
-      const max = Math.max(0, ventana.scrollWidth - ventana.clientWidth);
-      const x = Math.max(0, Math.min(max, ventana.scrollLeft));
-      nav.hidden = max === 0;
-      barra.max = max;
-      barra.value = x;
-      barra.setAttribute('aria-valuetext', (max ? Math.round(100 * x / max) : 0) + '%');
-      anterior.disabled = x < 0.5;
-      siguiente.disabled = max - x < 0.5;
-      nav.classList.toggle('hay-izquierda', !anterior.disabled);
-      nav.classList.toggle('hay-derecha', !siguiente.disabled);
+    function sincronizar() {
+      const max = ventana.scrollWidth - ventana.clientWidth;
+      const x = ventana.scrollLeft;
+      if (nav.scrollLeft !== x) nav.scrollLeft = x;
+      nav.classList.toggle('hay-izquierda', x > 0.5);
+      nav.classList.toggle('hay-derecha', x < max - 0.5);
       if (calendario) ventana.style.setProperty('--semana-x', x + 'px');
     }
 
-    function avanzar(sentido) {
-      const dia = ventana.querySelector('.fc-col-header-cell, [data-timeline-day]');
-      const paso = dia ? dia.offsetWidth : ventana.clientWidth / 2;
-      ventana.scrollBy({
-        left: sentido * paso,
-        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
-      });
-      actualizar();
+    function actualizar() {
+      nav.hidden = ventana.scrollWidth <= ventana.clientWidth;
+      if (!nav.hidden) {
+        // Igualar el recorrido de ambas barras, incluido el espacio de los bordes.
+        nav.style.marginLeft = (ventana.getBoundingClientRect().left -
+          contenedor.getBoundingClientRect().left + ventana.clientLeft) + 'px';
+        nav.style.width = ventana.clientWidth + 'px';
+        pista.style.width = ventana.scrollWidth + 'px';
+      }
+      sincronizar();
     }
 
-    anterior.addEventListener('click', () => avanzar(-1));
-    siguiente.addEventListener('click', () => avanzar(1));
-    barra.addEventListener('input', () => {
-      ventana.scrollLeft = barra.valueAsNumber;
-      actualizar();
-    });
-    ventana.addEventListener('scroll', actualizar, { passive: true });
+    nav.addEventListener('scroll', () => {
+      if (!nav.hidden && ventana.scrollLeft !== nav.scrollLeft) {
+        ventana.scrollLeft = nav.scrollLeft;
+        sincronizar();
+      }
+    }, { passive: true });
+    ventana.addEventListener('scroll', sincronizar, { passive: true });
 
     // FullCalendar reemplaza la vista al alternar entre semana y día.
     const medidas = new ResizeObserver(actualizar);
