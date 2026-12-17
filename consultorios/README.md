@@ -23,6 +23,14 @@ http://localhost:8000/consultorios/grilla/
 | **Ver franjas libres** | Muestra espacios de 08:00-20:00 disponibles |
 | **+ Bloque** | Crea un bloque nuevo en la semana operativa |
 
+### Cómo ver el domingo completo
+
+Si la semana no entra en pantalla, desplazá la barra superior hacia la derecha.
+También podés usar la barra inferior. Ambas se mueven juntas y la columna de
+horarios queda fija. Esto funciona tanto en la grilla como en la agenda semanal
+de cada consultorio. Según la configuración del sistema, la barra puede aparecer
+al pasar el puntero por el borde superior.
+
 ### Lectura de la Grilla
 
 ```

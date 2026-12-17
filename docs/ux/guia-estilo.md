@@ -235,6 +235,29 @@ operativa en líneas diferenciadas. Si una ficha corta necesita más lugar, ajus
 ese tramo del eje compartido sin cambiar los horarios. El menú emergente contiene
 solo las acciones autorizadas; si no hay acciones, no aparece.
 
+#### Desplazamiento horizontal de la semana
+
+En la [grilla semanal](../../templates/consultorios/grilla_semanal.html) y la
+[agenda de FullCalendar](../../templates/consultorios/agenda_semanal.html), el
+domingo debe poder verse completo sin bajar hasta la última sala.
+
+- Usar arriba una barra de desplazamiento **nativa**, igual a la inferior.
+  Mantenerla fija durante el desplazamiento vertical dentro de la grilla.
+  El navegador y el sistema controlan su aspecto y visibilidad al pasar el puntero.
+  Se descartó el deslizador violeta de tipo `range` con botones laterales.
+- Sincronizar ambas barras en los dos sentidos. Si todo el contenido entra,
+  ocultar la superior. Mantener fijos los horarios y, en la grilla, el consultorio.
+  Las sombras laterales indican dónde queda contenido fuera de vista.
+- Reutilizar la [plantilla compartida](../../templates/consultorios/_desplazamiento_semana.html),
+  sus [estilos](../../static/css/consultorios-scroll.css) y la
+  [sincronización](../../static/js/consultorios-scroll.js).
+
+**Prueba de regresión.** Con cuatro consultorios y una ventana angosta, llegar
+al domingo desde arriba y volver al lunes desde abajo. Comprobar que los horarios
+siguen alineados y que se puede leer el último día completo. Ampliar la ventana
+hasta que entre la semana y volver a reducirla. En FullCalendar alternar entre
+Semana, Día y Semana y verificar que la barra se adapte al ancho del contenido.
+
 ## Proceso de evolucion
 
 1. Relevar el patron existente y su problema de UX.

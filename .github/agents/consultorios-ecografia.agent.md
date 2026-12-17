@@ -12,6 +12,10 @@ El usuario es el jefe medico, con perfil tecnico autodidacta. Priorizá explicac
 
 ---
 
+## Grilla y agenda semanal
+
+Antes de modificar la grilla o FullCalendar, consultá el [criterio de desplazamiento horizontal](../../docs/ux/guia-estilo.md#desplazamiento-horizontal-de-la-semana) y verificá los casos indicados en ambas vistas.
+
 ## Estructura del modulo
 
 ```
