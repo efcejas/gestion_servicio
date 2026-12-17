@@ -249,7 +249,10 @@
     </div>
   {% endif %}
   {% if grilla %}
-    <div class="overflow-x-auto rounded-xl border border-gray-100 shadow-sm">
+    <div>
+      {% include 'consultorios/_desplazamiento_semana.html' %}
+      <div class="semana-marco">
+        <div data-semana-scroll class="overflow-x-auto rounded-xl border border-gray-100 shadow-sm">
       <table data-timeline class="w-full table-fixed divide-y divide-gray-200 text-sm{% if timeline %} timeline-activa{% endif %}" style="min-width: 1370px;{{ timeline.css }}">
 
         {# Cabecera: días #}
@@ -378,6 +381,8 @@
         </tbody>
 
       </table>
+        </div>
+      </div>
     </div>
 
   {% else %}

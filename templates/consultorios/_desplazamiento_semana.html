@@ -1,0 +1,8 @@
+{% load static %}
+<link rel="stylesheet" href="{% static 'css/consultorios-scroll.css' %}">
+<script defer src="{% static 'js/consultorios-scroll.js' %}"></script>
+<div class="semana-nav" role="group" aria-label="Desplazamiento horizontal de la semana" hidden>
+  <button type="button" aria-label="Ver días a la izquierda" title="Ver días a la izquierda">‹</button>
+  <input type="range" min="0" value="0" aria-label="Desplazar la semana horizontalmente">
+  <button type="button" aria-label="Ver días a la derecha" title="Ver días a la derecha">›</button>
+</div>

@@ -47,11 +47,14 @@
     <p id="agenda-feriados-estado" class="mt-1 font-medium text-amber-700" role="status"></p>
   </div>
 
-  <div class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+  <div class="rounded-xl border border-gray-200 bg-white shadow-sm">
     <div id="agenda-loading" class="border-b border-gray-100 bg-violet-50 px-4 py-2 text-sm text-violet-700">
       Cargando agenda…
     </div>
-    <div id="agenda-calendario" class="p-3 sm:p-5"></div>
+    {% include 'consultorios/_desplazamiento_semana.html' %}
+    <div class="semana-marco">
+      <div id="agenda-calendario" class="p-3 sm:p-5"></div>
+    </div>
   </div>
 </div>
 
@@ -306,7 +309,10 @@
       eventsSet: function () {
         actualizarLeyendaProfesionales();
       },
-      datesSet: actualizarFeriados,
+      datesSet: function (info) {
+        calendarEl.querySelector('.fc-view-harness')?.dispatchEvent(new Event('vista-cambiada'));
+        actualizarFeriados(info);
+      },
       eventContent: function (info) {
         const wrapper = document.createElement('div');
         const nombre = document.createElement('div');
