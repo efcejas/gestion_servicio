@@ -1,0 +1,59 @@
+{% extends 'consultorios/base_consultorios.html' %}
+{% block modulo_title %}{% if puede_revisar %}Aprobaciones de residencia{% else %}Mis propuestas de residencia{% endif %}{% endblock %}
+
+{% block modulo_content %}
+<div class="space-y-5">
+  <header class="rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-800 p-5 text-white shadow-lg sm:p-6">
+    <p class="mb-1 text-sm font-semibold text-emerald-100">Consultorios · Residencia</p>
+    <h1 class="text-3xl font-bold">
+      {% if puede_revisar %}Aprobaciones de residencia{% else %}Mis propuestas de residencia{% endif %}
+    </h1>
+    <p class="mt-2 max-w-2xl text-sm text-emerald-100">
+      {% if puede_revisar %}
+        Revisá los bloques nuevos y los cambios de horario. La agenda vigente no cambia hasta que apruebes.
+      {% else %}
+        Consultá el estado de tus propuestas. Recién después de la aprobación el bloque se habilita en la grilla.
+      {% endif %}
+    </p>
+  </header>
+
+  <a class="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+     href="{% url 'consultorios:grilla_semanal' %}?residentes=1">
+    <span aria-hidden="true">←</span> Volver a la grilla
+  </a>
+
+  <section aria-labelledby="propuestas-pendientes">
+    <div class="mb-3 flex flex-wrap items-center gap-2">
+      <h2 id="propuestas-pendientes" class="text-lg font-bold text-slate-900">Pendientes de aprobación</h2>
+      {% if pendientes %}<span class="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900">{% if cantidad_pendientes != None %}{{ cantidad_pendientes }}{% else %}{{ pendientes|length }}{% endif %}</span>{% endif %}
+    </div>
+    <div class="space-y-3">
+      {% for p in pendientes %}
+        {% include 'consultorios/_tarjeta_propuesta_residencia.html' %}
+      {% empty %}
+        <p class="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">
+          {% if puede_revisar %}No hay propuestas pendientes para revisar.{% else %}No tenés propuestas pendientes. Podés seleccionar una franja libre desde la grilla.{% endif %}
+        </p>
+      {% endfor %}
+    </div>
+  </section>
+
+  {% if otras %}
+    {% if puede_revisar %}
+      <details class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+        <summary class="cursor-pointer text-base font-semibold text-slate-800">Historial de decisiones <span class="ml-1 text-sm font-normal text-slate-600">({{ otras|length }})</span></summary>
+        <div class="mt-4 space-y-3">
+          {% for p in otras %}{% include 'consultorios/_tarjeta_propuesta_residencia.html' %}{% endfor %}
+        </div>
+      </details>
+    {% else %}
+      <section aria-labelledby="propuestas-resueltas">
+        <h2 id="propuestas-resueltas" class="mb-3 text-lg font-bold text-slate-900">Propuestas resueltas</h2>
+        <div class="space-y-3">
+          {% for p in otras %}{% include 'consultorios/_tarjeta_propuesta_residencia.html' %}{% endfor %}
+        </div>
+      </section>
+    {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

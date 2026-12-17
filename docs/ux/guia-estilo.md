@@ -188,6 +188,41 @@ para formularios docentes:
 Este patrón se validó inicialmente en la bandeja docente y en
 `evaluaciones/crear/`. Las siguientes pantallas del módulo deben conservarlo.
 
+### Patrón de Consultorios y Residencia · 17/12/2026
+
+Esta es la referencia operativa del módulo. Conserva la identidad institucional
+de la aplicación: la cabecera esmeralda se usa en formularios y bandejas de
+Consultorios; la grilla mantiene su cabecera violeta. Son acentos del módulo,
+no una paleta nueva para el resto de la aplicación.
+
+| Si se agrega o corrige… | Comparar primero con… |
+| --- | --- |
+| Navegación y estructura | [Base de Consultorios](../../templates/consultorios/base_consultorios.html). |
+| Formulario operativo | [Nuevo bloque](../../templates/consultorios/bloque_form.html) y [Propuesta de residencia](../../templates/consultorios/residencia_propuesta_form.html). |
+| Tarjetas de salas | [Tarjeta compartida](../../templates/consultorios/_tarjeta_sala.html), usada por el resumen y el listado. |
+| Agenda semanal | [Grilla](../../templates/consultorios/grilla_semanal.html) y [estilos del eje horario](../../static/css/consultorios-timeline.css). |
+| Bandeja y revisión | [Bandeja de propuestas](../../templates/consultorios/residencia_propuestas.html) y [tarjeta de propuesta](../../templates/consultorios/_tarjeta_propuesta_residencia.html). |
+| Publicación y respuesta | [Tablero de residencia](../../templates/consultorios/residencia.html). |
+
+- **Cabeceras y tarjetas:** título de tarea y, si suma contexto, una bajada
+  breve. El contenido operativo va fuera de la cabecera, en tarjetas blancas
+  con borde suave, esquinas redondeadas y una jerarquía clara. La misma tarjeta
+  debe conservar su aspecto aunque aparezca en otro listado.
+- **Formularios:** agrupar campos por tema, como horario y vigencia, consultorio
+  y práctica. Usar una columna en móvil y una grilla corta en escritorio.
+  Mostrar los errores de cada campo y el aviso general cuando corresponda.
+  Una acción principal por decisión, con verbo concreto; Volver y Cancelar son
+  secundarios. No usar un cambio visual para modificar el comportamiento del
+  formulario, el orden de aprobación ni los permisos.
+- **Grilla:** posición y altura de un bloque según inicio y duración en un eje
+  horario común. El filtro por consultorio se conserva al navegar de semana.
+  La sala se distingue con un acento sutil, separado del color del profesional
+  y de los estados. Un filtro no convierte una agenda oculta en disponibilidad.
+- **Bandejas:** pendientes primero; historial aparte. Cuando se revisa un
+  cambio, comparar el horario vigente con el propuesto lado a lado en
+  escritorio y apilado en móvil. El color acompaña etiquetas explícitas como
+  «Pendiente», «Aprobada» o «Devuelta»; no reemplaza el texto.
+
 ## Proceso de evolucion
 
 1. Relevar el patron existente y su problema de UX.
@@ -195,6 +230,18 @@ Este patrón se validó inicialmente en la bandeja docente y en
 3. Aplicarlo en una pantalla representativa.
 4. Validar desktop, mobile, permisos y estados.
 5. Documentar la decision y extenderla al resto del modulo.
+
+### Lista corta antes de dar por terminado un cambio visual
+
+- Anotar la pantalla de referencia y reutilizar su base y componentes antes de
+  agregar otros. Si aparece un patrón mejor, actualizar primero su ejemplo y
+  esta guía en el mismo cambio.
+- Verificar en escritorio y ancho de móvil con una copia local y datos
+  ficticios: carga inicial, acción principal, error y estado vacío.
+- Comprobar teclado, foco, contraste, textos largos y que no se pierdan
+  acciones, filtros, permisos ni mensajes de validación.
+- Cuando el ajuste sea local a un módulo, no rediseñar los demás para
+  uniformarlos de una sola vez.
 
 ## Deuda visual conocida
 

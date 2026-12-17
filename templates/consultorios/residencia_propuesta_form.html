@@ -1,0 +1,105 @@
+{% extends 'consultorios/base_consultorios.html' %}
+{% block modulo_title %}Propuesta de residencia{% endblock %}
+{% block modulo_content %}
+<style>
+  .residencia-propuesta-campos :is(select, input:not([type="hidden"]):not([type="checkbox"])) {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 2.6rem;
+    border: 1px solid #d1d5db;
+    border-radius: .5rem;
+    background-color: #fff;
+    padding: .5rem .65rem;
+    font-size: .875rem;
+    color: #1f2937;
+  }
+  .residencia-propuesta-campos :is(input, select, button, a):focus-visible {
+    outline: 2px solid #047857;
+    outline-offset: 2px;
+  }
+</style>
+<div class="space-y-5">
+  <header class="rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-800 p-5 text-white shadow-lg sm:p-6">
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <p class="text-sm font-semibold text-emerald-100">Consultorios · Residencia</p>
+        <h1 class="mt-1 text-3xl font-bold">{% if bloque %}Proponer cambio de horario{% else %}Proponer bloque de residencia{% endif %}</h1>
+        <p class="mt-1 text-sm text-emerald-100">{% if bloque %}{{ bloque.consultorio }} · {{ bloque.get_dia_semana_display }} · {{ bloque.get_tipo_titular_display }}{% else %}Completá los datos de la franja que querés proponer.{% endif %}</p>
+      </div>
+      <a class="inline-flex items-center gap-2 rounded-lg border border-white/30 bg-white/20 px-4 py-2 text-sm font-semibold text-white hover:bg-white/30"
+         href="{% url 'consultorios:grilla_semanal' %}">
+        <i class="fas fa-arrow-left" aria-hidden="true"></i> Volver a la grilla
+      </a>
+    </div>
+  </header>
+
+  {% if form.non_field_errors %}
+    <div class="rounded-xl border border-red-300 bg-red-50 p-4 text-red-800" role="alert">
+      <p class="font-semibold">Revisá la propuesta</p>
+      <ul class="mt-1 list-inside list-disc space-y-1 text-sm">
+        {% for error in form.non_field_errors %}<li>{{ error }}</li>{% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+
+  <div class="grid gap-5 lg:grid-cols-3">
+    <form class="residencia-propuesta-campos min-w-0 space-y-4 lg:col-span-2" method="post">
+      {% csrf_token %}
+      {% for campo in form.hidden_fields %}{{ campo }}{% endfor %}
+      <section class="rounded-xl border border-gray-100 bg-white shadow-sm" aria-labelledby="propuesta-horario">
+        <div class="flex items-center gap-2 border-b border-gray-100 px-5 py-4">
+          <span class="rounded-lg bg-blue-100 p-2 text-blue-700"><i class="fas fa-clock text-sm" aria-hidden="true"></i></span>
+          <h2 id="propuesta-horario" class="text-sm font-semibold text-gray-800">Horario y fecha</h2>
+        </div>
+        <div class="grid gap-4 p-5 sm:grid-cols-3">
+          {% for campo in form.visible_fields %}
+            {% if campo.name == 'fecha' or campo.name == 'inicio' or campo.name == 'fin' %}
+              {% include 'consultorios/_campo_buscar_franjas.html' %}
+            {% endif %}
+          {% endfor %}
+        </div>
+      </section>
+      {% if form.consultorio or form.anio or form.practica %}
+        <section class="rounded-xl border border-gray-100 bg-white shadow-sm" aria-labelledby="propuesta-destino">
+          <div class="flex items-center gap-2 border-b border-gray-100 px-5 py-4">
+            <span class="rounded-lg bg-violet-100 p-2 text-violet-700"><i class="fas fa-door-open text-sm" aria-hidden="true"></i></span>
+            <h2 id="propuesta-destino" class="text-sm font-semibold text-gray-800">Consultorio y residencia</h2>
+          </div>
+          <div class="grid gap-4 p-5 sm:grid-cols-3">
+            {% for campo in form.visible_fields %}
+              {% if campo.name != 'fecha' and campo.name != 'inicio' and campo.name != 'fin' %}
+                {% include 'consultorios/_campo_buscar_franjas.html' %}
+              {% endif %}
+            {% endfor %}
+          </div>
+        </section>
+      {% endif %}
+      <div class="flex flex-wrap items-center gap-3 border-t border-gray-200 pt-4">
+        <button class="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800" type="submit">Enviar para aprobación</button>
+        <a class="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+           href="{% url 'consultorios:grilla_semanal' %}">Cancelar</a>
+      </div>
+    </form>
+
+    <aside class="min-w-0 space-y-4" aria-labelledby="propuesta-siguiente">
+      {% if bloque %}
+        <div class="rounded-xl border border-gray-100 bg-white p-4 shadow-sm">
+          <h2 class="text-sm font-semibold text-gray-700">Bloque vigente</h2>
+          <p class="mt-1 font-semibold text-gray-900">{{ bloque.consultorio }} · {{ bloque.hora_inicio|time:"H:i" }}–{{ bloque.hora_fin|time:"H:i" }}</p>
+        </div>
+      {% endif %}
+      <div class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+        <p id="propuesta-siguiente" class="font-semibold">Pendiente de aprobación</p>
+        <p class="mt-1">{% if bloque %}El horario vigente se mantiene hasta que se apruebe el cambio.{% else %}La franja no se ofrece ni se carga en EGeS mientras esté pendiente.{% endif %}</p>
+      </div>
+      {% if propuesta.comentario %}
+        <div class="rounded-xl border border-gray-200 bg-white p-4 text-sm text-gray-700">
+          <p class="font-semibold">Comentario de Jefatura</p>
+          <p class="mt-1">{{ propuesta.comentario }}</p>
+        </div>
+      {% endif %}
+    </aside>
+  </div>
+</div>
+{% endblock %}

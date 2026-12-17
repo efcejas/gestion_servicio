@@ -1,6 +1,12 @@
 {% extends 'consultorios/base_consultorios.html' %}
 {% block modulo_title %}Resolver ausencia{% endblock %}
 {% block modulo_content %}
+{% if pendiente and ausencia.bloque.permite_cobertura_residente and ver_plan_residencia %}
+  <p class="mb-4 rounded-lg border border-teal-200 bg-teal-50 p-3 text-sm text-teal-900">
+    Si no conseguís cobertura de planta, <a class="font-semibold underline" href="{% url 'consultorios:residencia' %}?ausencia={{ ausencia.pk }}">ofrecé esta cobertura a Residencia</a>.
+  </p>
+{% endif %}
+
 <div class="mx-auto max-w-3xl space-y-4">
   <header class="rounded-2xl bg-gradient-to-r from-teal-700 to-teal-900 px-5 py-5 text-white shadow-sm sm:px-6">
     <p class="text-sm font-medium text-teal-100">Consultorios</p>
@@ -50,6 +56,9 @@
         <p>Nueva agenda: {{ ausencia.agenda_alternativa.nombre_profesional }} · {{ ausencia.detalle_practica_alternativa }}.</p>
         <p class="text-sm">No es un reemplazo. Si el titular vuelve a estar disponible, revisá el cruce antes de cambiar cualquiera de las agendas.</p>
       {% elif ausencia.practica_alternativa %}
+        {% if ver_plan_residencia %}
+          <a class="underline" href="{% url 'consultorios:residencia' %}?ausencia={{ ausencia.pk }}">Publicar esta franja para residencia</a>
+        {% endif %}
         <p>Disponible para ofrecer: {{ ausencia.detalle_practica_alternativa }}.</p>
         <form method="post" action="{% url 'consultorios:reutilizar_franja_ausencia' ausencia.pk %}" class="space-y-2">
           {% csrf_token %}

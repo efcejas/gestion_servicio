@@ -10,8 +10,12 @@ Genera automáticamente TareaAgendaEGES cuando ocurren eventos relevantes:
   - Cobertura cancelada (CANCELADA tras CONFIRMADA) → DESHABILITAR
 """
 
+from datetime import timedelta
+
 from django.db.models.signals import post_save, pre_save
 from django.dispatch import receiver
+
+from .residencia_mail import avisar_asignacion
 
 from .models import (
     AccionEGES,
@@ -47,6 +51,22 @@ def _crear_tarea(accion, origen, bloque, fecha_afectada=None, fecha_desde=None,
 # ---------------------------------------------------------------------------
 # BloqueHorario
 # ---------------------------------------------------------------------------
+
+def _avisar_bloque_residente(bloque):
+    fecha = bloque.fecha_inicio_vigencia
+    fecha = fecha + timedelta(days=(bloque.dia_semana - fecha.weekday()) % 7)
+    if bloque.frecuencia == FrecuenciaBloque.QUINCENAL and bloque.fecha_referencia_recurrencia:
+        fecha = bloque.fecha_referencia_recurrencia
+    if bloque.fecha_fin_vigencia and fecha > bloque.fecha_fin_vigencia:
+        return
+    detalle = ''
+    if bloque.fecha_fin_vigencia != fecha:
+        detalle = f' Repite: {bloque.get_frecuencia_display().lower()}.'
+        if bloque.fecha_fin_vigencia:
+            detalle += f' Hasta el {bloque.fecha_fin_vigencia:%d/%m/%Y}.'
+    avisar_asignacion(bloque.profesional_interno or bloque.profesional_asignado_temporal,
+                      fecha, bloque.consultorio, bloque.hora_inicio, bloque.hora_fin, detalle=detalle)
+
 
 # Estado previo del bloque (capturado en pre_save para comparar en post_save)
 _bloque_estado_previo = {}
@@ -89,6 +109,7 @@ def bloque_horario_post_save(sender, instance, created, **kwargs):
                 fecha_hasta=instance.fecha_fin_vigencia,
                 notas=f'{instance.get_dia_semana_display()} | Frecuencia: {frecuencia}.{referencia}',
             )
+            _avisar_bloque_residente(instance)
         return
 
     previo = _bloque_estado_previo.pop(instance.pk, None)
@@ -124,6 +145,7 @@ def bloque_horario_post_save(sender, instance, created, **kwargs):
                 f'Habilitar agenda de {instance.nombre_profesional()} en EGES.'
             ),
         )
+        _avisar_bloque_residente(instance)
         return
 
     # Bloque activo con cambio de profesional
@@ -138,6 +160,7 @@ def bloque_horario_post_save(sender, instance, created, **kwargs):
         )
 
         if profesional_cambio or horario_cambio:
+            _avisar_bloque_residente(instance)
             _crear_tarea(
                 accion=AccionEGES.REASIGNAR,
                 origen=OrigenTareaEGES.BLOQUE_MODIFICADO,
@@ -225,6 +248,9 @@ def ausencia_post_save(sender, instance, created, **kwargs):
             f'cubre a {instance.nombre_profesional_ausente()} el {instance.fecha_ausencia:%d/%m/%Y}. '
             'Reasignar en EGES y verificar que la agenda del reemplazo quede habilitada.'
         )
+        avisar_asignacion(instance.residente_asignado or instance.reemplazo_interno,
+                          instance.fecha_ausencia, bloque.consultorio,
+                          bloque.hora_inicio, bloque.hora_fin, cobertura=True)
         # Una sola instrucción vigente. Una tarea ya ejecutada conserva su historial.
         actualizadas = pendientes.update(
             accion=AccionEGES.REASIGNAR,

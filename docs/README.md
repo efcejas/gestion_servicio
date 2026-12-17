@@ -4,6 +4,8 @@
 
 ## Punto de entrada recomendado
 
+- **[Guía de estilo UX](ux/guia-estilo.md)**: referencia común para pantallas, formularios, tarjetas, agendas y bandejas.
+
 ### Operación y despliegue
 
 - **[operativa/README.md](operativa/README.md)** - Índice de documentación operativa.

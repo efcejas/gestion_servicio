@@ -590,6 +590,16 @@ class BloqueHorario(models.Model):
         if self.estado == EstadoBloque.ACTIVO:
             from .utils import ConflictDetector
             ConflictDetector.validar_bloque(self)
+            ofertas = FranjaResidencia.objects.filter(
+                consultorio_id=self.consultorio_id, estado__in=('OFRECIDA', 'RESERVADA'),
+                fecha__gte=self.fecha_inicio_vigencia, inicio__lt=self.hora_fin,
+                fin__gt=self.hora_inicio, publicacion__plazo__gte=timezone.localdate(),
+            ).exclude(pk=getattr(self, '_franja_residencia_confirmada', None))
+            if self.fecha_fin_vigencia:
+                ofertas = ofertas.filter(fecha__lte=self.fecha_fin_vigencia)
+            if any(fecha.weekday() == self.dia_semana and self.esta_vigente(fecha)
+                   for fecha in ofertas.values_list('fecha', flat=True)):
+                raise ValidationError('El horario está publicado para residencia. Cerrá esa oferta antes de usar la franja.')
     
     def nombre_profesional(self):
         """Retorna el nombre del profesional (interno o externo)"""
@@ -1272,3 +1282,7 @@ class SolicitudAgendaExtra(models.Model):
         self.fecha_resolucion = timezone.now()
         self.observaciones_resolucion = observaciones
         self.save(update_fields=['estado', 'resuelto_por', 'fecha_resolucion', 'observaciones_resolucion'])
+
+
+# Modelos del tablero de planificación de residencia.
+from .residencia_models import FranjaResidencia, PropuestaBloqueResidencia, PublicacionResidencia  # noqa: E402,F401

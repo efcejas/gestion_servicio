@@ -701,3 +701,9 @@ except ImportError:
     # Solo mostrar warning en desarrollo local (no en Heroku)
     if not os.getenv('DYNO'):  # DYNO existe solo en Heroku
         print("[WARNING] settings_local.py no encontrado - usando solo configuración base")
+
+
+# Activar solo una vez configurado el transporte y verificados los usuarios.
+CONSULTORIOS_EMAIL_NOTIFICACIONES = config('CONSULTORIOS_EMAIL_NOTIFICACIONES', default=False, cast=bool)
+# ID de la cuenta personal de revisión (además de superusuarios).
+CONSULTORIOS_APROBADOR_RESIDENCIA_ID = config('CONSULTORIOS_APROBADOR_RESIDENCIA_ID', default=0, cast=int)

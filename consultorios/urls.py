@@ -3,11 +3,21 @@ URLs para la app consultorios.
 """
 
 from django.urls import path
-from . import views
+from . import residencia, residencia_propuestas, views
 
 app_name = 'consultorios'
 
 urlpatterns = [
+    path('residencia/', residencia.tablero, name='residencia'),
+    path('residencia/bloques/<int:pk>/horario/', residencia_propuestas.proponer_edicion, name='residencia_horario'),
+    path('residencia/propuestas/', residencia_propuestas.propuestas, name='residencia_propuestas'),
+    path('residencia/mis-propuestas/', residencia_propuestas.mis_propuestas, name='residencia_mis_propuestas'),
+    path('residencia/propuestas/<int:pk>/activar/', residencia_propuestas.activar_propuesta, name='residencia_propuesta_activar'),
+    path('residencia/propuestas/nueva/', residencia_propuestas.proponer, name='residencia_proponer'),
+    path('residencia/propuestas/<int:pk>/editar/', residencia_propuestas.editar_propuesta, name='residencia_propuesta_editar'),
+    path('residencia/propuestas/<int:pk>/resolver/', residencia_propuestas.resolver_propuesta, name='residencia_propuesta_resolver'),
+    path('residencia/franjas/<int:pk>/', residencia.resolver, name='residencia_resolver'),
+    path('residencia/tandas/<int:pk>/cerrar/', residencia.cerrar, name='residencia_cerrar'),
     # Dashboard principal
     path('', views.dashboard_consultorios, name='dashboard'),
 

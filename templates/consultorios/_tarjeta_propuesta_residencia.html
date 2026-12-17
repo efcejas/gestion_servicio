@@ -1,0 +1,98 @@
+<article aria-labelledby="propuesta-{{ p.pk }}" class="rounded-xl border border-gray-100 bg-white shadow-sm">
+  <header class="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 px-4 py-4 sm:px-5">
+    <div>
+      <p class="text-xs font-semibold uppercase tracking-wide text-emerald-800">
+        {% if p.bloque_original_id %}Cambio de horario{% else %}Bloque nuevo{% endif %}
+      </p>
+      <h3 id="propuesta-{{ p.pk }}" class="mt-1 text-lg font-bold text-slate-900">{{ p.consultorio }} · {{ p.get_anio_display }}</h3>
+      <p class="mt-1 text-sm text-slate-600">
+        {% if p.bloque_original_id %}Desde {% endif %}{{ p.fecha|date:"d/m/Y" }}
+        · {% if p.practica == 'ECO_GENERAL' %}Ecografía general{% elif p.practica == 'ECO_DOPPLER' %}Doppler{% else %}{{ p.practica }}{% endif %}
+      </p>
+      {% if puede_revisar %}
+        <p class="mt-1 text-xs text-slate-600">Solicitó {{ p.solicitada_por.get_full_name|default:p.solicitada_por.username }} el {{ p.creada_en|date:"d/m/Y" }}</p>
+      {% endif %}
+    </div>
+    <div class="text-sm">
+      {% if p.estado == 'PENDIENTE' %}
+        <span class="inline-block rounded-full bg-amber-100 px-3 py-1 font-semibold text-amber-900">{{ p.get_estado_display }}</span>
+      {% elif p.estado == 'APROBADA' %}
+        <span class="inline-block rounded-full bg-teal-100 px-3 py-1 font-semibold text-emerald-900">{{ p.get_estado_display }}</span>
+      {% elif p.estado == 'DEVUELTA' %}
+        <span class="inline-block rounded-full bg-blue-100 px-3 py-1 font-semibold text-blue-900">{{ p.get_estado_display }}</span>
+      {% else %}
+        <span class="inline-block rounded-full bg-slate-100 px-3 py-1 font-semibold text-slate-800">{{ p.get_estado_display }}</span>
+      {% endif %}
+      {% if p.resuelta_en %}<p class="mt-1 text-xs text-slate-600">Decisión: {{ p.resuelta_en|date:"d/m/Y" }}</p>{% endif %}
+    </div>
+  </header>
+
+  <div class="space-y-4 px-4 py-4 sm:px-5">
+    <dl class="grid gap-3 sm:grid-cols-2">
+      {% if p.bloque_original_id %}
+        <div class="rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <dt class="text-sm font-semibold text-slate-700">{% if p.estado == 'PENDIENTE' %}Horario vigente al proponer{% else %}Horario anterior{% endif %}</dt>
+          <dd class="mt-1 text-lg font-bold text-slate-900">{{ p.original.inicio|slice:":5" }}–{{ p.original.fin|slice:":5" }}</dd>
+        </div>
+      {% else %}
+        <div class="rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <dt class="text-sm font-semibold text-slate-700">Horario anterior</dt>
+          <dd class="mt-1 text-sm text-slate-700">No había un bloque en esa franja.</dd>
+        </div>
+      {% endif %}
+      <div class="rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+        <dt class="text-sm font-semibold text-emerald-900">Horario propuesto</dt>
+        <dd class="mt-1 text-lg font-bold text-emerald-900">{{ p.inicio|time:"H:i" }}–{{ p.fin|time:"H:i" }}</dd>
+      </div>
+    </dl>
+
+    {% if p.comentario %}
+      <p class="rounded-lg bg-slate-50 p-3 text-sm text-slate-800"><strong>Comentario de Jefatura:</strong> {{ p.comentario }}</p>
+    {% endif %}
+
+    {% if puede_revisar and p.estado == 'PENDIENTE' %}
+      <form class="space-y-3 border-t border-gray-100 pt-4" method="post" action="{% url 'consultorios:residencia_propuesta_resolver' p.pk %}">
+        {% csrf_token %}
+        <div>
+          <label class="block text-sm font-semibold text-slate-800" for="comentario-{{ p.pk }}">Comentario</label>
+          <textarea class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" id="comentario-{{ p.pk }}" name="comentario"
+                    maxlength="500" rows="2" aria-describedby="ayuda-comentario-{{ p.pk }}"></textarea>
+          <p id="ayuda-comentario-{{ p.pk }}" class="mt-1 text-xs text-slate-600">Es obligatorio si devolvés la propuesta.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button class="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800" name="accion" value="aprobar">Aprobar</button>
+          <button class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50" name="accion" value="devolver">Devolver para ajustar</button>
+          <button class="rounded-lg border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50" name="accion" value="rechazar">Rechazar</button>
+        </div>
+      </form>
+    {% elif not puede_revisar and p.estado == 'PENDIENTE' or not puede_revisar and p.estado == 'DEVUELTA' %}
+      <a class="inline-block rounded-lg border border-teal-200 px-3 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-50"
+         href="{% url 'consultorios:residencia_propuesta_editar' p.pk %}">Editar propuesta</a>
+    {% endif %}
+
+    {% if p.puede_activar %}
+      <section class="space-y-3 border-t border-gray-100 pt-4" aria-labelledby="asignacion-{{ p.pk }}">
+        <h4 id="asignacion-{{ p.pk }}" class="font-bold text-slate-900">Asignar la franja aprobada</h4>
+        <p class="text-sm text-slate-600">Podés ofrecerla al grupo o elegir un nombre directamente. Solo la asignación confirmada genera una tarea en EGeS.</p>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <form class="space-y-2 rounded-lg border border-slate-200 p-3" method="post" action="{% url 'consultorios:residencia_propuesta_activar' p.pk %}">
+            {% csrf_token %}
+            <label class="block text-sm font-semibold text-slate-800" for="plazo-{{ p.pk }}">Responder hasta</label>
+            <input class="block w-full rounded-md border border-slate-300 px-2 py-1 text-sm" type="date" id="plazo-{{ p.pk }}" name="plazo"
+                   value="{{ p.fecha|date:'Y-m-d' }}" max="{{ p.fecha|date:'Y-m-d' }}" required>
+            <button class="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800" name="accion" value="ofrecer">Ofrecer a {{ p.get_anio_display }}</button>
+          </form>
+          <form class="space-y-2 rounded-lg border border-slate-200 p-3" method="post" action="{% url 'consultorios:residencia_propuesta_activar' p.pk %}">
+            {% csrf_token %}
+            <label class="block text-sm font-semibold text-slate-800" for="residente-{{ p.pk }}">Residente</label>
+            <select id="residente-{{ p.pk }}" name="residente" class="block w-full rounded-md border border-slate-300 px-2 py-1 text-sm" required>
+              <option value="">Seleccionar residente</option>
+              {% for r in p.candidatos %}<option value="{{ r.pk }}">{{ r.get_full_name|default:r.username }}</option>{% endfor %}
+            </select>
+            <button class="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50" name="accion" value="asignar">Asignar con nombre</button>
+          </form>
+        </div>
+      </section>
+    {% endif %}
+  </div>
+</article>

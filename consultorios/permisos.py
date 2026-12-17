@@ -1,12 +1,15 @@
+from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import redirect
 
 GRUPO_ADMIN_CONSULTORIOS = 'Administración de Consultorios'
 GRUPO_REGISTRO_CONSULTORIOS = 'Registro de Consultorios'
 
+GRUPO_REFERENTE_CONSULTORIOS = 'Referente de Residencia (Consultorios)'
+
 CONSULTA = frozenset({
     'dashboard', 'grilla_semanal', 'lista', 'detalle', 'disponibilidad_dia',
-    'agenda_consultorio', 'agenda_consultorio_api', 'feriados_agenda_api',
+    'residencia', 'agenda_consultorio', 'agenda_consultorio_api', 'feriados_agenda_api',
 })
 GESTION = frozenset({
     'pantalla_buscar_franjas', 'buscar_disponibilidad', 'bloque_crear', 'bloque_editar',
@@ -15,7 +18,7 @@ GESTION = frozenset({
     'reportar_ausencia', 'resolver_ausencia', 'confirmar_cobertura', 'asignar_cobertura',
     'confirmar_cobertura_profesional', 'cerrar_sin_cobertura', 'reutilizar_franja',
     'ausencias_pendientes', 'ausencias_historial', 'bandeja_eges', 'historial_eges',
-    'tarea_eges_ejecutada', 'solicitudes_extra_lista', 'guia_administracion',
+    'residencia_resolver', 'residencia_cerrar', 'tarea_eges_ejecutada', 'solicitudes_extra_lista', 'guia_administracion',
 })
 GESTION_SOLO_LECTURA = frozenset({
     'ausencias_pendientes', 'ausencias_historial', 'bandeja_eges', 'historial_eges',
@@ -30,13 +33,26 @@ def _grupos_consultorios(user):
         return frozenset()
     if not hasattr(user, '_grupos_consultorios_cache'):
         user._grupos_consultorios_cache = frozenset(user.groups.filter(
-            name__in=(GRUPO_ADMIN_CONSULTORIOS, GRUPO_REGISTRO_CONSULTORIOS)
+            name__in=(GRUPO_ADMIN_CONSULTORIOS, GRUPO_REGISTRO_CONSULTORIOS, GRUPO_REFERENTE_CONSULTORIOS)
         ).values_list('name', flat=True))
     return user._grupos_consultorios_cache
 
 
 def es_administracion_consultorios(user):
     return GRUPO_ADMIN_CONSULTORIOS in _grupos_consultorios(user)
+
+
+def es_referente_consultorios(user):
+    return (
+        getattr(user, 'rol', None) in {'medico_residente', 'jefe_residentes', 'instructor_residentes'}
+        and GRUPO_REFERENTE_CONSULTORIOS in _grupos_consultorios(user)
+    )
+
+
+def puede_aprobar_propuesta_residencia(user):
+    return user.is_authenticated and user.is_active and (
+        user.is_superuser or user.pk == settings.CONSULTORIOS_APROBADOR_RESIDENCIA_ID
+    )
 
 
 def espera_acceso_consultorios(user):
@@ -57,6 +73,12 @@ class AlcanceConsultoriosMiddleware:
         if not user.is_authenticated or user.is_superuser:
             return None
         lectura = request.method in {'GET', 'HEAD', 'OPTIONS'}
+        if ruta.namespace == 'consultorios' and ruta.url_name in {
+            'residencia_propuestas', 'residencia_propuesta_resolver',
+        }:
+            if not puede_aprobar_propuesta_residencia(user):
+                raise PermissionDenied
+            return None
         if espera_acceso_consultorios(user):
             if ruta.view_name in CUENTA_PROPIA or ruta.view_name == 'consultorios:acceso_pendiente':
                 return None
@@ -71,12 +93,19 @@ class AlcanceConsultoriosMiddleware:
             if ruta.view_name in {'home', 'consultorios:acceso_pendiente'} and lectura:
                 return redirect('consultorios:dashboard')
             if ruta.namespace == 'consultorios':
-                if ruta.url_name in CONSULTA and lectura:
+                if ruta.url_name == 'residencia' or (ruta.url_name in CONSULTA and lectura):
                     return None
                 if ruta.url_name in GESTION and (ruta.url_name not in GESTION_SOLO_LECTURA or lectura):
                     return None
             raise PermissionDenied
+        if es_referente_consultorios(user) and ruta.namespace == 'consultorios':
+            if ruta.url_name in {'residencia', 'residencia_resolver', 'residencia_cerrar', 'residencia_horario', 'residencia_mis_propuestas', 'residencia_proponer', 'residencia_propuesta_editar', 'residencia_propuesta_activar'}:
+                return None
+            if ruta.url_name not in CONSULTA or not lectura:
+                raise PermissionDenied
         if user.rol == 'medico_residente' and ruta.namespace == 'consultorios':
+            if ruta.url_name == 'residencia_resolver' and request.method == 'POST':
+                return None
             if ruta.url_name not in CONSULTA or not lectura:
                 raise PermissionDenied
         return None

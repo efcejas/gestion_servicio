@@ -80,6 +80,8 @@ Leer la fuente especifica antes de tocar cada modulo:
 
 ## Frontend
 
+- Antes de crear o ajustar una pantalla, leer la [guía de estilo UX](../docs/ux/guia-estilo.md) y revisar la pantalla de referencia del módulo. Actualizar esa guía cuando se acuerde un patrón reusable.
+
 - Base portal/light: `base_tailwind.html`.
 - Base superuser/dark: `base_with_sidebar.html`.
 - Contenedor operativo estandar:

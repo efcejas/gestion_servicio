@@ -1,0 +1,20 @@
+{% extends 'consultorios/base_consultorios.html' %}
+{% block modulo_title %}Editar horario de residencia{% endblock %}
+{% block modulo_content %}
+<div class="mx-auto max-w-3xl space-y-4">
+  <header class="rounded-xl bg-gradient-to-r from-teal-600 to-teal-800 p-5 text-white shadow-lg">
+    <h1 class="text-2xl font-bold">Editar horario de residencia</h1>
+    <p>{{ bloque.consultorio }} · {{ bloque.get_dia_semana_display }} · {{ bloque.get_tipo_titular_display }}</p>
+  </header>
+  <form class="space-y-4 rounded-xl border bg-white p-5" method="post">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    <p>El cambio se aplica desde la fecha elegida a las próximas ocurrencias. Lo anterior queda igual.</p>
+    <div class="grid gap-3 sm:grid-cols-3">
+      {% for campo in form %}{% include 'consultorios/_campo_buscar_franjas.html' %}{% endfor %}
+    </div>
+    <button class="rounded-lg bg-teal-700 px-4 py-2 font-semibold text-white" type="submit">Guardar horario</button>
+    <a class="ml-3 text-teal-800 underline" href="{% url 'consultorios:grilla_semanal' %}">Volver a la grilla</a>
+  </form>
+</div>
+{% endblock %}

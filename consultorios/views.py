@@ -239,6 +239,9 @@ def usuario_puede_gestionar_bloques(user):
         return False
     if user.is_superuser or es_administracion_consultorios(user):
         return True
+    from .permisos import es_referente_consultorios
+    if es_referente_consultorios(user):
+        return False
     return user.rol in {
         'jefe_servicio',
         'administrativo',
@@ -1050,10 +1053,16 @@ def grilla_semanal(request):
         .values_list('bloque_id', 'fecha')
     )
 
-    consultorios_activos = (
+    consultorios_activos = list(
         Consultorio.objects.activos()
         .order_by('nombre')
     )
+
+    sala_param = request.GET.get('consultorio', '')
+    consultorio_filtro = next((c for c in consultorios_activos if str(c.pk) == sala_param), None)
+    consultorios_visibles = [consultorio_filtro] if consultorio_filtro else consultorios_activos
+    # Se calcula sobre todas las salas activas para mantener el color al filtrar.
+    colores_por_sala = {c.pk: numero % 8 for numero, c in enumerate(consultorios_activos)}
 
     todos_bloques = (
         BloqueHorario.objects.activos()
@@ -1062,6 +1071,9 @@ def grilla_semanal(request):
         .select_related('profesional_interno', 'profesional_externo', 'profesional_asignado_temporal')
         .order_by('hora_inicio')
     )
+
+    if consultorio_filtro:
+        todos_bloques = todos_bloques.filter(consultorio=consultorio_filtro)
 
     bloques_vigentes_semana = [
         bloque
@@ -1087,8 +1099,10 @@ def grilla_semanal(request):
     profesionales_filtro &= {valor for valor, _ in profesionales_disponibles}
     profesional_filtro = next(iter(profesionales_filtro)) if len(profesionales_filtro) == 1 and not solo_residentes else ''
     filtro_activo = bool(profesionales_filtro or solo_residentes)
+    from .permisos import es_referente_consultorios
+    libres_para_residencia = solo_residentes and not profesionales_filtro and es_referente_consultorios(request.user)
     if filtro_activo:
-        mostrar_libres = False
+        mostrar_libres = libres_para_residencia
     titulares_residentes = {
         TipoTitularBloque.RESIDENTE_R1, TipoTitularBloque.RESIDENTE_R2,
         TipoTitularBloque.RESIDENTE_R3, TipoTitularBloque.RESIDENTE_R4,
@@ -1102,7 +1116,9 @@ def grilla_semanal(request):
     )
     colores_por_profesional = {}
     indice = {}
+    indice_ocupacion = {}
     for bloque in bloques_vigentes_semana:
+        indice_ocupacion.setdefault((bloque.consultorio_id, bloque.dia_semana), []).append(bloque)
         if profesionales_filtro and _filtro_profesional_bloque(bloque) not in profesionales_filtro:
             continue
         if solo_residentes and not (
@@ -1133,12 +1149,49 @@ def grilla_semanal(request):
 
     dias = list(DiaSemana)
 
+    from .permisos import puede_aprobar_propuesta_residencia
+    from .residencia_models import PropuestaBloqueResidencia
+    pendientes_residencia = {}
+    aprueba_propuestas = puede_aprobar_propuesta_residencia(request.user)
+    if aprueba_propuestas or es_referente_consultorios(request.user):
+        qs = PropuestaBloqueResidencia.objects.filter(
+            fecha__range=(semana_inicio, semana_fin), estado='PENDIENTE',
+        )
+        if not aprueba_propuestas:
+            qs = qs.filter(solicitada_por=request.user)
+        if consultorio_filtro:
+            qs = qs.filter(consultorio=consultorio_filtro)
+        for propuesta in qs:
+            pendientes_residencia.setdefault(
+                (propuesta.consultorio_id, propuesta.fecha), [],
+            ).append({'tipo': 'propuesta', 'propuesta': propuesta})
+
     grilla = []
-    for consultorio in consultorios_activos:
+    for consultorio in consultorios_visibles:
         dias_fila = []
         for dia in dias:
             bloques_celda = indice.get((consultorio.pk, dia.value), [])
+            fecha_celda = semana_inicio + timedelta(days=dia.value)
+            if mostrar_libres:
+                ocupacion = indice_ocupacion.get((consultorio.pk, dia.value), [])
+                visibles = {bloque.pk for bloque in bloques_celda}
+                items_temporales = []
+                for item in _construir_items_celda(ocupacion):
+                    if item['tipo'] == 'libre':
+                        item['hora_fin'] = min(item['hora_fin'], time(20, 0))
+                        if item['hora_inicio'] >= item['hora_fin']:
+                            continue
+                    elif item['bloque'].pk not in visibles:
+                        item['tipo'] = 'ocupado'
+                    items_temporales.append(item)
+            else:
+                items_temporales = [{'tipo': 'bloque', 'bloque': bloque} for bloque in bloques_celda]
+            if not profesionales_filtro:
+                items_temporales.extend(pendientes_residencia.get((consultorio.pk, fecha_celda), []))
             dias_fila.append({
+                'fecha_iso': fecha_celda.isoformat(),
+                'propuestas_vigentes': fecha_celda >= hoy,
+                'items_temporales': items_temporales,
                 'dia': dia,
                 'dia_value': dia.value,
                 'bloques': bloques_celda,
@@ -1148,6 +1201,7 @@ def grilla_semanal(request):
             })
         grilla.append({
             'consultorio': consultorio,
+            'sala_color': colores_por_sala[consultorio.pk],
             'dias': dias_fila,
         })
 
@@ -1165,6 +1219,8 @@ def grilla_semanal(request):
 
     params_base = QueryDict(mutable=True)
     params_base['fecha'] = fecha_referencia.isoformat()
+    if consultorio_filtro:
+        params_base['consultorio'] = str(consultorio_filtro.pk)
     if mostrar_libres:
         params_base['libres'] = '1'
     params_base.setlist('profesional', sorted(profesionales_filtro))
@@ -1190,10 +1246,13 @@ def grilla_semanal(request):
 
     context = {
         'grilla': grilla,
+        'consultorios_disponibles': consultorios_activos,
+        'consultorio_filtro': consultorio_filtro,
         'calendarios_feriados': calendarios,
         'url_fuente_feriados': URL_FUENTE,
         'dias_cabecera': dias_cabecera,
         'mostrar_libres': mostrar_libres,
+        'libres_para_residencia': libres_para_residencia,
         'profesionales_disponibles': profesionales_disponibles,
         'profesionales_filtro': profesionales_filtro,
         'solo_residentes': solo_residentes,
@@ -1667,6 +1726,8 @@ def reutilizar_franja_ausencia(request, ausencia_pk):
             qs_i, qs_e = _profesionales_cobertura()
             qs_i = User.objects.filter(is_active=True, rol__in=(*_ROLES_REEMPLAZO_PROFESIONAL, 'medico_residente'))
             interno, externo = _profesional_confirmado(request, interno_qs=qs_i, externo_qs=qs_e)
+            if interno and interno.rol == 'medico_residente' and es_administracion_consultorios(request.user):
+                raise PermissionDenied
             if not (interno or externo) or not ausencia.practica_alternativa:
                 messages.error(request, 'Primero ofrecé la franja y elegí un profesional activo.')
                 return redirect(destino)
@@ -1730,7 +1791,7 @@ def resolver_ausencia(request, ausencia_pk):
         return redirect('consultorios:ausencias_historial')
     pendiente = ausencia.estado in _ESTADOS_AUSENCIA_PENDIENTE
     if pendiente and ocurrencia_gestionable(ausencia.bloque, ausencia.fecha_ausencia):
-        if ausencia.bloque.permite_cobertura_residente:
+        if ausencia.bloque.permite_cobertura_residente and not es_administracion_consultorios(request.user):
             try:
                 candidatos = sugerir_cobertura(ausencia.bloque, ausencia.fecha_ausencia, limite=None)['candidatos']
             except (SinResidentesDisponiblesError, BloqueNoCubreError) as exc:
@@ -1738,7 +1799,7 @@ def resolver_ausencia(request, ausencia_pk):
                     f'{exc} Si no conseguís un reemplazo habilitado, revisá si corresponde '
                     'deshabilitar la agenda original en EGeS.'
                 )
-        else:
+        elif not ausencia.bloque.permite_cobertura_residente:
             aviso = (
                 'Esta práctica no se cubre con residentes. Revisá su agenda en EGeS '
                 'y evaluá si la sala y el equipo se pueden usar para otra práctica.'
@@ -1767,6 +1828,8 @@ def resolver_ausencia(request, ausencia_pk):
         reutilizables_internos = User.objects.filter(
             is_active=True, rol__in=(*_ROLES_REEMPLAZO_PROFESIONAL, 'medico_residente'),
         ).order_by('last_name', 'first_name')
+        if es_administracion_consultorios(request.user):
+            reutilizables_internos = reutilizables_internos.exclude(rol='medico_residente')
         _, reutilizables_externos = _profesionales_cobertura()
     return render(request, 'consultorios/resolver_ausencia.html', {
         'ausencia': ausencia, 'candidatos': candidatos, 'aviso': aviso,
@@ -1798,7 +1861,7 @@ def confirmar_cobertura(request, ausencia_pk, residente_pk=None):
 
     with transaction.atomic():
         residente = get_object_or_404(User.objects.select_for_update(), pk=residente_pk, is_active=True)
-        if not residente.es_residente_activo():
+        if not residente.es_residente_activo() or es_administracion_consultorios(request.user):
             raise PermissionDenied
         ausencia = get_object_or_404(AusenciaCobertura.objects.select_for_update(), pk=ausencia_pk)
         if ausencia.archivado_prueba_en or ausencia.estado not in _ESTADOS_AUSENCIA_PENDIENTE:

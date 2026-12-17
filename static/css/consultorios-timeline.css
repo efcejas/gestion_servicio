@@ -1,0 +1,47 @@
+
+/* Una escala común para todos los días de la grilla. */
+.timeline-horas { display:none; }
+.timeline-lista { display:grid; gap:.3rem; }
+.timeline-detalle:not([open]) .timeline-acciones { display:none; }
+.timeline-resumen { cursor:pointer; list-style:none; border-radius:.35rem; padding:.2rem .35rem; font-size:.68rem; font-weight:600; }
+.timeline-resumen::-webkit-details-marker { display:none; }
+.timeline-hora, .timeline-nombre { display:block; line-height:1.08; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.timeline-libre { background:#ecfdf5; color:#065f46; border:1px dashed #86c7ab; }
+.timeline-ocupado { background:#e5e7eb; color:#475569; border:1px solid #cbd5e1; }
+.timeline-track { position:relative; min-width:0; }
+.timeline-activa .timeline-horas { position:relative; display:block; height:var(--timeline-height); margin-top:.65rem; color:#64748b; font-size:.65rem; }
+.timeline-marca { position:absolute; left:0; top:var(--marca-y); transform:translateY(-50%); font-variant-numeric:tabular-nums; }
+.timeline-activa [data-timeline-day] { padding-top:.65rem; }
+.timeline-activa .timeline-track {
+ height:var(--timeline-height);
+ background:repeating-linear-gradient(to bottom, #e2e8f0 0 1px, transparent 1px var(--timeline-hour));
+ border-bottom:1px solid #e2e8f0;
+}
+.timeline-activa .timeline-slot { position:absolute; top:var(--slot-y); height:var(--slot-h); left:var(--slot-x); width:var(--slot-w); padding:0 1px; z-index:1; }
+.timeline-activa .timeline-slot:has(details[open]) { z-index:8; }
+.timeline-activa .timeline-detalle { height:100%; }
+.timeline-activa .timeline-resumen { display:block; height:100%; box-sizing:border-box; overflow:hidden; }
+.timeline-activa .timeline-resumen:focus-visible { position:relative; overflow:visible; min-height:24px; outline:2px solid #6d28d9; outline-offset:1px; }
+.timeline-activa .timeline-slot-corto .timeline-nombre { display:none; }
+.timeline-activa .timeline-acciones { position:absolute; left:0; top:100%; min-width:13rem; max-width:16rem; padding:.55rem; background:#fff; border:1px solid #cbd5e1; border-radius:.5rem; box-shadow:0 8px 20px #1e293b35; }
+.timeline-activa td:nth-last-child(-n+2) .timeline-acciones { left:auto; right:0; }
+
+.timeline-activa .timeline-sala { padding-left:3rem; }
+.timeline-activa .timeline-sala .timeline-horas { position:absolute; top:.65rem; left:.55rem; margin-top:0; }
+.timeline-activa .timeline-marca:first-child { transform:none; }
+.timeline-activa .timeline-marca:last-child { transform:translateY(-100%); }
+
+.timeline-propuesta { background:#fffbeb; color:#92400e; border:1px dashed #d97706; }
+
+/* El color de sala acompaña al nombre, sin alterar colores de profesionales ni bloques. */
+.timeline-sala-nombre { display:inline-flex; align-items:flex-start; gap:.4rem; overflow-wrap:anywhere; }
+.timeline-sala-nombre > .timeline-sala-punto { margin-top:.22rem; }
+.timeline-sala-punto { display:inline-block; flex:none; width:.55rem; height:.55rem; border-radius:50%; background:var(--sala-color,#64748b); }
+.timeline-sala-color-0 { --sala-color:#147b76; }
+.timeline-sala-color-1 { --sala-color:#52689b; }
+.timeline-sala-color-2 { --sala-color:#8460a2; }
+.timeline-sala-color-3 { --sala-color:#a36532; }
+.timeline-sala-color-4 { --sala-color:#66814a; }
+.timeline-sala-color-5 { --sala-color:#a55672; }
+.timeline-sala-color-6 { --sala-color:#377b96; }
+.timeline-sala-color-7 { --sala-color:#866d54; }

@@ -31,6 +31,15 @@
 
         <div id="consultorios-subnav-scroll" class="flex items-center gap-1 h-10 overflow-x-auto scrollbar-hide scroll-smooth px-8">
 
+      {% if ver_plan_residencia %}
+      <a class="subnav-link {% if request.resolver_match.url_name == 'residencia' %}active{% endif %}" href="{% url 'consultorios:residencia' %}">Residencia</a>
+      {% endif %}
+      {% if aprueba_propuestas_residencia %}
+      <a class="subnav-link {% if request.resolver_match.url_name == 'residencia_propuestas' %}active{% endif %}" href="{% url 'consultorios:residencia_propuestas' %}">Aprobaciones de residencia</a>
+      {% endif %}
+      {% if edita_horario_residencia %}
+      <a class="subnav-link {% if request.resolver_match.url_name == 'residencia_mis_propuestas' %}active{% endif %}" href="{% url 'consultorios:residencia_mis_propuestas' %}">Mis propuestas</a>
+      {% endif %}
       {# Resumen #}
       <a href="{% url 'consultorios:dashboard' %}"
          class="subnav-link {% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}">

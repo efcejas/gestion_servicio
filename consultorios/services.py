@@ -32,6 +32,7 @@ from consultorios.models import (
     EstadoSolicitudExtra,
     ExcepcionBloque,
     FrecuenciaBloque,
+    FranjaResidencia,
     SolicitudAgendaExtra,
 )
 
@@ -137,6 +138,11 @@ def buscar_disponibilidad_bloque(*, dia_semana, hora_inicio, hora_fin,
         estado=EstadoSolicitudExtra.APROBADA, fecha_solicitada__in=fechas,
         hora_inicio__lt=hora_fin, hora_fin__gt=hora_inicio,
     ))
+    ofertas = list(FranjaResidencia.objects.filter(
+        estado__in=('OFRECIDA', 'RESERVADA'), fecha__in=fechas,
+        publicacion__plazo__gte=timezone.localdate(),
+        inicio__lt=hora_fin, fin__gt=hora_inicio,
+    ))
     # Las excepciones y las ausencias puntuales no se ofrecen como disponibilidad recurrente.
     resultados = []
     for consultorio in consultorios:
@@ -203,8 +209,15 @@ def buscar_disponibilidad_bloque(*, dia_semana, hora_inicio, hora_fin,
                 f'Agenda extra aprobada de {r.hora_inicio:%H:%M} a {r.hora_fin:%H:%M}.'
                 for r in reservas_dia
             )
-            libre_de_cruces = not (conflictos or reservas_dia)
-            libres = _franjas_libres(hora_inicio, hora_fin, conflictos + reservas_dia) if equipos else []
+            ofertas_dia = [o for o in ofertas
+                           if o.consultorio_id == consultorio.pk and o.fecha == fecha]
+            reservas_en_franja.update({('residencia', o.pk): o for o in ofertas_dia})
+            motivos.extend(
+                f'Franja publicada para R{o.anio} de {o.inicio:%H:%M} a {o.fin:%H:%M}.'
+                for o in ofertas_dia
+            )
+            libre_de_cruces = not (conflictos or reservas_dia or ofertas_dia)
+            libres = _franjas_libres(hora_inicio, hora_fin, conflictos + reservas_dia + ofertas_dia) if equipos else []
             estado = (
                 'bloqueado' if not libres else
                 'libre' if libre_de_cruces else 'parcial'
