@@ -31,7 +31,7 @@
       <span class="inline-flex items-center gap-1.5 text-emerald-700"><i class="fa-solid fa-plus-circle"></i>Hueco libre: crear bloque</span>
     </div>
     <p class="text-xs text-gray-500">
-      {% if puede_gestionar_bloques %}Clic en un hueco para crear un bloque. Clic en un evento para editarlo.{% else %}Clic en un evento para ver el detalle.{% endif %}
+      {% if puede_gestionar_bloques %}Clic en un hueco para crear un bloque de planta. En cada evento aparecen las acciones disponibles.{% else %}Clic en un evento para ver el detalle.{% endif %}
     </p>
   </div>
   <div id="agenda-leyenda-profesionales" class="mb-4 hidden flex-wrap items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm">
@@ -319,13 +319,14 @@
         if (info.event.extendedProps.cancelado) detalle.textContent += ' · Reserva conservada';
         wrapper.appendChild(nombre);
         wrapper.appendChild(detalle);
-        if (puedeGestionar) {
+        if (info.event.extendedProps.puedeEditar || info.event.extendedProps.ausenciaUrl || puedeMigrar) {
           const acciones = document.createElement('div');
           acciones.className = 'agenda-acciones';
           const siguiente = encodeURIComponent(window.location.href);
-          const enlaces = [
+          const enlaces = [];
+          if (info.event.extendedProps.puedeEditar) enlaces.push(
             { clase: 'fa-solid fa-pen-to-square', titulo: 'Editar', url: `/consultorios/bloques/${info.event.extendedProps.bloqueId}/editar/?next=${siguiente}` },
-          ];
+          );
           if (info.event.extendedProps.ausenciaUrl) {
             enlaces.unshift({ clase: 'fa-solid fa-user-xmark', titulo: 'Ver ausencia',
               url: info.event.extendedProps.ausenciaUrl });
@@ -361,16 +362,17 @@
       },
       eventClick: function (info) {
         info.jsEvent.preventDefault();
-        if (puedeGestionar && info.event.extendedProps.ausenciaUrl) {
+        if (info.event.extendedProps.ausenciaUrl) {
           window.location.href = info.event.extendedProps.ausenciaUrl;
           return;
         }
-        const destino = puedeGestionar
+        const puedeEditar = info.event.extendedProps.puedeEditar;
+        const destino = puedeEditar
           ? `/consultorios/bloques/${info.event.extendedProps.bloqueId}/editar/`
           : `/consultorios/${consultorioId}/dia/${info.event.start.getDay() === 0 ? 6 : info.event.start.getDay() - 1}/`;
         const separador = destino.includes('?') ? '&' : '?';
         window.location.href = destino + separador
-          + (puedeGestionar ? 'next=' + encodeURIComponent(window.location.href) : 'fecha=' + fechaLocal(info.event.start));
+          + (puedeEditar ? 'next=' + encodeURIComponent(window.location.href) : 'fecha=' + fechaLocal(info.event.start));
       },
       dateClick: function (info) {
         if (!puedeGestionar) return;

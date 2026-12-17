@@ -14,14 +14,13 @@
 .timeline-activa [data-timeline-day] { padding-top:.65rem; }
 .timeline-activa .timeline-track {
  height:var(--timeline-height);
- background:repeating-linear-gradient(to bottom, #e2e8f0 0 1px, transparent 1px var(--timeline-hour));
  border-bottom:1px solid #e2e8f0;
 }
 .timeline-activa .timeline-slot { position:absolute; top:var(--slot-y); height:var(--slot-h); left:var(--slot-x); width:var(--slot-w); padding:0 1px; z-index:1; }
 .timeline-activa .timeline-slot:has(details[open]) { z-index:8; }
 .timeline-activa .timeline-detalle { height:100%; }
 .timeline-activa .timeline-resumen { display:block; height:100%; box-sizing:border-box; overflow:hidden; }
-.timeline-activa .timeline-resumen:focus-visible { position:relative; overflow:visible; min-height:24px; outline:2px solid #6d28d9; outline-offset:1px; }
+.timeline-activa .timeline-resumen:focus-visible { outline:2px solid #6d28d9; outline-offset:1px; }
 .timeline-activa .timeline-slot-corto .timeline-nombre { display:none; }
 .timeline-activa .timeline-acciones { position:absolute; left:0; top:100%; min-width:13rem; max-width:16rem; padding:.55rem; background:#fff; border:1px solid #cbd5e1; border-radius:.5rem; box-shadow:0 8px 20px #1e293b35; }
 .timeline-activa td:nth-last-child(-n+2) .timeline-acciones { left:auto; right:0; }
@@ -45,3 +44,49 @@
 .timeline-sala-color-5 { --sala-color:#a55672; }
 .timeline-sala-color-6 { --sala-color:#377b96; }
 .timeline-sala-color-7 { --sala-color:#866d54; }
+
+/* El estado operativo se lee en el bloque; el color no es la única señal. */
+.timeline-indicador { display:block; font-weight:800; line-height:1.12; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.timeline-resumen.timeline-estado-reemplazo, .timeline-leyenda.timeline-estado-reemplazo { background:#ffedd5; color:#7c2d12; border-color:#c2410c; }
+.timeline-resumen.timeline-estado-cobertura, .timeline-leyenda.timeline-estado-cobertura { background:#d1fae5; color:#064e3b; border-color:#047857; }
+.timeline-resumen.timeline-estado-alternativa { background:#e0f2fe; color:#0c4a6e; border-color:#0369a1; }
+.timeline-resumen.timeline-estado-cerrada { background:#e2e8f0; color:#334155; border-color:#64748b; }
+.timeline-resumen.timeline-estado-apta .timeline-indicador, .timeline-leyenda.timeline-estado-apta { color:#334155; }
+.timeline-leyenda { padding:.1rem .35rem; border:1px solid transparent; border-radius:.25rem; font-weight:700; }
+
+/* Jerarquía de la tarjeta flotante aplicada al bloque fijo, sin alterar su duración. */
+.timeline-bloque-fijo { padding:.28rem .4rem; --timeline-punto-ancho:.42rem; --timeline-punto-gap:.35rem; }
+.timeline-bloque-fijo .timeline-titular { display:flex; align-items:center; min-width:0; gap:var(--timeline-punto-gap); }
+.timeline-bloque-fijo .timeline-profesional-punto { display:block; width:var(--timeline-punto-ancho); height:var(--timeline-punto-ancho); flex:none; border-radius:50%; }
+.timeline-bloque-fijo .timeline-nombre { color:#0f172a; font-size:.74rem; font-weight:700; line-height:1.2; }
+.timeline-bloque-fijo .timeline-hora { margin-left:calc(var(--timeline-punto-ancho) + var(--timeline-punto-gap)); color:#475569; font-size:.66rem; font-weight:500; line-height:1.2; font-variant-numeric:tabular-nums; }
+.timeline-bloque-fijo > .timeline-indicador { margin:.22rem 0 0 calc(var(--timeline-punto-ancho) + var(--timeline-punto-gap)); font-size:.65rem; }
+.timeline-bloque-fijo.timeline-estado-apta .timeline-indicador { color:#065f46; }
+.timeline-activa .timeline-slot-corto .timeline-bloque-fijo .timeline-nombre { display:block; }
+
+
+.timeline-linea { position:absolute; inset-inline:0; top:var(--marca-y); height:1px; background:#e2e8f0; pointer-events:none; }
+.timeline-bloque-fijo:not(summary) { cursor:default; }
+.timeline-bloque-fijo .timeline-titular { align-items:flex-start; }
+.timeline-bloque-fijo .timeline-profesional-punto { margin-top:.25rem; }
+.timeline-bloque-fijo .timeline-nombre, .timeline-bloque-fijo .timeline-indicador { white-space:normal; overflow:visible; overflow-wrap:anywhere; }
+.timeline-bloque-fijo .timeline-nombre { flex:1; min-width:0; }
+.timeline-ver-acciones { flex:none; color:#334155; font-weight:700; }
+.timeline-dato { display:block; color:#334155; margin:.14rem 0 0 calc(var(--timeline-punto-ancho) + var(--timeline-punto-gap)); font-size:.64rem; line-height:1.15; overflow-wrap:anywhere; }
+.timeline-dato-tipo { color:#075985; font-weight:700; }
+.timeline-dato-frecuencia { color:#5b21b6; font-weight:700; }
+.timeline-dato-cobertura { color:#065f46; font-weight:700; }
+.timeline-dato-eges { color:#92400e; font-weight:700; }
+/* Si una ficha tiene texto excepcionalmente largo, no se corta ni invade otra hora. */
+.timeline-activa .timeline-bloque-fijo { overflow:auto; }
+.timeline-activa .timeline-acciones { display:grid; gap:.2rem; }
+/* Popover en la capa superior del navegador: no altera el tamano de la grilla. */
+.timeline-activa .timeline-acciones[popover] {
+ position:fixed; inset:auto; margin:0; box-sizing:border-box;
+ width:15rem; min-width:0; max-width:calc(100vw - 16px); overflow:auto;
+}
+.timeline-activa .timeline-acciones[popover]:not(:popover-open) { display:none; }
+.timeline-accion { display:block; border-radius:.3rem; padding:.38rem .5rem; color:#1e40af; font-size:.75rem; font-weight:600; }
+.timeline-accion:hover, .timeline-accion:focus-visible { background:#eff6ff; }
+.timeline-accion-aviso { color:#9a3412; }
+.timeline-accion-riesgo { color:#b91c1c; }

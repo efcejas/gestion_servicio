@@ -22,6 +22,9 @@ class CircuitoAusenciasTest(TestCase):
     def setUp(self):
         self.sala = Consultorio.objects.create(nombre='IM10 Demo')
         self.admin = User.objects.create_user(username='administrativa', rol='administrativo', perfil_completo=True)
+        # Las confirmaciones directas de un residente son de la jefatura;
+        # las administrativas operativas canalizan el caso por Residencia.
+        self.enterContext(self.settings(CONSULTORIOS_APROBADOR_RESIDENCIA_ID=self.admin.pk))
         self.medico = User.objects.create_user(username='profesional', rol='medico_staff', perfil_completo=True)
         self.residente = self._residente('reemplazo')
         self.bloque = BloqueHorario.objects.create(
@@ -70,16 +73,16 @@ class CircuitoAusenciasTest(TestCase):
         self.assertFalse(AusenciaCobertura.objects.exists())
 
     @patch('consultorios.views.feriados_en_periodo', return_value=([], []))
-    def test_administrativa_resuelve_desde_grilla_y_fullcalendar_sin_duplicar_eges(self, _feriados):
+    def test_jefatura_resuelve_desde_grilla_y_fullcalendar_sin_duplicar_eges(self, _feriados):
         self._reportar()
         ausencia = AusenciaCobertura.objects.get()
         url = reverse('consultorios:resolver_ausencia', args=[ausencia.pk])
         grilla = reverse('consultorios:grilla_semanal')
         r = self.client.get(grilla, {'fecha': self.fecha, 'libres': '1'})
-        self.assertContains(r, 'Ausente · necesita cobertura')
+        self.assertContains(r, 'Requiere reemplazo')
         self.assertContains(r, url)
-        self.assertNotContains(self.client.get(grilla, {'fecha': self.fecha + timedelta(days=7)}),
-                               'Ausente · necesita cobertura')
+        siguiente = self.client.get(grilla, {'fecha': self.fecha + timedelta(days=7)})
+        self.assertNotRegex(siguiente.content.decode(), r'timeline-bloque-fijo[^"]*timeline-estado-reemplazo')
         self.assertEqual(self._eventos(self.fecha)[0]['extendedProps']['ausenciaUrl'], url)
         dia = reverse('consultorios:disponibilidad_dia', args=[self.sala.pk, 0])
         self.assertContains(self.client.get(dia, {'fecha': self.fecha + timedelta(days=3)}),
@@ -98,7 +101,9 @@ class CircuitoAusenciasTest(TestCase):
         self.assertEqual(tarea_antes.accion, AccionEGES.REASIGNAR)
         self.assertEqual(tarea_antes.profesional_interno, self.residente)
         self.assertIn('Cobertura confirmada', self._eventos(self.fecha)[0]['title'])
-        self.assertContains(self.client.get(grilla, {'fecha': self.fecha}), 'Cubre: reemplazo')
+        cubierta = self.client.get(grilla, {'fecha': self.fecha})
+        self.assertContains(cubierta, 'class="timeline-nombre">reemplazo</span>')
+        self.assertContains(cubierta, '>Cobertura confirmada</span>')
 
         url_eges = reverse('consultorios:tarea_eges_ejecutada', args=[tarea_antes.pk])
         self.client.post(url_eges, {'accion_vista': AccionEGES.DESHABILITAR})

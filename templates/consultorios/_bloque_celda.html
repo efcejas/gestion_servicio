@@ -1,104 +1,25 @@
-<a href="{% if bloque.ausencia_ui and puede_gestionar_bloques %}{{ bloque.ausencia_ui.url }}{% else %}{% url 'consultorios:disponibilidad_dia' consultorio.pk bloque.dia_semana %}?fecha={{ bloque.fecha_columna|date:'Y-m-d' }}{% if profesional_filtro %}&profesional={{ profesional_filtro|urlencode }}{% endif %}{% endif %}"
-  id="bloque-{{ bloque.pk }}"
-  class="block px-2 py-1.5 rounded border {{ bg }} transition cursor-pointer {% if bloque.is_focus %}ring-2 ring-violet-500 ring-offset-2 shadow-lg{% endif %}"
-   title="{{ bloque.nombre_profesional }} · {{ bloque.hora_inicio|time:'H:i' }}-{{ bloque.hora_fin|time:'H:i' }}">
-
-  <div class="flex items-start gap-1.5">
-    <span class="mt-1 w-2 h-2 flex-shrink-0 rounded-full {{ dot }}"></span>
-    <div class="min-w-0">
-      <p class="text-xs font-medium text-gray-800 truncate leading-tight">
-        {{ bloque.ausencia_ui.alternativa_confirmada|default:bloque.nombre_profesional }}
-      </p>
-      {% if bloque.tipo_titular == 'R1' or bloque.tipo_titular == 'R2' or bloque.tipo_titular == 'R3' or bloque.tipo_titular == 'R4' %}
-        <p class="text-[10px] font-semibold text-sky-700 uppercase tracking-wide leading-tight">Blanda</p>
-      {% elif bloque.tipo_titular == 'JEFES_RES' %}
-        <p class="text-[10px] font-semibold text-slate-700 uppercase tracking-wide leading-tight">Dura</p>
-      {% endif %}
-      <p class="text-xs text-gray-500 leading-tight">
-        {{ bloque.hora_inicio|time:"H:i" }}–{{ bloque.hora_fin|time:"H:i" }}
-      </p>
-      {% if bloque.cancelado_fecha %}
-        <p class="text-xs font-semibold text-red-700">Cancelado solo este día</p>
-        <p class="text-[10px] text-gray-700">Reserva conservada; EGeS sin cambios</p>
-      {% endif %}
-      {% if bloque.ausencia_ui %}
-        <p class="text-xs font-semibold {% if bloque.ausencia_ui.cubridor %}text-emerald-800{% else %}text-amber-900{% endif %}">{{ bloque.ausencia_ui.etiqueta }}</p>
-        {% if bloque.ausencia_ui.practica_alternativa %}
-          <p class="text-xs text-gray-700">{{ bloque.ausencia_ui.practica_alternativa }}</p>
-        {% endif %}
-        {% if bloque.ausencia_ui.cubridor %}
-          <p class="text-xs text-gray-700">Cubre: {{ bloque.ausencia_ui.cubridor }}</p>
-        {% endif %}
-      {% endif %}
-      {% if bloque.frecuencia == 'QUINCENAL' %}
-        <span class="inline-block mt-0.5 text-[10px] font-semibold text-violet-700 leading-none">cada 15 días</span>
-      {% endif %}
-      {% if bloque.permite_cobertura_residente %}
-        <span class="inline-block mt-0.5 text-xs text-green-700 font-medium leading-none">cobertura</span>
-      {% endif %}
-    </div>
-  </div>
-
-</a>
-{% if edita_horario_residencia and not bloque.profesional_asignado_temporal_id and not bloque.cancelado_fecha and not bloque.ausencia_ui %}
-  {% if bloque.tipo_titular == 'R1' or bloque.tipo_titular == 'R2' or bloque.tipo_titular == 'R3' or bloque.tipo_titular == 'R4' %}
-    <a class="mt-1 inline-flex rounded border border-teal-200 bg-teal-50 px-2 py-1 text-xs font-semibold text-teal-800" href="{% url 'consultorios:residencia_horario' bloque.pk %}?fecha={{ bloque.fecha_columna|date:'Y-m-d' }}">Editar horario</a>
-  {% endif %}
+{% if bloque.puede_proponer_horario %}
+  <a href="{% url 'consultorios:residencia_horario' bloque.pk %}?fecha={{ bloque.fecha_columna|date:'Y-m-d' }}" class="timeline-accion">Proponer cambio de horario</a>
 {% endif %}
 {% if bloque.url_eges_pendiente %}
-  <a href="{{ bloque.url_eges_pendiente }}"
-     class="mt-1 inline-flex rounded border border-amber-300 bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-950 underline">
-    Pendiente en EGeS · Ver tarea
-  </a>
+  <a href="{{ bloque.url_eges_pendiente }}" class="timeline-accion">Ver tarea en EGeS</a>
 {% endif %}
-{% if puede_gestionar_bloques and bloque.feriado_fecha and not bloque.cancelado_fecha and not bloque.ausencia_ui %}
-  <div class="mt-1 flex flex-wrap gap-2 text-xs">
-    <a href="{% url 'consultorios:grilla_semanal' %}?fecha={{ bloque.fecha_columna|date:'Y-m-d' }}" class="text-gray-600 underline">Mantener agenda</a>
-    <a href="{% url 'consultorios:cancelar_ocurrencia_feriado' bloque.pk %}?fecha={{ bloque.fecha_columna|date:'Y-m-d' }}" class="text-red-700 underline">Cancelar solo ese día</a>
-  </div>
-{% endif %}
-{% if puede_gestionar_bloques %}
-  <div class="mt-1 flex items-center gap-1.5 text-xs">
-    {% if bloque.ausencia_ui and not bloque.ausencia_ui.cubridor and not bloque.ausencia_ui.cerrada_sin_cobertura %}
-      <a class="text-amber-900 underline" href="{{ bloque.ausencia_ui.url }}">Resolver ausencia</a>
-    {% elif not bloque.cancelado_fecha and not bloque.ausencia_ui %}
-    {% if bloque.profesional_interno_id or bloque.profesional_externo_id %}
-      <a href="{% url 'consultorios:reportar_ausencia' bloque.pk %}?fecha={{ bloque.fecha_columna|date:'Y-m-d' }}"
-         class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-orange-50 text-orange-700 hover:bg-orange-100 hover:text-orange-800 transition"
-         title="Reportar ausencia — {{ bloque.nombre_profesional }}">
-        <i class="fa-solid fa-user-xmark text-[11px]"></i>
-      </a>
-    {% endif %}
+{% if bloque.puede_cancelar_feriado %}
+  <a href="{% url 'consultorios:grilla_semanal' %}?fecha={{ bloque.fecha_columna|date:'Y-m-d' }}" class="timeline-accion">Mantener agenda</a>
 
-    {% endif %}
-    <details class="group relative">
-      <summary class="list-none inline-flex items-center justify-center w-6 h-6 rounded-full bg-blue-50 text-blue-700 hover:bg-blue-100 hover:text-blue-800 transition cursor-pointer" style="list-style: none;">
-        <i class="fa-solid fa-clone text-[11px]"></i>
-      </summary>
-      <div class="absolute left-0 top-full z-20 mt-1 min-w-[148px] rounded-lg border border-blue-100 bg-white p-2 shadow-lg space-y-1">
-        <a href="{% url 'consultorios:bloque_crear' %}?copiar_de={{ bloque.pk }}"
-           class="block rounded px-2 py-1 text-blue-700 hover:bg-blue-50 hover:text-blue-900 leading-tight"
-           title="Duplicar bloque — {{ bloque.nombre_profesional }}">
-          Mismo destino
-        </a>
-        <a href="{% url 'consultorios:bloque_crear' %}?copiar_de={{ bloque.pk }}&limpiar_destino=1"
-           class="block rounded px-2 py-1 text-indigo-700 hover:bg-indigo-50 hover:text-indigo-900 leading-tight"
-           title="Duplicar en otro consultorio — {{ bloque.nombre_profesional }}">
-          Otro consultorio
-        </a>
-      </div>
-    </details>
-    {% if request.user.is_superuser %}
-      <a href="{% url 'consultorios:migrar_agenda' bloque.pk %}"
-         class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-violet-50 text-violet-700 hover:bg-violet-100 hover:text-violet-800 transition"
-         title="Migrar agenda — {{ bloque.nombre_profesional }}">
-        <i class="fa-solid fa-right-left text-[11px]"></i>
-      </a>
-      <a href="{% url 'consultorios:bloque_eliminar' bloque.pk %}"
-         class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-red-50 text-red-700 hover:bg-red-100 hover:text-red-800 transition"
-         title="Eliminar bloque — {{ bloque.nombre_profesional }}">
-        <i class="fa-solid fa-trash text-[11px]"></i>
-      </a>
-    {% endif %}
-  </div>
+  <a href="{% url 'consultorios:cancelar_ocurrencia_feriado' bloque.pk %}?fecha={{ bloque.fecha_columna|date:'Y-m-d' }}" class="timeline-accion timeline-accion-riesgo">Cancelar solo ese día</a>
+{% endif %}
+{% if bloque.puede_gestionar_ausencia %}
+  <a href="{{ bloque.ausencia_ui.url }}" class="timeline-accion">Gestionar ausencia</a>
+{% elif bloque.puede_reportar_ausencia %}
+  <a href="{% url 'consultorios:reportar_ausencia' bloque.pk %}?fecha={{ bloque.fecha_columna|date:'Y-m-d' }}" class="timeline-accion timeline-accion-aviso">Reportar ausencia</a>
+{% endif %}
+{% if bloque.puede_editar_en_grilla %}
+  <a href="{% url 'consultorios:bloque_editar' bloque.pk %}?next={{ request.get_full_path|urlencode }}" class="timeline-accion">Editar</a>
+  <a href="{% url 'consultorios:bloque_crear' %}?copiar_de={{ bloque.pk }}" class="timeline-accion">Duplicar bloque</a>
+  <a href="{% url 'consultorios:bloque_crear' %}?copiar_de={{ bloque.pk }}&amp;limpiar_destino=1" class="timeline-accion">Duplicar en otro consultorio</a>
+{% endif %}
+{% if request.user.is_superuser %}
+  <a href="{% url 'consultorios:migrar_agenda' bloque.pk %}" class="timeline-accion">Migrar agenda</a>
+  <a href="{% url 'consultorios:bloque_eliminar' bloque.pk %}" class="timeline-accion timeline-accion-riesgo">Eliminar</a>
 {% endif %}

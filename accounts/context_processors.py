@@ -358,6 +358,7 @@ def navbar_links(request):
                 i_banco(),
             ),
             group('Operativo', 'fa-briefcase-medical',
+                i_consultorios(),
                 i_liquidacion_registro(),
             ),
             group('Guardias', 'fa-shield-alt',
@@ -406,6 +407,7 @@ def navbar_links(request):
                 i_liquidacion_registro(),
                 i_liquidacion_registros(),
                 i_liquidacion_guardias(),
+                i_consultorios(),
             ),
         ] if g]
     elif user.rol == 'medico_staff':
@@ -414,6 +416,9 @@ def navbar_links(request):
                 i_protocolos(),
                 i_stock(),
                 i_novedades(),
+            ),
+            group('Operativo', 'fa-briefcase-medical',
+                i_consultorios(),
             ),
             group('Docencia', 'fa-graduation-cap',
                 i_clases(),
@@ -519,21 +524,19 @@ def consultorios_badges(request):
         return {}
 
     user = request.user
-    rol = getattr(user, 'rol', None)
-
     tareas_eges_pendientes = 0
     solicitudes_extra_pendientes = 0
 
     try:
-        from consultorios.permisos import es_administracion_consultorios
-        if user.is_superuser or rol in ('administrativo', 'jefe_servicio') or es_administracion_consultorios(user):
+        from consultorios.permisos import es_jefatura_consultorios, puede_operar_coberturas
+        if puede_operar_coberturas(user):
             from consultorios.models import TareaAgendaEGES, EstadoTareaEGES, SolicitudAgendaExtra, EstadoSolicitudExtra
             tareas_eges_pendientes = TareaAgendaEGES.objects.filter(
                 archivado_prueba_en__isnull=True,
                 estado=EstadoTareaEGES.PENDIENTE
             ).count()
 
-        if user.is_superuser or rol == 'jefe_servicio':
+        if es_jefatura_consultorios(user):
             from consultorios.models import SolicitudAgendaExtra, EstadoSolicitudExtra
             solicitudes_extra_pendientes = SolicitudAgendaExtra.objects.filter(
                 estado=EstadoSolicitudExtra.PENDIENTE

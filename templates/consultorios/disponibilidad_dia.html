@@ -84,7 +84,7 @@
                                         {% if bloque.cancelado_fecha %}
                                             <span class="text-xs font-semibold text-red-800">Cancelado solo este día</span>
                                         {% elif bloque.ausencia_ui %}
-                                            {% if puede_gestionar_bloques %}
+                                            {% if puede_operar_coberturas %}
                                                 <a class="text-xs font-semibold text-amber-900 underline" href="{{ bloque.ausencia_ui.url }}">{{ bloque.ausencia_ui.etiqueta }}</a>
                                             {% else %}
                                                 <span class="text-xs font-semibold text-amber-900">{{ bloque.ausencia_ui.etiqueta }}</span>
@@ -108,7 +108,7 @@
                                         {% elif bloque.tipo_titular == 'JEFES_RES' %}
                                             <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">Dura</span>
                                         {% endif %}
-                                        {% if puede_gestionar_bloques %}
+                                        {% if bloque.puede_editar_en_grilla %}
                                             <a href="{% url 'consultorios:bloque_editar' bloque.pk %}?next={{ request.get_full_path|urlencode }}"
                                                  class="text-xs text-blue-600 hover:underline">Editar</a>
                                             {% if request.user.is_superuser %}

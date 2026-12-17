@@ -89,7 +89,9 @@
     {% endif %}
 
     <p class="mb-4"><a class="underline text-blue-700" href="{% url 'consultorios:resolver_ausencia' ausencia.pk %}">Ver opciones y resolver esta fecha</a></p>
-    {% if candidatos %}
+    {% if administracion_consultorios %}
+      <a href="{% url 'consultorios:resolver_ausencia' ausencia.pk %}" class="text-teal-800 underline">Gestionar cobertura</a>
+    {% elif candidatos %}
       <h2 class="text-base font-semibold text-gray-800 mb-3">Candidatos sugeridos para cobertura</h2>
       <div class="space-y-3">
         {% for c in candidatos %}

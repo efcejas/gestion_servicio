@@ -1,0 +1,15 @@
+{% with ficha=bloque.ficha_grilla %}
+{% if acciones %}<summary{% else %}<div{% endif %} id="bloque-{{ bloque.pk }}"
+  class="timeline-resumen timeline-bloque-fijo border {{ bg }}{% if ficha.estado %} timeline-estado-{{ ficha.estado }}{% endif %}{% if bloque.is_focus %} ring-2 ring-violet-500{% endif %}">
+  <span class="timeline-titular">
+    <span class="timeline-profesional-punto {{ dot }}" aria-hidden="true"></span>
+    <span class="timeline-nombre">{{ ficha.nombre }}</span>
+    {% if acciones %}<span class="timeline-ver-acciones" aria-hidden="true">&hellip;</span><span class="sr-only">Acciones del bloque</span>{% endif %}
+  </span>
+  <span class="timeline-hora">{{ bloque.hora_inicio|time:"H:i" }}–{{ bloque.hora_fin|time:"H:i" }}</span>
+  {% if ficha.etiqueta %}<span class="timeline-indicador">{{ ficha.etiqueta }}</span>{% endif %}
+  {% for texto, clase in ficha.datos %}
+    <span class="timeline-dato{% if clase %} timeline-dato-{{ clase }}{% endif %}">{{ texto }}</span>
+  {% endfor %}
+{% if acciones %}</summary>{% else %}</div>{% endif %}
+{% endwith %}

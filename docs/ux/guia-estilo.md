@@ -63,6 +63,13 @@ Los colores deben consumirse mediante tokens `medical-*` o variables de tema. Ev
 - Para archivos, usar `request.FILES` y `multipart/form-data`; no confiar solo en `accept`.
 - No usar placeholders como reemplazo del label.
 
+### Ancho según el tipo de formulario
+
+- **Formulario de trabajo:** si tiene varias secciones, fechas y horarios o se usa con frecuencia, aprovechar el ancho del contenedor principal con `w-full min-w-0`. No agregar un `max-w-*` interno que achique toda la pantalla. Alinear cabecera, tarjetas y acciones con los mismos márgenes del módulo.
+- **Distribución interna:** una columna en celular; dos en pantallas intermedias y hasta tres en escritorio cuando sean campos cortos y relacionados. Los avisos, ayudas y textos largos pueden ocupar una fila completa sin estirar la lectura.
+- **Formulario breve o confirmación:** mantener ancho compacto cuando haya pocas decisiones. El ancho completo no es un requisito automático.
+- **Ejemplos:** «Publicar franjas» y «Proponer bloque» en Consultorios → Residencia usan el ancho del módulo; la información de aprobación queda arriba y no le quita una columna al formulario.
+
 ### Filtros compactos para bandejas operativas
 
 En listados con muchas opciones de filtrado, separar la búsqueda frecuente de
@@ -222,6 +229,11 @@ no una paleta nueva para el resto de la aplicación.
   cambio, comparar el horario vigente con el propuesto lado a lado en
   escritorio y apilado en móvil. El color acompaña etiquetas explícitas como
   «Pendiente», «Aprobada» o «Devuelta»; no reemplaza el texto.
+
+Los bloques fijos de la grilla muestran nombre, horario y toda la información
+operativa en líneas diferenciadas. Si una ficha corta necesita más lugar, ajustar
+ese tramo del eje compartido sin cambiar los horarios. El menú emergente contiene
+solo las acciones autorizadas; si no hay acciones, no aparece.
 
 ## Proceso de evolucion
 

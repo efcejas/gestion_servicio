@@ -9,7 +9,7 @@
     <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
       <div>
         <h1 class="text-3xl font-bold">Disponibilidad según agenda</h1>
-      {% if puede_gestionar_bloques %}
+      {% if puede_buscar_franjas %}
         <a href="{% url 'consultorios:pantalla_buscar_franjas' %}" class="mt-2 inline-flex rounded-lg border border-teal-600 bg-white px-3 py-2 text-sm font-semibold text-teal-800 hover:bg-teal-50">Buscar franjas disponibles</a>
       {% endif %}
         <p class="mt-1 text-teal-100">

@@ -8,6 +8,7 @@
 
 ### Operación y despliegue
 
+- **[Perfiles de Consultorios](operativa/perfiles-consultorios.md)**: permisos, alta y revocación por perfil.
 - **[operativa/README.md](operativa/README.md)** - Índice de documentación operativa.
 - **[operativa/README_colegiales_deploy.md](operativa/README_colegiales_deploy.md)** - Guía principal de deploy en Heroku.
 - **[operativa/CHECKLIST_DEPLOY_HEROKU.md](operativa/CHECKLIST_DEPLOY_HEROKU.md)** - Checklist corto antes y después del deploy.

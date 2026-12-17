@@ -1,76 +1,88 @@
-
 (() => {
   'use strict';
   const table = document.querySelector('[data-timeline]');
   if (!table) return;
-  const minutes = (value) => {
-    const match = /^(\d{2}):(\d{2})$/.exec(value);
-    if (!match) return NaN;
-    const [, h, m] = match;
-    return Number(h) * 60 + Number(m);
-  };
-  const items = [...table.querySelectorAll('[data-timeline-slot]')].map(el => ({
-    el, start:minutes(el.dataset.inicio), end:minutes(el.dataset.fin)
-  }));
-  if (items.some(({start, end}) => !Number.isFinite(start) || !Number.isFinite(end) || end <= start)) return;
-  const first = Math.floor(Math.min(8 * 60, ...items.map(x => x.start)) / 60) * 60;
-  const last = Math.ceil(Math.max(20 * 60, ...items.map(x => x.end)) / 60) * 60;
-  const hour = 62;
-  const px = (minute) => (minute * hour / 60) + 'px';
-  table.style.setProperty('--timeline-hour', hour + 'px');
-  table.style.setProperty('--timeline-height', px(last - first));
-  for (const scale of table.querySelectorAll('.timeline-horas')) {
-    for (let t = first; t <= last; t += 60) {
-      const label = document.createElement('span');
-      label.className = 'timeline-marca';
-      label.textContent = String(t / 60).padStart(2, '0') + ':00';
-      label.style.setProperty('--marca-y', px(t - first));
-      scale.append(label);
-    }
+  const canPopover = typeof HTMLElement.prototype.showPopover === 'function';
+  let active = null;
+  let frame = 0;
+
+  function closeMenu(restoreFocus = false) {
+    if (!active) return;
+    const {details, panel, summary} = active;
+    active = null;
+    if (panel.matches(':popover-open')) panel.hidePopover();
+    details.open = false;
+    if (restoreFocus) summary.focus({preventScroll: true});
   }
-  for (const track of table.querySelectorAll('.timeline-track')) {
-    const day = items.filter(x => x.el.parentElement === track).sort((a,b) => a.start - b.start || a.end - b.end);
-    let group = [], laneEnds = [], limit = -1;
-    const place = () => {
-      for (const entry of group) {
-        const {el, start, end, lane} = entry;
-        el.style.setProperty('--slot-y', px(start - first));
-        el.style.setProperty('--slot-h', px(end - start));
-        el.style.setProperty('--slot-x', (100 * lane / laneEnds.length) + '%');
-        el.style.setProperty('--slot-w', (100 / laneEnds.length) + '%');
-        if (end - start < 28) el.classList.add('timeline-slot-corto');
-      }
-    };
-    for (const entry of day) {
-      if (entry.start >= limit) { place(); group = []; laneEnds = []; }
-      let lane = laneEnds.findIndex(end => end <= entry.start);
-      if (lane < 0) lane = laneEnds.length;
-      entry.lane = lane;
-      laneEnds[lane] = entry.end;
-      group.push(entry);
-      limit = Math.max(limit, entry.end);
+
+  function placeMenu() {
+    if (!active) return;
+    const {anchor, panel} = active;
+    const gap = 6;
+    const edge = 8;
+    const viewport = document.documentElement;
+    const {clientWidth: width, clientHeight: height} = viewport;
+    const box = anchor.getBoundingClientRect();
+    if (box.bottom <= 0 || box.top >= height || box.right <= 0 || box.left >= width) {
+      closeMenu();
+      return;
     }
-    place();
+    panel.style.maxHeight = '';
+    const menuWidth = panel.offsetWidth;
+    const menuHeight = panel.offsetHeight;
+    const below = Math.max(0, height - box.bottom - gap - edge);
+    const above = Math.max(0, box.top - gap - edge);
+    const openAbove = menuHeight > below && above > below;
+    const available = openAbove ? above : below;
+    panel.style.maxHeight = Math.max(0, available) + 'px';
+    panel.style.left = Math.max(edge, Math.min(box.right - menuWidth, width - menuWidth - edge)) + 'px';
+    panel.style.top = (openAbove ? box.top - gap - panel.offsetHeight : box.bottom + gap) + 'px';
   }
-  table.classList.add('timeline-activa');
+
+  function schedulePlace(event) {
+    if (!active || (event.target instanceof Node && active.panel.contains(event.target)) || frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      placeMenu();
+    });
+  }
+
   table.addEventListener('toggle', event => {
-    if (!event.target.matches?.('.timeline-detalle') || !event.target.open) return;
-    for (const open of table.querySelectorAll('.timeline-detalle[open]')) if (open !== event.target) open.open = false;
+    const details = event.target;
+    if (!details.matches?.('.timeline-detalle')) return;
+    if (!details.open) {
+      if (active?.details === details) closeMenu();
+      return;
+    }
+    for (const open of table.querySelectorAll('.timeline-detalle[open]')) if (open !== details) open.open = false;
+    if (!canPopover) return;
+    if (active?.details === details) return;
+    closeMenu();
+    const panel = details.querySelector('.timeline-acciones');
+    const summary = details.querySelector('summary');
+    if (!panel || !summary) return;
+    panel.setAttribute('popover', 'manual');
+    active = {details, panel, summary, anchor: summary.querySelector('.timeline-ver-acciones') || summary};
+    panel.showPopover();
+    placeMenu();
   }, true);
+
   document.addEventListener('click', event => {
     for (const open of table.querySelectorAll('.timeline-detalle[open]')) if (!open.contains(event.target)) open.open = false;
   });
-  table.addEventListener('keydown', event => {
+  document.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
-    const open = event.target.closest('.timeline-detalle[open]');
+    if (active) {
+      event.preventDefault();
+      closeMenu(true);
+      return;
+    }
+    const open = event.target.closest?.('.timeline-detalle[open]');
     if (open) { open.open = false; open.querySelector('summary').focus(); }
   });
+  window.addEventListener('scroll', schedulePlace, {capture: true, passive: true});
+  window.addEventListener('resize', schedulePlace, {passive: true});
+
   const hashTarget = location.hash.startsWith('#bloque-') ? document.getElementById(location.hash.slice(1)) : null;
-  if (hashTarget) {
-    const details = hashTarget.closest('.timeline-detalle');
-    if (details) {
-      details.open = true;
-      requestAnimationFrame(() => details.scrollIntoView({block:'center',inline:'nearest'}));
-    }
-  }
+  if (hashTarget) requestAnimationFrame(() => hashTarget.scrollIntoView({block:'center',inline:'nearest'}));
 })();

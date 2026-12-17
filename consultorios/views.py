@@ -43,10 +43,14 @@ from .models import (
     TipoTitularBloque,
 )
 from .utils import ConflictDetector
-from .permisos import es_administracion_consultorios, GRUPO_REGISTRO_CONSULTORIOS
+from .permisos import (
+    es_administracion_consultorios, es_jefatura_consultorios, puede_editar_agenda_base,
+    puede_editar_bloque, puede_operar_coberturas, GRUPO_REGISTRO_CONSULTORIOS,
+)
 from accounts.views import UserRegisterView
 from django.contrib.auth.models import Group
 from .feriados import URL_FUENTE, feriados_en_periodo
+from .timeline import preparar_eje_semanal, preparar_ficha_semanal
 from .forms import BuscarDisponibilidadForm, BloqueHorarioForm, AusenciaCoberturaForm, ConsultorioForm, ProfesionalExternoForm
 from .forms import MigracionAgendaForm
 from .services import (
@@ -234,21 +238,7 @@ def _parse_fecha_operativa(valor):
 
 
 def usuario_puede_gestionar_bloques(user):
-    """Permisos para alta/edición de bloques en UI operativa."""
-    if not user.is_authenticated:
-        return False
-    if user.is_superuser or es_administracion_consultorios(user):
-        return True
-    from .permisos import es_referente_consultorios
-    if es_referente_consultorios(user):
-        return False
-    return user.rol in {
-        'jefe_servicio',
-        'administrativo',
-        'jefe_residentes',
-        'instructor_residentes',
-        'medico_staff',
-    }
+    return puede_editar_agenda_base(user)
 
 
 def _destino_retorno(request, destino_predeterminado):
@@ -266,12 +256,14 @@ class GestionBloquesMixin(LoginRequiredMixin, UserPassesTestMixin):
     """Restringe la gestión de bloques a perfiles operativos autorizados."""
 
     def test_func(self):
-        return usuario_puede_gestionar_bloques(self.request.user)
+        if self.model is BloqueHorario:
+            return puede_editar_agenda_base(self.request.user)
+        return es_jefatura_consultorios(self.request.user)
 
 
 @login_required
 def pantalla_buscar_franjas(request):
-    if not usuario_puede_gestionar_bloques(request.user):
+    if not (puede_editar_agenda_base(request.user) or puede_operar_coberturas(request.user)):
         raise PermissionDenied
     hoy = timezone.localdate()
     form = BuscarDisponibilidadForm(request.GET or None, initial={
@@ -294,13 +286,15 @@ def pantalla_buscar_franjas(request):
                     'hora_inicio': franja['inicio'], 'hora_fin': franja['fin'],
                     'desde_busqueda': '1',
                 })
+                if not puede_editar_agenda_base(request.user):
+                    continue
                 franja['crear_url'] = f"{reverse('consultorios:bloque_crear')}?{q}"
     return render(request, 'consultorios/buscar_franjas.html', {'form': form, 'resultado': resultado})
 
 
 @login_required
 def buscar_disponibilidad(request):
-    if not usuario_puede_gestionar_bloques(request.user):
+    if not (puede_editar_agenda_base(request.user) or puede_operar_coberturas(request.user)):
         raise PermissionDenied
     form = BuscarDisponibilidadForm(request.GET)
     if not form.is_valid():
@@ -366,6 +360,8 @@ class ConsultorioDetailView(LoginRequiredMixin, DetailView):
             )
             bloques = list(bloques_qs)
             bloques = [bloque for bloque in bloques if bloque.esta_vigente(hoy)]
+            for bloque in bloques:
+                bloque.puede_editar_en_grilla = puede_editar_bloque(self.request.user, bloque)
             
             # Calcular ocupación del día
             total_horas = sum(bloque.duracion_horas() for bloque in bloques)
@@ -408,6 +404,9 @@ class BloqueHorarioCreateView(GestionBloquesMixin, CreateView):
     form_class = BloqueHorarioForm
     template_name = 'consultorios/bloque_form.html'
 
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), 'solo_planta': not es_jefatura_consultorios(self.request.user)}
+
     def get_initial(self):
         initial = super().get_initial()
         copiar_de = self.request.GET.get('copiar_de')
@@ -427,6 +426,8 @@ class BloqueHorarioCreateView(GestionBloquesMixin, CreateView):
                     'equipo',
                 ).get(pk=copiar_de)
 
+                if not puede_editar_bloque(self.request.user, bloque_origen):
+                    raise PermissionDenied
                 initial.update({
                     'tipo_titular': bloque_origen.tipo_titular,
                     'profesional_asignado_temporal': bloque_origen.profesional_asignado_temporal_id,
@@ -512,7 +513,21 @@ class BloqueHorarioCreateView(GestionBloquesMixin, CreateView):
                 form.add_error(None, 'La franja ya no está libre para todas las fechas revisadas. Volvé a consultar antes de guardar.')
                 return self.form_invalid(form)
         form.instance.creado_por = self.request.user
-        return super().form_valid(form)
+        respuesta = super().form_valid(form)
+        bloque = self.object
+        inicio = bloque.fecha_inicio_vigencia
+        fecha = inicio + timedelta(days=(bloque.dia_semana - inicio.weekday()) % 7)
+        if bloque.frecuencia == FrecuenciaBloque.QUINCENAL and bloque.fecha_referencia_recurrencia:
+            fecha = bloque.fecha_referencia_recurrencia
+        grilla_url = None
+        if bloque.esta_vigente(fecha):
+            params = urlencode({'fecha': fecha.isoformat(), 'focus_bloque': bloque.pk})
+            grilla_url = f"{reverse('consultorios:grilla_semanal')}?{params}#bloque-{bloque.pk}"
+        self.request.session['consultorios_bloque_creado'] = {
+            'ruta': urlsplit(respuesta.url).path,
+            'grilla_url': grilla_url,
+        }
+        return respuesta
 
     def get_success_url(self):
         predeterminado = reverse(
@@ -537,7 +552,7 @@ class BloqueHorarioCreateView(GestionBloquesMixin, CreateView):
             context['franja_hora_inicio'] = hora_inicio
             context['franja_hora_fin'] = hora_fin
         context['next_url'] = self.request.GET.get('next') or self.request.POST.get('next', '')
-        if self.request.GET.get('desde_busqueda') == '1':
+        if self.request.GET.get('desde_busqueda') == '1' and es_jefatura_consultorios(self.request.user):
             context['alta_externa_url'] = reverse('consultorios:profesional_nuevo') + '?' + urlencode(
                 {'volver_bloque': self.request.get_full_path()}
             )
@@ -551,6 +566,15 @@ class BloqueHorarioUpdateView(GestionBloquesMixin, UpdateView):
     model = BloqueHorario
     form_class = BloqueHorarioForm
     template_name = 'consultorios/bloque_form.html'
+
+    def get_object(self, queryset=None):
+        bloque = super().get_object(queryset)
+        if not puede_editar_bloque(self.request.user, bloque):
+            raise PermissionDenied
+        return bloque
+
+    def get_form_kwargs(self):
+        return {**super().get_form_kwargs(), 'solo_planta': not es_jefatura_consultorios(self.request.user)}
 
     def get_success_url(self):
         predeterminado = reverse(
@@ -771,6 +795,7 @@ def disponibilidad_consultorio_dia(request, pk, dia_semana):
     ).values_list('bloque_id', flat=True))
     for bloque in bloques:
         bloque.cancelado_fecha = bloque.pk in cancelados
+        bloque.puede_editar_en_grilla = puede_editar_bloque(request.user, bloque)
         bloque.ausencia_ui = None if bloque.cancelado_fecha else ausencias.get((bloque.pk, fecha_referencia))
 
     # Calcular estadísticas
@@ -936,6 +961,16 @@ def agenda_consultorio_api(request, pk):
         fecha_fin - timedelta(days=1),
         request.GET.get('profesional', '').strip(),
     )
+    ids = {int(evento['id']) for evento in eventos}
+    editables = {
+        b.pk for b in BloqueHorario.objects.filter(pk__in=ids).select_related('profesional_interno')
+        if puede_editar_bloque(request.user, b)
+    } if puede_editar_agenda_base(request.user) else set()
+    for evento in eventos:
+        props = evento['extendedProps']
+        props['puedeEditar'] = int(evento['id']) in editables
+        if not puede_operar_coberturas(request.user):
+            props['ausenciaUrl'] = ''
     return JsonResponse(eventos, safe=False)
 
 
@@ -1134,6 +1169,7 @@ def grilla_semanal(request):
         )
         bloque.color_bg = estilos['bg']
         bloque.color_dot = estilos['dot']
+        bloque.puede_editar_en_grilla = puede_editar_bloque(request.user, bloque)
         bloque.is_focus = bloque.pk == focus_bloque_id
         bloque.fecha_columna = semana_inicio + timedelta(days=bloque.dia_semana)
         bloque.cancelado_fecha = (bloque.pk, bloque.fecha_columna) in excepciones
@@ -1144,6 +1180,25 @@ def grilla_semanal(request):
         )
 
         bloque.url_eges_pendiente = enlaces_eges.get((bloque.pk, bloque.fecha_columna), '')
+        bloque.ficha_grilla = preparar_ficha_semanal(bloque)
+        bloque.puede_proponer_horario = (
+            es_referente_consultorios(request.user)
+            and bloque.tipo_titular in {'R1', 'R2', 'R3', 'R4'}
+            and not (bloque.profesional_asignado_temporal_id or bloque.profesional_interno_id
+                     or bloque.profesional_externo_id or bloque.cancelado_fecha or bloque.ausencia_ui)
+        )
+        bloque.puede_cancelar_feriado = bool(es_jefatura_consultorios(request.user) and bloque.feriado_fecha
+                                             and not (bloque.cancelado_fecha or bloque.ausencia_ui))
+        bloque.puede_reportar_ausencia = bool(puede_operar_coberturas(request.user)
+            and (bloque.profesional_interno_id or bloque.profesional_externo_id)
+            and not (bloque.cancelado_fecha or bloque.ausencia_ui))
+        bloque.puede_gestionar_ausencia = bool(puede_operar_coberturas(request.user)
+                                              and bloque.ausencia_ui and bloque.ausencia_ui.get('url'))
+        bloque.tiene_acciones_grilla = any((
+            bloque.puede_proponer_horario, bloque.puede_cancelar_feriado, bloque.puede_reportar_ausencia,
+            bloque.puede_gestionar_ausencia, bloque.puede_editar_en_grilla, bloque.url_eges_pendiente,
+        ))
+
         key = (bloque.consultorio_id, bloque.dia_semana)
         indice.setdefault(key, []).append(bloque)
 
@@ -1246,6 +1301,7 @@ def grilla_semanal(request):
 
     context = {
         'grilla': grilla,
+        'timeline': preparar_eje_semanal(grilla),
         'consultorios_disponibles': consultorios_activos,
         'consultorio_filtro': consultorio_filtro,
         'calendarios_feriados': calendarios,
@@ -1283,7 +1339,7 @@ def grilla_semanal(request):
 
 @login_required
 def cancelar_ocurrencia_feriado(request, pk):
-    if not usuario_puede_gestionar_bloques(request.user):
+    if not es_jefatura_consultorios(request.user):
         raise PermissionDenied
     if request.method not in ('GET', 'POST'):
         return HttpResponseNotAllowed(['GET', 'POST'])
@@ -1324,7 +1380,7 @@ def cancelar_ocurrencia_feriado(request, pk):
 @login_required
 def asignacion_rapida_bloques(request):
     """Asignacion masiva de nombres para bloques genericos (R1-R4/Jefes)."""
-    if not usuario_puede_gestionar_bloques(request.user):
+    if not es_jefatura_consultorios(request.user):
         raise PermissionDenied
 
     bloques = list(
@@ -1456,7 +1512,7 @@ def reportar_ausencia(request, pk):
                             del rango, crea un registro por cada una y redirige a
                             la grilla con mensaje resumen.
     """
-    if not usuario_puede_gestionar_bloques(request.user):
+    if not puede_operar_coberturas(request.user):
         raise PermissionDenied
 
     bloque = get_object_or_404(
@@ -1537,7 +1593,7 @@ def reportar_ausencia(request, pk):
                         creadas += 1
                         if not es_rango:
                             ausencia = actual
-                        if b.permite_cobertura_residente:
+                        if b.permite_cobertura_residente and es_jefatura_consultorios(request.user):
                             try:
                                 propuesta = sugerir_cobertura(b, fecha)
                                 elegibles = propuesta['candidatos']
@@ -1644,7 +1700,7 @@ def _profesionales_cobertura():
 @require_POST
 @login_required
 def confirmar_cobertura_profesional(request, ausencia_pk):
-    if not (usuario_puede_gestionar_bloques(request.user) and _es_administrativo(request.user)):
+    if not puede_operar_coberturas(request.user):
         raise PermissionDenied
     destino = _url_gestion_ausencia(ausencia_pk)
     origen = get_object_or_404(AusenciaCobertura, pk=ausencia_pk, archivado_prueba_en__isnull=True)
@@ -1707,7 +1763,7 @@ def confirmar_cobertura_profesional(request, ausencia_pk):
 @require_POST
 @login_required
 def reutilizar_franja_ausencia(request, ausencia_pk):
-    if not (usuario_puede_gestionar_bloques(request.user) and _es_administrativo(request.user)):
+    if not puede_operar_coberturas(request.user):
         raise PermissionDenied
     destino = _url_gestion_ausencia(ausencia_pk)
     accion = request.POST.get('accion')
@@ -1780,7 +1836,7 @@ def reutilizar_franja_ausencia(request, ausencia_pk):
 
 @login_required
 def resolver_ausencia(request, ausencia_pk):
-    if not usuario_puede_gestionar_bloques(request.user):
+    if not puede_operar_coberturas(request.user):
         raise PermissionDenied
     ausencia = get_object_or_404(
         AusenciaCobertura.objects.select_related('bloque__consultorio', 'residente_asignado'),
@@ -1845,7 +1901,7 @@ def resolver_ausencia(request, ausencia_pk):
 @require_POST
 @login_required
 def confirmar_cobertura(request, ausencia_pk, residente_pk=None):
-    if not usuario_puede_gestionar_bloques(request.user):
+    if not es_jefatura_consultorios(request.user):
         raise PermissionDenied
 
     destino = _url_gestion_ausencia(ausencia_pk)
@@ -1907,7 +1963,7 @@ def confirmar_cobertura(request, ausencia_pk, residente_pk=None):
 @require_POST
 @login_required
 def cerrar_ausencia_sin_cobertura(request, ausencia_pk):
-    if not (usuario_puede_gestionar_bloques(request.user) and _es_administrativo(request.user)):
+    if not puede_operar_coberturas(request.user):
         raise PermissionDenied
     registrado = request.POST.get('eges_registrado') == '1'
     destino = _url_gestion_ausencia(ausencia_pk)
@@ -2052,7 +2108,7 @@ def archivo_prueba(request, tipo, pk):
 
 @login_required
 def ausencias_pendientes(request):
-    if not usuario_puede_gestionar_bloques(request.user):
+    if not puede_operar_coberturas(request.user):
         raise PermissionDenied
 
     ausencias = list(AusenciaCobertura.objects
@@ -2073,7 +2129,7 @@ def ausencias_pendientes(request):
 @login_required
 def ausencias_historial(request):
     """Historial completo de ausencias con filtros básicos."""
-    if not usuario_puede_gestionar_bloques(request.user):
+    if not puede_operar_coberturas(request.user):
         raise PermissionDenied
 
     estado_filter = request.GET.get('estado', '')
@@ -2154,7 +2210,7 @@ class ConsultorioUpdateView(GestionBloquesMixin, UpdateView):
 @login_required
 def profesionales_lista(request):
     """Lista de profesionales externos. Cualquier usuario logueado puede ver; solo gestores pueden editar."""
-    puede_gestionar = usuario_puede_gestionar_bloques(request.user)
+    puede_gestionar = es_jefatura_consultorios(request.user)
 
     profesionales = ProfesionalExterno.objects.order_by('apellido', 'nombre').annotate(
         total_bloques=Count('bloques_horarios'),
@@ -2240,19 +2296,11 @@ class ProfesionalExternoUpdateView(GestionBloquesMixin, UpdateView):
 # ---------------------------------------------------------------------------
 
 def _es_administrativo(user):
-    if not user.is_authenticated:
-        return False
-    if user.is_superuser:
-        return True
-    return es_administracion_consultorios(user) or getattr(user, 'rol', None) in {'administrativo', 'jefe_servicio'}
+    return puede_operar_coberturas(user)
 
 
 def _es_jefe_servicio(user):
-    if not user.is_authenticated:
-        return False
-    if user.is_superuser:
-        return True
-    return getattr(user, 'rol', None) == 'jefe_servicio'
+    return es_jefatura_consultorios(user)
 
 
 @login_required
@@ -2508,7 +2556,7 @@ def agendas_descubiertas(request):
     from datetime import timedelta
 
     user = request.user
-    if not (user.is_superuser or getattr(user, 'rol', None) == 'jefe_servicio'):
+    if not es_jefatura_consultorios(user):
         messages.error(request, 'No tienes permisos para ver agendas descubiertas.')
         return redirect('consultorios:dashboard')
 
@@ -2581,7 +2629,7 @@ def generar_tareas_eges_reasignacion(request):
     from datetime import timedelta
 
     user = request.user
-    if not (user.is_superuser or getattr(user, 'rol', None) == 'jefe_servicio'):
+    if not es_jefatura_consultorios(user):
         raise PermissionDenied
 
     semanas = int(request.POST.get('semanas', 4))
@@ -2665,7 +2713,7 @@ def generar_tareas_eges_reasignacion(request):
 def generar_tarea_eges_reasignacion_ausencia(request, pk):
     """Genera una tarea EGES puntual para una ausencia no cubrible por residentes."""
     user = request.user
-    if not (user.is_superuser or getattr(user, 'rol', None) == 'jefe_servicio'):
+    if not es_jefatura_consultorios(user):
         raise PermissionDenied
 
     ausencia = get_object_or_404(

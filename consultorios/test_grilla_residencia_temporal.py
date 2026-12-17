@@ -37,6 +37,12 @@ class GrillaResidenciaTemporalTest(TestCase):
         })
         self.assertContains(respuesta, 'consultorios-timeline.js')
         self.assertContains(respuesta, 'data-timeline-slot')
+        self.assertContains(respuesta, 'timeline-activa')
+        self.assertContains(respuesta, '--timeline-height:744.000px')
+        self.assertContains(respuesta, '--slot-y:372.000px;--slot-h:124.000px')
+        self.assertContains(respuesta, 'style="--marca-y:372.000px">14:00</span>')
+        html = respuesta.content.decode()
+        self.assertIn('consultorios-timeline.css', html.split('</head>', 1)[0])
         self.assertContains(respuesta, 'Proponer bloque')
         celda = respuesta.context['grilla'][0]['dias'][fecha.weekday()]
         items = celda['items_temporales']
@@ -103,3 +109,64 @@ class GrillaResidenciaTemporalTest(TestCase):
             [valor_prof],
         )
         self.assertEqual(BloqueHorario.objects.count(), 2)
+
+    def test_estado_y_quien_cubre_son_visibles_con_el_emergente_cerrado(self):
+        import re
+        from unittest.mock import patch
+
+        usuario = get_user_model().objects.create_superuser(
+            username='qa_grilla_estados', password=None, perfil_completo=True,
+        )
+        sala = Consultorio.objects.create(nombre='IM10 estados QA')
+        fecha = timezone.localdate() + timedelta(days=2)
+        bloques = [
+            BloqueHorario.objects.create(
+                consultorio=sala, dia_semana=fecha.weekday(), fecha_inicio_vigencia=fecha,
+                tipo_titular='R2', hora_inicio=time(hora), hora_fin=time(hora, 20),
+                frecuencia='QUINCENAL', fecha_referencia_recurrencia=fecha, permite_cobertura_residente=True,
+            )
+            for hora in (10, 11, 12)
+        ]
+        estados = {
+            (bloques[0].pk, fecha): {'etiqueta': 'Ausente'},
+            (bloques[1].pk, fecha): {'etiqueta': 'Cobertura confirmada', 'cubridor': 'Profesional de cobertura QA'},
+            (bloques[2].pk, fecha): {'etiqueta': 'Sin cobertura', 'cerrada_sin_cobertura': True},
+        }
+        self.client.force_login(usuario)
+        with patch('consultorios.views.feriados_en_periodo', return_value=([], [])), patch(
+            'consultorios.views.estados_ausencias_en_periodo', return_value=estados,
+        ):
+            respuesta = self.client.get(reverse('consultorios:grilla_semanal'), {'fecha': fecha.isoformat()})
+        self.assertEqual(respuesta.status_code, 200)
+        html = respuesta.content.decode()
+        resumenes = re.findall(r'<summary id="bloque-\d+"\s+class="timeline-resumen.*?</summary>', html, flags=re.S)
+        self.assertEqual(len(resumenes), 3)
+        self.assertIn('timeline-estado-reemplazo', resumenes[0])
+        self.assertIn('>Requiere reemplazo</span>', resumenes[0])
+        self.assertIn('timeline-estado-cobertura', resumenes[1])
+        self.assertIn('>Cobertura confirmada</span>', resumenes[1])
+        self.assertIn('>Profesional de cobertura QA</span>', resumenes[1])
+        self.assertIn('>Sin cobertura</span>', resumenes[2])
+        self.assertIn('>Blanda</span>', resumenes[1])
+        self.assertIn('>Cada 15 días</span>', resumenes[1])
+        self.assertIn('>Admite cobertura por residente</span>', resumenes[1])
+        paneles = re.findall(r'<div class="timeline-acciones">(.*?)</div>', html, flags=re.S)
+        self.assertEqual(len(paneles), 3)
+        self.assertTrue(all('Editar' in panel for panel in paneles))
+        self.assertTrue(all('timeline-nombre' not in panel and 'Cobertura confirmada' not in panel
+                            and 'Blanda' not in panel for panel in paneles))
+        lectura = get_user_model().objects.create_user(
+            username='qa_grilla_lectura', rol='medico_staff', perfil_completo=True,
+        )
+        self.client.force_login(lectura)
+        with patch('consultorios.views.feriados_en_periodo', return_value=([], [])), patch(
+            'consultorios.views.estados_ausencias_en_periodo', return_value=estados,
+        ):
+            respuesta = self.client.get(reverse('consultorios:grilla_semanal'), {'fecha': fecha.isoformat()})
+        self.assertContains(respuesta, 'Profesional de cobertura QA')
+        self.assertNotContains(respuesta, '<div class="timeline-acciones">')
+        self.assertIn('timeline-profesional-punto', resumenes[1])
+        self.assertLess(resumenes[1].index('class="timeline-nombre"'),
+                        resumenes[1].index('class="timeline-hora"'))
+        self.assertLess(resumenes[1].index('class="timeline-hora"'),
+                        resumenes[1].index('class="timeline-indicador"'))

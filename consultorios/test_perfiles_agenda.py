@@ -1,0 +1,112 @@
+from datetime import time, timedelta
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
+from django.test import TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from .models import BloqueHorario, Consultorio
+from .permisos import (
+    GRUPO_ADMIN_CONSULTORIOS, GRUPO_COORDINACION_CONSULTORIOS,
+    GRUPO_REFERENTE_CONSULTORIOS, GRUPO_REGISTRO_CONSULTORIOS,
+)
+
+
+class AlcanceAgendaConsultoriosTest(TestCase):
+    def setUp(self):
+        u = get_user_model()
+        self.planta = u.objects.create_user(username='planta_qa', rol='medico_staff', perfil_completo=True)
+        self.residente = u.objects.create_user(
+            username='r2_qa', rol='medico_residente', anio_residencia='R2', perfil_completo=True,
+        )
+        self.referente = u.objects.create_user(
+            username='r4_qa', rol='medico_residente', anio_residencia='R4', perfil_completo=True,
+        )
+        self.coordinadora = u.objects.create_user(username='coord_qa', rol='medico_staff', perfil_completo=True)
+        self.consulta = u.objects.create_user(username='consulta_qa', perfil_completo=True)
+        self.operativa = u.objects.create_user(username='operativa_qa', perfil_completo=True)
+        self.jefatura = u.objects.create_user(username='jefatura_perfiles_qa', rol='jefe_servicio', perfil_completo=True)
+        self.otro_jefe = u.objects.create_user(username='otro_jefe_perfiles_qa', rol='jefe_servicio', perfil_completo=True)
+        self.enterContext(self.settings(CONSULTORIOS_APROBADOR_RESIDENCIA_ID=self.jefatura.pk))
+        self.enterContext(patch('consultorios.views.feriados_en_periodo', return_value=([], [])))
+        for usuario, nombre in (
+            (self.consulta, GRUPO_REGISTRO_CONSULTORIOS),
+            (self.operativa, GRUPO_ADMIN_CONSULTORIOS),
+            (self.coordinadora, GRUPO_COORDINACION_CONSULTORIOS),
+            (self.referente, GRUPO_REFERENTE_CONSULTORIOS),
+        ):
+            usuario.groups.add(Group.objects.get(name=nombre))
+        self.sala = Consultorio.objects.create(nombre='Consultorio QA', ubicacion='Piso QA')
+        self.fecha = timezone.localdate() + timedelta(days=4)
+        datos = dict(consultorio=self.sala, dia_semana=self.fecha.weekday(), fecha_inicio_vigencia=self.fecha)
+        self.normal = BloqueHorario.objects.create(
+            profesional_interno=self.planta, hora_inicio=time(9), hora_fin=time(10), **datos,
+        )
+        self.generico = BloqueHorario.objects.create(
+            tipo_titular='R2', hora_inicio=time(10), hora_fin=time(11), **datos,
+        )
+        self.nominal = BloqueHorario.objects.create(
+            profesional_interno=self.residente, hora_inicio=time(11), hora_fin=time(12), **datos,
+        )
+
+    def url(self, nombre, *args):
+        return reverse('consultorios:' + nombre, args=args)
+
+    def test_lectura_incluye_quien_ocupa_y_no_permita_cambios(self):
+        for usuario in (self.planta, self.residente, self.consulta, self.otro_jefe):
+            self.client.force_login(usuario)
+            grilla = self.client.get(self.url('grilla_semanal'), {'fecha': self.fecha, 'libres': '1'})
+            self.assertContains(grilla, 'planta_qa')
+            self.assertContains(grilla, 'r2_qa')
+            self.assertContains(grilla, '>Libre</span>')
+            self.assertNotContains(grilla, self.url('bloque_crear'))
+            self.assertEqual(self.client.get(self.url('disponibilidad_dia', self.sala.pk, self.fecha.weekday())).status_code, 200)
+            self.assertEqual(self.client.post(self.url('bloque_editar', self.normal.pk), {}).status_code, 403)
+            self.assertEqual(self.client.get(self.url('ausencias_pendientes')).status_code, 403)
+            self.assertEqual(self.client.get(self.url('bandeja_eges')).status_code, 403)
+
+    def test_coordinacion_solo_agenda_de_planta(self):
+        self.client.force_login(self.coordinadora)
+        self.assertEqual(self.client.get(self.url('bloque_editar', self.normal.pk)).status_code, 200)
+        for bloque in (self.generico, self.nominal):
+            self.assertEqual(self.client.get(self.url('bloque_editar', bloque.pk)).status_code, 403)
+            self.assertEqual(self.client.post(self.url('bloque_editar', bloque.pk), {}).status_code, 403)
+        datos = {
+            'consultorio': self.sala.pk, 'tipo_titular': 'NOMINAL', 'profesional_interno': self.planta.pk,
+            'dia_semana': self.fecha.weekday(), 'hora_inicio': '15:00', 'hora_fin': '16:00',
+            'fecha_inicio_vigencia': self.fecha, 'frecuencia': 'SEMANAL',
+            'tipo_actividad': 'ECO_GENERAL', 'tipo_lista': 'LISTA_STAFF', 'estado': 'ACTIVO',
+            'prioridad_cobertura': 3,
+        }
+        no_valido = self.client.post(self.url('bloque_crear'), {**datos, 'tipo_titular': 'R2'})
+        self.assertIn('tipo_titular', no_valido.context['form'].errors)
+        no_valido = self.client.post(self.url('bloque_crear'), {**datos, 'profesional_interno': self.residente.pk})
+        self.assertIn('profesional_interno', no_valido.context['form'].errors)
+        self.assertEqual(BloqueHorario.objects.count(), 3)
+        valido = self.client.post(self.url('bloque_crear'), datos)
+        self.assertEqual(valido.status_code, 302, getattr(valido, 'context', ''))
+        self.assertEqual(BloqueHorario.objects.count(), 4)
+        agenda = self.client.get(self.url('agenda_consultorio_api', self.sala.pk), {
+            'start': self.fecha, 'end': self.fecha + timedelta(days=1),
+        }).json()
+        self.assertEqual({e['id'] for e in agenda if e['extendedProps']['puedeEditar']},
+                         {str(self.normal.pk), str(BloqueHorario.objects.latest('pk').pk)})
+
+    def test_operativa_y_referente_no_pueden_sustituir_aprobacion(self):
+        self.client.force_login(self.operativa)
+        self.assertEqual(self.client.get(self.url('bandeja_eges')).status_code, 200)
+        self.assertEqual(self.client.get(self.url('reportar_ausencia', self.normal.pk)).status_code, 200)
+        self.assertEqual(self.client.post(self.url('bloque_editar', self.normal.pk), {}).status_code, 403)
+        self.assertEqual(self.client.post(self.url('asignar_cobertura', 999), {}).status_code, 403)
+        self.assertEqual(self.client.get(self.url('residencia_propuestas')).status_code, 403)
+        self.client.force_login(self.referente)
+        self.assertEqual(self.client.get(self.url('residencia_mis_propuestas')).status_code, 200)
+        self.assertEqual(self.client.get(self.url('residencia_propuestas')).status_code, 403)
+        self.residente.groups.add(Group.objects.get(name=GRUPO_REFERENTE_CONSULTORIOS))
+        self.client.force_login(self.residente)
+        self.assertEqual(self.client.get(self.url('residencia_mis_propuestas')).status_code, 403)
+        self.client.force_login(self.jefatura)
+        self.assertEqual(self.client.get(self.url('residencia_propuestas')).status_code, 200)
+        self.assertEqual(self.client.get(self.url('bloque_editar', self.generico.pk)).status_code, 200)

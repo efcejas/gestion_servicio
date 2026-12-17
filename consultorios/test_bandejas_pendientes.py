@@ -20,6 +20,9 @@ class BandejasPendientesTest(TestCase):
         user = get_user_model()
         self.supervisor = user.objects.create_user(username="supervisor", is_superuser=True, perfil_completo=True)
         self.recepcion = user.objects.create_user(username="recepcion", rol="administrativo", perfil_completo=True)
+        from django.contrib.auth.models import Group
+        from .permisos import GRUPO_ADMIN_CONSULTORIOS
+        self.recepcion.groups.add(Group.objects.get(name=GRUPO_ADMIN_CONSULTORIOS))
         self.medico = user.objects.create_user(username="medico", rol="medico_staff", perfil_completo=True)
         self.sala = Consultorio.objects.create(nombre="IM Demo")
         self.bloque = BloqueHorario.objects.create(

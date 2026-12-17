@@ -71,6 +71,8 @@ class ResidenciaFlujoTest(TestCase):
 
     def test_flujo_completo(self):
         self.client.force_login(self.admin)
+        publicacion = self.client.get(self.index)
+        self.assertContains(publicacion, 'residencia-campos w-full min-w-0')
         with self.captureOnCommitCallbacks(execute=True):
             r = self.client.post(self.index, self.datos)
         self.assertEqual(r.status_code, 302, r.context and r.context['form'].errors)
@@ -237,6 +239,10 @@ class ResidenciaFlujoTest(TestCase):
         self.client.force_login(self.referente)
         r = self.client.get(crear, dict(sala=self.sala.pk, fecha=self.fecha.isoformat(),
                                        inicio='14:00', fin='16:00'))
+        self.assertContains(r, 'residencia-propuesta-campos w-full min-w-0')
+        self.assertContains(r, 'sm:grid-cols-2 lg:grid-cols-3')
+        self.assertLess(r.content.index(b'id="propuesta-siguiente"'),
+                        r.content.index(b'<form class="residencia-propuesta-campos'))
         self.assertEqual(r.context['form'].initial['consultorio'], str(self.sala.pk))
         self.assertRedirects(self.client.post(crear, datos), reverse('consultorios:residencia_mis_propuestas'))
         p = PropuestaBloqueResidencia.objects.get()

@@ -708,6 +708,7 @@ class ReportarAusenciaViewTest(TestCase):
             last_name='Jefa',
             perfil_completo=True,
         )
+        self.enterContext(self.settings(CONSULTORIOS_APROBADOR_RESIDENCIA_ID=self.gestor.pk))
         self.medico = User.objects.create_user(
             username='medico_view',
             password='pass',
@@ -865,8 +866,9 @@ class ReportarAusenciaViewTest(TestCase):
         self.assertEqual(tareas.count(), 1)
         self.assertEqual(tareas.get().estado, EstadoTareaEGES.EJECUTADO)
         self.assertFalse(ExcepcionBloque.objects.filter(bloque=self.bloque, fecha=fecha).exists())
-        self.assertContains(self.client.get(reverse('consultorios:grilla_semanal'), {'fecha': fecha}),
-                            'Sin cobertura · sala reservada')
+        grilla = self.client.get(reverse('consultorios:grilla_semanal'), {'fecha': fecha})
+        self.assertContains(grilla, '>Sin cobertura</span>')
+        self.assertContains(grilla, '>Sala reservada</span>')
 
     def test_confirmar_residente_y_eges_en_el_mismo_paso(self):
         from .models import TareaAgendaEGES, EstadoTareaEGES
@@ -959,6 +961,7 @@ class ReportarAusenciaRangoViewTest(TestCase):
             rol='jefe_servicio',
             perfil_completo=True,
         )
+        self.enterContext(self.settings(CONSULTORIOS_APROBADOR_RESIDENCIA_ID=self.gestor.pk))
         self.medico = User.objects.create_user(
             username='medico_rango',
             password='pass',
@@ -1305,6 +1308,17 @@ class BloqueHorarioConflictosFormularioTest(TestCase):
 
         return self.client.post(reverse('consultorios:bloque_crear'), self.datos)
 
+    def test_bloque_creado_ofrece_ir_a_su_primera_fecha_en_grilla(self):
+        self.datos.update(hora_inicio='12:00', hora_fin='14:00')
+        guardado = self.enviar()
+        self.assertEqual(guardado.status_code, 302)
+        bloque = BloqueHorario.objects.get(profesional_interno=self.profesional)
+        respuesta = self.client.get(guardado.url)
+        self.assertContains(respuesta, 'Bloque creado')
+        self.assertContains(respuesta, 'Ver en grilla')
+        self.assertContains(respuesta, f'fecha=2026-12-15&amp;focus_bloque={bloque.pk}#bloque-{bloque.pk}')
+        self.assertNotContains(self.client.get(guardado.url), 'Bloque creado')
+
     def test_un_bloque_conflictivo_muestra_un_aviso_y_no_guarda(self):
         respuesta = self.enviar()
 
@@ -1384,6 +1398,7 @@ class BuscarDisponibilidadBloqueTest(TestCase):
         self.gestor = User.objects.create_user(
             username='busqueda_gestor', rol='administrativo', perfil_completo=True,
         )
+        self.enterContext(self.settings(CONSULTORIOS_APROBADOR_RESIDENCIA_ID=self.gestor.pk))
         self.profesional = User.objects.create_user(
             username='busqueda_profesional', rol='medico_staff', perfil_completo=True,
         )
@@ -2016,6 +2031,7 @@ class FeriadosConsultoriosTest(TestCase):
         self.fecha = date(2026, 12, 7)
         self.sala = Consultorio.objects.create(nombre='Sala ficticia')
         self.usuario = User.objects.create_user(username='administrativa_feriados', rol='administrativo', perfil_completo=True)
+        self.enterContext(self.settings(CONSULTORIOS_APROBADOR_RESIDENCIA_ID=self.usuario.pk))
         self.profesional = User.objects.create_user(username='profesional_feriados')
         self.bloque = BloqueHorario.objects.create(
             consultorio=self.sala, profesional_interno=self.profesional,
@@ -2296,6 +2312,9 @@ class CircuitoAusenciasAdministracionTest(TestCase):
     def setUp(self):
         from .models import TipoActividad
         self.admin = User.objects.create_user(username='qa_administracion', rol='administrativo', perfil_completo=True)
+        from django.contrib.auth.models import Group
+        from .permisos import GRUPO_ADMIN_CONSULTORIOS
+        self.admin.groups.add(Group.objects.get(name=GRUPO_ADMIN_CONSULTORIOS))
         self.titular = User.objects.create_user(username='qa_sofia', rol='medico_staff', perfil_completo=True)
         self.juan = User.objects.create_user(username='qa_juan', rol='medico_staff', perfil_completo=True, first_name='Juan')
         self.sala = Consultorio.objects.create(nombre='Sala original')
@@ -2408,10 +2427,11 @@ class PerfilesConsultoriosTest(TestCase):
         pag = self.client.get(self.reverse('consultorios:dashboard'))
         self.assertContains(pag, 'Buscar franjas disponibles')
         self.assertContains(pag, 'Guía de trabajo')
-        for url in ('bloque_crear','profesional_nuevo','bandeja_eges','solicitudes_extra_lista','guia_administracion'):
+        for url in ('bandeja_eges','solicitudes_extra_lista','guia_administracion'):
             self.assertEqual(self.client.get(self.reverse(f'consultorios:{url}')).status_code,200)
         for url in (self.reverse('liquidacion:portal_inicio'), self.reverse('equipos:equipos_lista'), '/admin/', self.reverse('consultorios:consultorio_nuevo'),
-                    self.reverse('consultorios:solicitud_extra_nueva'), self.reverse('accounts:editar_perfil')):
+                    self.reverse('consultorios:solicitud_extra_nueva'), self.reverse('accounts:editar_perfil'),
+                    self.reverse('consultorios:bloque_crear'), self.reverse('consultorios:profesional_nuevo')):
             self.assertEqual(self.client.get(url).status_code,403)
         self.assertEqual(self.client.post(self.reverse('consultorios:bloque_eliminar',args=[1])).status_code,403)
         u.groups.remove(self.grupo)
@@ -2439,8 +2459,8 @@ class PerfilesConsultoriosTest(TestCase):
         for url in ('bloque_crear','solicitud_extra_nueva','ausencias_historial','bandeja_eges','profesionales_lista'):
             self.assertEqual(self.client.get(self.reverse(f'consultorios:{url}')).status_code,403)
 
-    def test_administrativo_general_preserva_accesos_previos(self):
+    def test_rol_administrativo_sin_grupo_no_edita_consultorios(self):
         u = User.objects.create_user(username='admin_legado_qa',rol='administrativo',perfil_completo=True)
         self.client.force_login(u)
-        self.assertEqual(self.client.get(self.reverse('consultorios:consultorio_nuevo')).status_code,200)
+        self.assertEqual(self.client.get(self.reverse('consultorios:consultorio_nuevo')).status_code,403)
         self.assertNotContains(self.client.get(self.reverse('consultorios:dashboard')), 'Guía de trabajo')

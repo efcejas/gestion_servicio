@@ -127,7 +127,7 @@ class BloqueHorarioForm(forms.ModelForm):
             'competencia_requerida': forms.TextInput(attrs={'placeholder': 'Ej: Puncion mamaria, Elastografia'}),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, solo_planta=False, **kwargs):
         super().__init__(*args, **kwargs)
         base_class = (
             'consultorios-form-control w-full rounded border border-gray-300 '
@@ -159,6 +159,15 @@ class BloqueHorarioForm(forms.ModelForm):
             is_active=True,
             rol__in=['medico_residente', 'jefe_residentes', 'instructor_residentes']
         ).order_by('last_name', 'first_name', 'username')
+        if solo_planta:
+            self.fields['tipo_titular'].choices = [(TipoTitularBloque.NOMINAL, 'Nominal (profesional fijo)')]
+            self.fields['profesional_interno'].queryset = self.fields['profesional_interno'].queryset.filter(
+                rol__in=('medico_staff', 'jefe_servicio'),
+            )
+            self.fields['profesional_asignado_temporal'].queryset = User.objects.none()
+            self.fields['tipo_lista'].choices = [
+                opcion for opcion in self.fields['tipo_lista'].choices if opcion[0] != 'LISTA_POOL'
+            ]
         self.fields['profesional_asignado_temporal'].required = False
         for nombre_campo in ('profesional_interno', 'profesional_asignado_temporal'):
             self.fields[nombre_campo].label_from_instance = (

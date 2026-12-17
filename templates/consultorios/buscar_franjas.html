@@ -1,7 +1,7 @@
 {% extends 'consultorios/base_consultorios.html' %}
 {% block modulo_title %}Buscar franjas disponibles{% endblock %}
 {% block modulo_content %}
-<div class="mx-auto max-w-4xl space-y-4">
+<div class="w-full space-y-4">
   <header class="rounded-xl bg-teal-800 p-5 text-white">
     <h1 class="text-2xl font-bold">Buscar franjas disponibles</h1>
     <p>Consultá una franja semanal o quincenal. La búsqueda no reserva ni mueve agendas.</p>
@@ -47,7 +47,7 @@
           {% for franja in sala.franjas %}
             <div class="mt-2 flex flex-wrap items-center gap-3">
               <p>{{ franja.inicio }} a {{ franja.fin }}</p>
-              <a href="{{ franja.crear_url }}" class="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white">Usar esta franja</a>
+              {% if franja.crear_url %}<a href="{{ franja.crear_url }}" class="rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white">Usar esta franja</a>{% endif %}
             </div>
           {% endfor %}
           <details class="mt-2 text-sm"><summary class="cursor-pointer">Ver fechas, equipos y cruces</summary>

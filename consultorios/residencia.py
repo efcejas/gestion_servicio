@@ -16,7 +16,7 @@ from .models import (
     AusenciaCobertura, BloqueHorario, Consultorio, EstadoAusenciaCobertura, EstadoBloque,
     EstadoSolicitudExtra, ExcepcionBloque, FrecuenciaBloque, SolicitudAgendaExtra, TipoActividad, TipoLista,
 )
-from .permisos import GRUPO_ADMIN_CONSULTORIOS, GRUPO_REFERENTE_CONSULTORIOS, es_administracion_consultorios, es_referente_consultorios
+from .permisos import GRUPO_ADMIN_CONSULTORIOS, GRUPO_REFERENTE_CONSULTORIOS, es_administracion_consultorios, es_referente_consultorios, puede_operar_coberturas
 from .residencia_models import FranjaResidencia, PublicacionResidencia
 from .residencia_mail import notificar_consultorios
 from .services import (BloqueNoCubreError, SinResidentesDisponiblesError, equipo_para_reutilizacion,
@@ -41,9 +41,7 @@ class HorarioResidenciaForm(forms.Form):
 
 
 def puede_publicar(user):
-    return user.is_active and (
-        user.is_superuser or es_administracion_consultorios(user) or user.rol == 'jefe_servicio'
-    )
+    return puede_operar_coberturas(user)
 
 
 def residentes(anio=None):

@@ -3,9 +3,13 @@
 
 {% block modulo_title %}Grilla Semanal{% endblock %}
 
+{% block extra_css %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'css/consultorios-timeline.css' %}?v=flotante-2">
+{% endblock %}
+
 {% block modulo_content %}
-<link rel="stylesheet" href="{% static 'css/consultorios-timeline.css' %}">
-<script src="{% static 'js/consultorios-timeline.js' %}" defer></script>
+<script src="{% static 'js/consultorios-timeline.js' %}?v=flotante-2" defer></script>
 {% url 'consultorios:residencia_proponer' as url_residencia_proponer %}
 {% if aprueba_propuestas_residencia %}
   {% url 'consultorios:residencia_propuestas' as url_residencia_propuestas %}
@@ -37,9 +41,9 @@
     .grilla-profesionales-panel { width: min(100%, 17rem); }
   }
   @keyframes ubicar-bloque { from { outline-color: #6d28d9; } to { outline-color: transparent; } }
-  a[id^="bloque-"]:target { scroll-margin: 5rem; outline: 3px solid transparent; outline-offset: 2px; animation: ubicar-bloque 5s ease-out; }
+  [id^="bloque-"]:target { scroll-margin: 5rem; outline: 3px solid transparent; outline-offset: 2px; animation: ubicar-bloque 5s ease-out; }
   @media (prefers-reduced-motion: reduce) {
-    a[id^="bloque-"]:target { outline-color: #6d28d9; animation: none; }
+    [id^="bloque-"]:target { outline-color: #6d28d9; animation: none; }
   }
 </style>
 <script>
@@ -216,8 +220,13 @@
       <span>El punto junto al nombre identifica la sala</span>
     </span>
     <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-gray-200 text-gray-700">
-      <span class="text-green-700 font-semibold">cobertura</span>
-      <span>admite reemplazo por residente</span>
+      <span class="timeline-leyenda timeline-estado-reemplazo">Requiere reemplazo</span>
+    </span>
+    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-gray-200 text-gray-700">
+      <span class="timeline-leyenda timeline-estado-cobertura">Cobertura confirmada</span>
+    </span>
+    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-gray-200 text-gray-700">
+      <span class="timeline-leyenda timeline-estado-apta">Admite cobertura por residente</span>
     </span>
     <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-gray-200 text-gray-700">
       <span class="text-orange-600 font-semibold">Reportar ausencia</span>
@@ -241,7 +250,7 @@
   {% endif %}
   {% if grilla %}
     <div class="overflow-x-auto rounded-xl border border-gray-100 shadow-sm">
-      <table data-timeline class="w-full table-fixed divide-y divide-gray-200 text-sm" style="min-width: 1000px;">
+      <table data-timeline class="w-full table-fixed divide-y divide-gray-200 text-sm{% if timeline %} timeline-activa{% endif %}" style="min-width: 1370px;{{ timeline.css }}">
 
         {# Cabecera: días #}
         <thead class="bg-gray-50">
@@ -284,7 +293,11 @@
                 {% if fila.consultorio.ubicacion %}
                   <p class="text-xs text-gray-400 mt-0.5">{{ fila.consultorio.ubicacion }}</p>
                 {% endif %}
-                <div class="timeline-horas" aria-hidden="true"></div>
+                <div class="timeline-horas" aria-hidden="true">
+                  {% for marca in timeline.marcas %}
+                    <span class="timeline-marca" style="--marca-y:{{ marca.y }}">{{ marca.label }}</span>
+                  {% endfor %}
+                </div>
               </td>
 
               {# Celdas por día, con un eje horario común. #}
@@ -292,26 +305,31 @@
                 <td data-timeline-day class="px-2 py-2 align-top {% if celda.es_referencia %}bg-violet-50/40{% endif %}" style="vertical-align: top;">
 
                   <div class="timeline-lista timeline-track">
+                    {% for marca in timeline.marcas %}
+                      <i class="timeline-linea" style="--marca-y:{{ marca.y }}" aria-hidden="true"></i>
+                    {% endfor %}
+
                     {% for item in celda.items_temporales %}
                       {% if item.tipo == 'bloque' %}
                         {% with bloque=item.bloque %}
                           {% with bg=bloque.color_bg|default:'bg-gray-100 border-gray-200 hover:bg-gray-200' dot=bloque.color_dot|default:'bg-gray-400' %}
-                            <div class="timeline-slot" data-timeline-slot data-inicio="{{ bloque.hora_inicio|time:'H:i' }}" data-fin="{{ bloque.hora_fin|time:'H:i' }}">
-                              <details class="timeline-detalle">
-                                <summary class="timeline-resumen border {{ bg }}{% if bloque.is_focus %} ring-2 ring-violet-500{% endif %}" title="{{ bloque.nombre_profesional }} · {{ bloque.hora_inicio|time:'H:i' }}–{{ bloque.hora_fin|time:'H:i' }}">
-                                  <span class="timeline-hora">{{ bloque.hora_inicio|time:'H:i' }}–{{ bloque.hora_fin|time:'H:i' }}</span>
-                                  <span class="timeline-nombre">{{ bloque.ausencia_ui.alternativa_confirmada|default:bloque.nombre_profesional }}</span>
-                                </summary>
-                                <div class="timeline-acciones">
-                                  {% include 'consultorios/_bloque_celda.html' with bloque=bloque bg=bg dot=dot consultorio=fila.consultorio %}
-                                </div>
-                              </details>
+                            <div class="timeline-slot{% if item.timeline_corto %} timeline-slot-corto{% endif %}" style="{{ item.timeline_css }}" data-timeline-slot data-inicio="{{ bloque.hora_inicio|time:'H:i' }}" data-fin="{{ bloque.hora_fin|time:'H:i' }}">
+                              {% if bloque.tiene_acciones_grilla %}
+                                <details class="timeline-detalle">
+                                  {% include 'consultorios/_contenido_resumen_grilla.html' with bloque=bloque bg=bg dot=dot acciones=True only %}
+                                  <div class="timeline-acciones">
+                                    {% include 'consultorios/_bloque_celda.html' with bloque=bloque %}
+                                  </div>
+                                </details>
+                              {% else %}
+                                {% include 'consultorios/_contenido_resumen_grilla.html' with bloque=bloque bg=bg dot=dot only %}
+                              {% endif %}
                             </div>
                           {% endwith %}
                         {% endwith %}
                       {% elif item.tipo == 'propuesta' %}
                         {% with p=item.propuesta %}
-                          <div class="timeline-slot" data-timeline-slot data-inicio="{{ p.inicio|time:'H:i' }}" data-fin="{{ p.fin|time:'H:i' }}">
+                          <div class="timeline-slot{% if item.timeline_corto %} timeline-slot-corto{% endif %}" style="{{ item.timeline_css }}" data-timeline-slot data-inicio="{{ p.inicio|time:'H:i' }}" data-fin="{{ p.fin|time:'H:i' }}">
                             <a class="timeline-resumen timeline-propuesta" href="{{ url_residencia_propuestas }}" title="Pendiente de aprobación. No ocupa la sala mientras siga pendiente.">
                               <span class="timeline-hora">{{ p.inicio|time:'H:i' }}–{{ p.fin|time:'H:i' }}</span>
                               <span class="timeline-nombre">{{ p.get_anio_display }} · Pendiente</span>
@@ -319,14 +337,14 @@
                           </div>
                         {% endwith %}
                       {% elif item.tipo == 'ocupado' %}
-                        <div class="timeline-slot" data-timeline-slot data-inicio="{{ item.bloque.hora_inicio|time:'H:i' }}" data-fin="{{ item.bloque.hora_fin|time:'H:i' }}">
+                        <div class="timeline-slot{% if item.timeline_corto %} timeline-slot-corto{% endif %}" style="{{ item.timeline_css }}" data-timeline-slot data-inicio="{{ item.bloque.hora_inicio|time:'H:i' }}" data-fin="{{ item.bloque.hora_fin|time:'H:i' }}">
                           <div class="timeline-resumen timeline-ocupado" title="Franja ocupada fuera del filtro">
                             <span class="timeline-hora">{{ item.bloque.hora_inicio|time:'H:i' }}–{{ item.bloque.hora_fin|time:'H:i' }}</span>
                             <span class="timeline-nombre">Ocupado</span>
                           </div>
                         </div>
                       {% else %}
-                        <div class="timeline-slot" data-timeline-slot data-inicio="{{ item.hora_inicio|time:'H:i' }}" data-fin="{{ item.hora_fin|time:'H:i' }}">
+                        <div class="timeline-slot{% if item.timeline_corto %} timeline-slot-corto{% endif %}" style="{{ item.timeline_css }}" data-timeline-slot data-inicio="{{ item.hora_inicio|time:'H:i' }}" data-fin="{{ item.hora_fin|time:'H:i' }}">
                           {% if edita_horario_residencia and celda.propuestas_vigentes and url_residencia_proponer %}
                             <a class="timeline-resumen timeline-libre" href="{{ url_residencia_proponer }}?sala={{ fila.consultorio.pk }}&amp;fecha={{ celda.fecha_iso }}&amp;inicio={{ item.hora_inicio|time:'H:i' }}&amp;fin={{ item.hora_fin|time:'H:i' }}" title="Proponer bloque de residentes">
                               <span class="timeline-hora">{{ item.hora_inicio|time:'H:i' }}–{{ item.hora_fin|time:'H:i' }}</span>
@@ -375,8 +393,6 @@
     document.addEventListener('DOMContentLoaded', function () {
       const el = document.getElementById('bloque-{{ bloque_enfocado.pk }}');
       if (el) {
-        const detalle = el.closest(".timeline-detalle");
-        if (detalle) detalle.open = true;
         el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
       }
     });
