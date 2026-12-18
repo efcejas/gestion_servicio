@@ -1,4 +1,5 @@
 from datetime import time, timedelta
+import re
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -53,6 +54,33 @@ class AlcanceAgendaConsultoriosTest(TestCase):
 
     def url(self, nombre, *args):
         return reverse('consultorios:' + nombre, args=args)
+
+    def test_orden_de_navegacion_para_jefatura_y_superusuario(self):
+        superusuario = get_user_model().objects.create_superuser(
+            username='navegacion_super_qa', password=None, perfil_completo=True,
+        )
+        orden = [
+            'dashboard', 'grilla_semanal', 'residencia', 'residencia_propuestas',
+            'lista', 'ausencias_pendientes', 'ausencias_historial', 'agendas_descubiertas',
+            'profesionales_lista', 'bloque_crear', 'asignacion_rapida_bloques',
+            'bandeja_eges', 'historial_eges', 'solicitudes_extra_lista',
+        ]
+        for usuario in (self.jefatura, superusuario):
+            with self.subTest(usuario=usuario.username):
+                self.client.force_login(usuario)
+                respuesta = self.client.get(self.url('grilla_semanal'), {'fecha': self.fecha})
+                self.assertEqual(respuesta.status_code, 200)
+                nav = respuesta.content.decode().split('id="consultorios-subnav-scroll"', 1)[1].split('</div>', 1)[0]
+                self.assertEqual(re.findall(r'href="([^"]+)"', nav), [self.url(nombre) for nombre in orden])
+
+        self.client.force_login(self.referente)
+        respuesta = self.client.get(self.url('grilla_semanal'), {'fecha': self.fecha})
+        nav = respuesta.content.decode().split('id="consultorios-subnav-scroll"', 1)[1].split('</div>', 1)[0]
+        self.assertEqual(re.findall(r'href="([^"]+)"', nav), [
+            self.url(nombre) for nombre in (
+                'residencia', 'residencia_mis_propuestas', 'dashboard', 'grilla_semanal', 'lista',
+            )
+        ])
 
     def test_lectura_incluye_quien_ocupa_y_no_permita_cambios(self):
         for usuario in (self.planta, self.residente, self.consulta, self.otro_jefe):

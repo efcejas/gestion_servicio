@@ -2,6 +2,15 @@
   'use strict';
   const table = document.querySelector('[data-timeline]');
   if (!table) return;
+  const scrollContainer = table.closest('.grilla-scroll');
+  if (scrollContainer) {
+    const updateHeaderOffset = () => {
+      scrollContainer.style.setProperty('--grilla-cabecera-top', Math.max(0, -scrollContainer.getBoundingClientRect().top) + 'px');
+    };
+    window.addEventListener('scroll', updateHeaderOffset, {passive: true});
+    window.addEventListener('resize', updateHeaderOffset, {passive: true});
+    updateHeaderOffset();
+  }
   const canPopover = typeof HTMLElement.prototype.showPopover === 'function';
   let active = null;
   let frame = 0;

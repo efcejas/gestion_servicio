@@ -1,4 +1,9 @@
 
+/* El mismo contenedor desplaza la cabecera y las columnas en ambos ejes. */
+.grilla-scroll { max-height:calc(100vh - 2rem); max-height:calc(100dvh - 2rem); }
+.grilla-scroll thead { position:sticky; top:var(--grilla-cabecera-top, 0px); z-index:20; }
+.grilla-dia-etiqueta { position:sticky; left:9rem; right:0; width:max-content; max-width:100%; margin-inline:auto; }
+
 /* Una escala común para todos los días de la grilla. */
 .timeline-horas { display:none; }
 .timeline-lista { display:grid; gap:.3rem; }

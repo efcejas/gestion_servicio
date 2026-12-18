@@ -225,6 +225,8 @@ no una paleta nueva para el resto de la aplicación.
   horario común. El filtro por consultorio se conserva al navegar de semana.
   La sala se distingue con un acento sutil, separado del color del profesional
   y de los estados. Un filtro no convierte una agenda oculta en disponibilidad.
+  Los días y fechas permanecen visibles al bajar y se desplazan horizontalmente
+  con sus columnas, sin reducir el ancho de las tarjetas.
 - **Bandejas:** pendientes primero; historial aparte. Cuando se revisa un
   cambio, comparar el horario vigente con el propuesto lado a lado en
   escritorio y apilado en móvil. El color acompaña etiquetas explícitas como

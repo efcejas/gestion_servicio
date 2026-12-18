@@ -31,6 +31,7 @@
 
         <div id="consultorios-subnav-scroll" class="flex items-center gap-1 h-10 overflow-x-auto scrollbar-hide scroll-smooth px-8">
 
+      {% if not jefatura_consultorios %}
       {% if ver_plan_residencia %}
       <a class="subnav-link {% if request.resolver_match.url_name == 'residencia' %}active{% endif %}" href="{% url 'consultorios:residencia' %}">Residencia</a>
       {% endif %}
@@ -39,6 +40,7 @@
       {% endif %}
       {% if edita_horario_residencia %}
       <a class="subnav-link {% if request.resolver_match.url_name == 'residencia_mis_propuestas' %}active{% endif %}" href="{% url 'consultorios:residencia_mis_propuestas' %}">Mis propuestas</a>
+      {% endif %}
       {% endif %}
       {# Resumen #}
       <a href="{% url 'consultorios:dashboard' %}"
@@ -59,13 +61,15 @@
       </a>
 
       {% if jefatura_consultorios %}
-      <a href="{% url 'consultorios:asignacion_rapida_bloques' %}"
-         class="subnav-link {% if request.resolver_match.url_name == 'asignacion_rapida_bloques' %}active{% endif %}">
-        <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
-        </svg>
-        Asignacion rapida
-      </a>
+        {% if ver_plan_residencia %}
+        <a class="subnav-link {% if request.resolver_match.url_name == 'residencia' %}active{% endif %}" href="{% url 'consultorios:residencia' %}">Residencia</a>
+        {% endif %}
+        {% if aprueba_propuestas_residencia %}
+        <a class="subnav-link {% if request.resolver_match.url_name == 'residencia_propuestas' %}active{% endif %}" href="{% url 'consultorios:residencia_propuestas' %}">Aprobaciones de residencia</a>
+        {% endif %}
+        {% if edita_horario_residencia %}
+        <a class="subnav-link {% if request.resolver_match.url_name == 'residencia_mis_propuestas' %}active{% endif %}" href="{% url 'consultorios:residencia_mis_propuestas' %}">Mis propuestas</a>
+        {% endif %}
       {% endif %}
 
       {% if administracion_consultorios %}
@@ -94,6 +98,16 @@
           Historial
         </a>
 
+        {% if jefatura_consultorios %}
+        <a href="{% url 'consultorios:agendas_descubiertas' %}"
+           class="subnav-link {% if request.resolver_match.url_name == 'agendas_descubiertas' %}active{% endif %}">
+          <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+          </svg>
+          Descubiertas
+        </a>
+        {% endif %}
+
         <span class="mx-1 h-4 w-px bg-gray-200 shrink-0"></span>
 
         {# Gestión — solo roles administrativos/jefe #}
@@ -105,16 +119,6 @@
           Profesionales
         </a>
 
-        {% if jefatura_consultorios %}
-        <a href="{% url 'consultorios:agendas_descubiertas' %}"
-           class="subnav-link {% if request.resolver_match.url_name == 'agendas_descubiertas' %}active{% endif %}">
-          <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z"/>
-          </svg>
-          Descubiertas
-        </a>
-        {% endif %}
-
       {% endif %}
       {% if puede_gestionar_bloques %}
         <a href="{% url 'consultorios:bloque_crear' %}"
@@ -123,6 +127,15 @@
             <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
           </svg>
           Nuevo bloque
+        </a>
+      {% endif %}
+      {% if jefatura_consultorios %}
+        <a href="{% url 'consultorios:asignacion_rapida_bloques' %}"
+           class="subnav-link {% if request.resolver_match.url_name == 'asignacion_rapida_bloques' %}active{% endif %}">
+          <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
+          </svg>
+          Asignacion rapida
         </a>
       {% endif %}
 

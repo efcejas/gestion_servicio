@@ -5,11 +5,11 @@
 
 {% block extra_css %}
 {{ block.super }}
-<link rel="stylesheet" href="{% static 'css/consultorios-timeline.css' %}?v=flotante-2">
+<link rel="stylesheet" href="{% static 'css/consultorios-timeline.css' %}?v=cabecera-3">
 {% endblock %}
 
 {% block modulo_content %}
-<script src="{% static 'js/consultorios-timeline.js' %}?v=flotante-2" defer></script>
+<script src="{% static 'js/consultorios-timeline.js' %}?v=cabecera-3" defer></script>
 {% url 'consultorios:residencia_proponer' as url_residencia_proponer %}
 {% if aprueba_propuestas_residencia %}
   {% url 'consultorios:residencia_propuestas' as url_residencia_propuestas %}
@@ -249,10 +249,7 @@
     </div>
   {% endif %}
   {% if grilla %}
-    <div>
-      {% include 'consultorios/_desplazamiento_semana.html' %}
-      <div class="semana-marco">
-        <div data-semana-scroll class="overflow-x-auto rounded-xl border border-gray-100 shadow-sm">
+    <div class="grilla-scroll overflow-auto rounded-xl border border-gray-100 shadow-sm">
       <table data-timeline class="w-full table-fixed divide-y divide-gray-200 text-sm{% if timeline %} timeline-activa{% endif %}" style="min-width: 1370px;{{ timeline.css }}">
 
         {# Cabecera: días #}
@@ -264,15 +261,17 @@
             {% for dia in dias_cabecera %}
               <th class="px-3 py-3 text-center text-xs font-semibold uppercase tracking-wider
                          {% if dia.feriados %}bg-amber-100 text-amber-900{% elif dia.es_referencia %}bg-violet-50 text-violet-700 ring-2 ring-inset ring-violet-200{% else %}text-gray-500{% endif %}">
-                {{ dia.label }}
-                <span class="mt-0.5 block text-[11px] font-normal normal-case {% if dia.es_referencia %}text-violet-600{% else %}text-gray-400{% endif %}">
-                  {{ dia.fecha|date:"d/m" }}
-                </span>
-                {% if dia.es_hoy %}
-                  <span class="block text-blue-500 font-normal normal-case text-xs">Hoy</span>
-                {% elif dia.es_referencia %}
-                  <span class="block text-violet-500 font-normal normal-case text-xs">Referencia</span>
-                {% endif %}
+                <div class="grilla-dia-etiqueta">
+                  {{ dia.label }}
+                  <span class="mt-0.5 block text-[11px] font-normal normal-case {% if dia.es_referencia %}text-violet-600{% else %}text-gray-400{% endif %}">
+                    {{ dia.fecha|date:"d/m" }}
+                  </span>
+                  {% if dia.es_hoy %}
+                    <span class="block text-blue-500 font-normal normal-case text-xs">Hoy</span>
+                  {% elif dia.es_referencia %}
+                    <span class="block text-violet-500 font-normal normal-case text-xs">Referencia</span>
+                  {% endif %}
+                </div>
                 {% for feriado in dia.feriados %}
                   <span class="mt-1 block rounded px-1 py-1 text-[10px] normal-case tracking-normal {% if feriado.no_laborable %}bg-sky-100 text-sky-900{% else %}bg-amber-200 text-amber-950{% endif %}">
                     {{ feriado.nombre }} · {{ feriado.tipo }}
@@ -381,8 +380,6 @@
         </tbody>
 
       </table>
-        </div>
-      </div>
     </div>
 
   {% else %}
