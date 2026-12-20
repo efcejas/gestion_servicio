@@ -5352,7 +5352,6 @@ class RegistroEstudiosPorMedicoUpdateView(LoginRequiredMixin, UpdateView):
             )
 
             # Cargar cantidades y contextos desde tabla intermedia RegistroEstudio
-            from liquidacion.models import RegistroEstudio
             cantidades_dict = {}
             contextos_dict = {}
             for rel in relaciones_vigentes:

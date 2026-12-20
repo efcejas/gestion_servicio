@@ -1,3 +1,5 @@
+import json
+
 from django.test import TestCase, Client
 from django.urls import reverse
 from django.contrib.auth import get_user_model
@@ -1856,7 +1858,7 @@ class ClasificacionHorarioResidenciaProxyTest(TestCase):
         self.RegistroEstudio.objects.create(
             registro=registro,
             estudio=self.estudio_eco,
-            cantidad=1,
+            cantidad=2,
             contexto='SERVICIO',
         )
 
@@ -1866,6 +1868,10 @@ class ClasificacionHorarioResidenciaProxyTest(TestCase):
             secure=True,
         )
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['tipo_estudio_seleccionado'], self.estudio_eco.tipo)
+        self.assertEqual(response.context['estudios_seleccionados'], [self.estudio_eco.pk])
+        self.assertEqual(json.loads(response.context['cantidades_estudios']), {str(self.estudio_eco.pk): 2})
+        self.assertEqual(json.loads(response.context['contextos_estudios']), {str(self.estudio_eco.pk): 'SERVICIO'})
         form = response.context['form']
 
         self.assertFalse(form['liquidar_como_extra_residencia'].value())
