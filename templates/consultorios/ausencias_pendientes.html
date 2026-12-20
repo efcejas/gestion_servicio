@@ -14,6 +14,10 @@
         </p>
       </div>
       <div class="flex flex-wrap gap-2">
+      {% if jefatura_consultorios %}
+        <a href="{% url 'consultorios:reportar_ausencia_profesional' %}?next={{ request.get_full_path|urlencode }}"
+           class="inline-flex items-center px-4 py-2 rounded-lg bg-white text-amber-900 text-sm font-semibold">Reportar ausencia</a>
+      {% endif %}
       {% if puede_gestionar_eges %}
         <a class="inline-flex items-center px-4 py-2 rounded-lg bg-white/20 text-white text-sm font-medium"
            href="{% url 'consultorios:bandeja_eges' %}">Bandeja EGeS</a>

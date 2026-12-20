@@ -1,89 +1,90 @@
 {% extends 'consultorios/base_consultorios.html' %}
 
-{% block modulo_title %}Profesionales Externos{% endblock %}
+{% block modulo_title %}Profesionales{% endblock %}
 
 {% block modulo_content %}
-<div>
-  <!-- Header -->
-  <div class="mb-6 bg-gradient-to-r from-pink-600 to-pink-800 rounded-xl shadow-lg p-6 text-white">
-    <div class="flex items-center justify-between">
+<div class="w-full min-w-0 space-y-5">
+  <header class="rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-800 p-5 text-white shadow-lg sm:p-6">
+    <div class="flex flex-wrap items-start justify-between gap-4">
       <div>
-        <h1 class="text-3xl font-bold">👨‍⚕️ Profesionales Externos</h1>
-        <p class="mt-1 text-pink-100">{{ total }} profesional{{ total|pluralize }} activo{{ total|pluralize }}</p>
+        <p class="text-sm font-semibold text-emerald-100">Consultorios</p>
+        <h1 class="mt-1 text-3xl font-bold">Profesionales{% if not puede_gestionar %} sin cuenta{% endif %}</h1>
+        <p class="mt-1 text-sm text-emerald-100">{% if puede_gestionar %}Consultá profesionales con cuenta y fichas sin cuenta en el sistema.{% else %}Consultá las fichas de profesionales sin cuenta en el sistema.{% endif %}</p>
       </div>
       {% if puede_gestionar %}
-      <a href="{% url 'consultorios:profesional_nuevo' %}"
-         class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium transition">
-        <i class="fas fa-user-plus"></i> Agregar profesional
-      </a>
+        <a href="{% url 'consultorios:profesional_nuevo' %}?next={{ request.get_full_path|urlencode }}"
+           class="inline-flex items-center gap-2 rounded-lg border border-white/30 bg-white/20 px-4 py-2 text-sm font-semibold text-white hover:bg-white/30">
+          <i class="fas fa-user-plus" aria-hidden="true"></i> Agregar profesional sin cuenta
+        </a>
       {% endif %}
     </div>
-  </div>
+  </header>
 
-  {# Filtro activos #}
-  <div class="mb-4 flex gap-3">
-    <a href="?activos=1"
-       class="px-3 py-1.5 rounded-lg border text-sm {% if solo_activos %}bg-blue-600 text-white border-blue-600{% else %}border-gray-300 text-gray-600 hover:bg-gray-50{% endif %} transition">
-      Solo activos
-    </a>
-    <a href="?activos=0"
-       class="px-3 py-1.5 rounded-lg border text-sm {% if not solo_activos %}bg-blue-600 text-white border-blue-600{% else %}border-gray-300 text-gray-600 hover:bg-gray-50{% endif %} transition">
-      Todos
-    </a>
-  </div>
+  <form method="get" class="rounded-xl border border-gray-100 bg-white p-5 shadow-sm" aria-label="Buscar profesionales">
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div>
+        <label for="{{ filtro.q.id_for_label }}" class="mb-1 block text-sm font-semibold text-gray-800">Buscar por nombre</label>
+        <input type="search" name="q" id="{{ filtro.q.id_for_label }}" value="{{ filtro.q.value|default_if_none:'' }}"
+               maxlength="100" class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900"
+               aria-describedby="ayuda-busqueda-profesionales">
+        <p id="ayuda-busqueda-profesionales" class="mt-1 text-sm text-gray-600">Buscá por nombre o apellido{% if puede_gestionar %} en ambas secciones{% endif %}.</p>
+        {% for error in filtro.q.errors %}<p role="alert" class="mt-1 text-sm text-red-700">{{ error }}</p>{% endfor %}
+      </div>
+      <div>
+        <label for="{{ filtro.activos.id_for_label }}" class="mb-1 block text-sm font-semibold text-gray-800">Estado</label>
+        <select name="activos" id="{{ filtro.activos.id_for_label }}" class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900">
+          <option value="1"{% if filtro.activos.value == '1' %} selected{% endif %}>Solo activos</option>
+          <option value="0"{% if filtro.activos.value == '0' %} selected{% endif %}>Todos</option>
+        </select>
+        {% for error in filtro.activos.errors %}<p role="alert" class="mt-1 text-sm text-red-700">{{ error }}</p>{% endfor %}
+      </div>
+    </div>
+    <div class="mt-4 flex flex-wrap gap-3">
+      <button type="submit" class="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800">Buscar</button>
+      <a href="{% url 'consultorios:profesionales_lista' %}" class="rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Limpiar filtros</a>
+    </div>
+  </form>
 
-  {% if profesionales %}
-    <div class="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
-      <table class="w-full text-sm">
-        <thead class="bg-gray-50 border-b border-gray-200">
-          <tr>
-            <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Nombre</th>
-            <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Especialidad</th>
-            <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Matrícula</th>
-            <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Categoría</th>
-            <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Estado</th>
-            <th class="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase">Bloques</th>
-            <th class="px-4 py-3"></th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-gray-100">
-          {% for p in profesionales %}
-            <tr class="hover:bg-gray-50/50 transition">
-              <td class="px-4 py-3 font-medium text-gray-800">{{ p.apellido }}, {{ p.nombre }}</td>
-              <td class="px-4 py-3 text-gray-600">{{ p.especialidad|default:"—" }}</td>
-              <td class="px-4 py-3 text-gray-500 text-xs">{{ p.matricula|default:"—" }}</td>
-              <td class="px-4 py-3 text-gray-500 text-xs">{{ p.get_categoria_display|default:"—" }}</td>
-              <td class="px-4 py-3">
-                {% if p.esta_activo %}
-                  <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">Activo</span>
-                {% else %}
-                  <span class="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-500">Inactivo</span>
-                {% endif %}
-              </td>
-              <td class="px-4 py-3">
-                <span class="text-gray-700 font-medium">{{ p.bloques_activos }}</span>
-                <span class="text-xs text-gray-400">activos / {{ p.total_bloques }} total</span>
-              </td>
-              <td class="px-4 py-3 text-right whitespace-nowrap">
-                <a href="{% url 'consultorios:grilla_semanal' %}?profesional=externo%3A{{ p.pk }}"
-                   class="text-xs text-violet-600 hover:underline mr-3">
-                  Ver en grilla
-                </a>
-                {% if puede_gestionar %}
-                <a href="{% url 'consultorios:profesional_editar' p.pk %}"
-                   class="text-xs text-blue-600 hover:underline">Ficha</a>
-                {% endif %}
-              </td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  {% else %}
-    <div class="text-center py-12 text-gray-400 bg-white border border-gray-200 rounded-xl">
-      No hay profesionales externos registrados.
-    </div>
+  {% if not filtro.errors %}
+    <aside class="rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm text-gray-700" aria-label="Información sobre profesionales y bloques">
+      <ul class="space-y-2">
+        {% if puede_gestionar %}
+          <li class="flex gap-3">
+            <i class="fas fa-info-circle mt-0.5 shrink-0 text-blue-600" aria-hidden="true"></i>
+            <span>Una persona puede figurar en ambas secciones; cada registro conserva sus propias agendas.</span>
+          </li>
+        {% endif %}
+        <li class="flex gap-3">
+          <i class="fas fa-info-circle mt-0.5 shrink-0 text-blue-600" aria-hidden="true"></i>
+          <span>El estado activo de un bloque no confirma su vigencia ni la disponibilidad de la sala.</span>
+        </li>
+      </ul>
+    </aside>
+    {% if puede_gestionar %}
+      <section class="space-y-3" aria-labelledby="profesionales-con-cuenta">
+        <div class="px-4">
+          <h2 id="profesionales-con-cuenta" class="text-lg font-bold text-gray-900">Con cuenta en el sistema <span class="text-sm font-normal text-gray-600">({{ internos|length }})</span></h2>
+          <p class="text-sm text-gray-600">Usuarios con los roles incluidos en el circuito: staff, residencia, jefatura e instructores, con o sin bloques asignados.</p>
+        </div>
+        {% for interno in internos %}
+          {% include 'consultorios/_profesional_lista_item.html' with persona=interno nombre=interno.get_full_name|default:interno.username activo=interno.is_active tipo='interno' puede_gestionar=puede_gestionar retorno=request.get_full_path only %}
+        {% empty %}
+          <p class="rounded-xl border border-gray-100 bg-white p-4 text-sm text-gray-600">No se encontraron profesionales con cuenta para estos filtros.</p>
+        {% endfor %}
+      </section>
+    {% endif %}
+
+    <section class="space-y-3" aria-labelledby="profesionales-sin-cuenta">
+      <div class="px-4">
+        <h2 id="profesionales-sin-cuenta" class="text-lg font-bold text-gray-900">Sin cuenta en el sistema <span class="text-sm font-normal text-gray-600">({{ profesionales|length }})</span></h2>
+        <p class="text-sm text-gray-600">Fichas de Consultorios, con o sin bloques asignados.</p>
+      </div>
+      {% for profesional in profesionales %}
+        {% include 'consultorios/_profesional_lista_item.html' with persona=profesional nombre=profesional.nombre_completo activo=profesional.esta_activo tipo='externo' puede_gestionar=puede_gestionar retorno=request.get_full_path only %}
+      {% empty %}
+        <p class="rounded-xl border border-gray-100 bg-white p-4 text-sm text-gray-600">No se encontraron profesionales sin cuenta para estos filtros.</p>
+      {% endfor %}
+    </section>
   {% endif %}
-
 </div>
 {% endblock %}

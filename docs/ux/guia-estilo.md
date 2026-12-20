@@ -199,13 +199,14 @@ Este patrón se validó inicialmente en la bandeja docente y en
 
 Esta es la referencia operativa del módulo. Conserva la identidad institucional
 de la aplicación: la cabecera esmeralda se usa en formularios y bandejas de
-Consultorios; la grilla mantiene su cabecera violeta. Son acentos del módulo,
+Consultorios; el reporte de ausencias conserva la cabecera ámbar y la grilla
+mantiene su cabecera violeta. Son acentos del módulo,
 no una paleta nueva para el resto de la aplicación.
 
 | Si se agrega o corrige… | Comparar primero con… |
 | --- | --- |
 | Navegación y estructura | [Base de Consultorios](../../templates/consultorios/base_consultorios.html). |
-| Formulario operativo | [Nuevo bloque](../../templates/consultorios/bloque_form.html) y [Propuesta de residencia](../../templates/consultorios/residencia_propuesta_form.html). |
+| Formulario operativo | [Nuevo Profesional Externo](../../templates/consultorios/profesional_form.html) y alta de [Nuevo bloque](../../templates/consultorios/bloque_form.html). |
 | Tarjetas de salas | [Tarjeta compartida](../../templates/consultorios/_tarjeta_sala.html), usada por el resumen y el listado. |
 | Agenda semanal | [Grilla](../../templates/consultorios/grilla_semanal.html) y [estilos del eje horario](../../static/css/consultorios-timeline.css). |
 | Bandeja y revisión | [Bandeja de propuestas](../../templates/consultorios/residencia_propuestas.html) y [tarjeta de propuesta](../../templates/consultorios/_tarjeta_propuesta_residencia.html). |
@@ -215,18 +216,47 @@ no una paleta nueva para el resto de la aplicación.
   breve. El contenido operativo va fuera de la cabecera, en tarjetas blancas
   con borde suave, esquinas redondeadas y una jerarquía clara. La misma tarjeta
   debe conservar su aspecto aunque aparezca en otro listado.
-- **Formularios:** agrupar campos por tema, como horario y vigencia, consultorio
-  y práctica. Usar una columna en móvil y una grilla corta en escritorio.
-  Mostrar los errores de cada campo y el aviso general cuando corresponda.
-  Una acción principal por decisión, con verbo concreto; Volver y Cancelar son
-  secundarios. No usar un cambio visual para modificar el comportamiento del
-  formulario, el orden de aprobación ni los permisos.
+- **Títulos y ayudas:** cuando aporten claridad, acompañar los títulos de
+  tarjetas con un icono sobre fondo suave y los ítems de ayuda con iconos
+  pequeños junto al texto, como en la [ficha de profesional](../../templates/consultorios/profesional_form.html).
+  Agrupar avisos relacionados en una tarjeta informativa discreta. En listados
+  de tarjetas, alinear títulos y bajadas de sección con el texto interior de
+  las tarjetas, también en móvil; ver [Profesionales](../../templates/consultorios/profesionales_lista.html).
+  Aplicar estos patrones en cambios nuevos, reutilizando componentes existentes
+  cuando corresponda, sin agregar iconos ni contenedores innecesarios.
+- **Formularios:** en los formularios completos del circuito de Consultorios,
+  usar una tarjeta principal blanca con subtarjetas que agrupen los campos por
+  tema, como horario y vigencia, consultorio y práctica. Tomar como referencia
+  Nuevo Profesional Externo y el alta de Nuevo bloque.
+- **Títulos de subtarjetas:** ubicar el título y un icono existente sobre el
+  borde superior, usando `fieldset` y `legend` para identificar accesiblemente
+  los grupos de campos. El icono decorativo lleva `aria-hidden="true"` y
+  acompaña al texto, no lo reemplaza.
+- Usar una columna en móvil y una grilla corta en escritorio. Combinar las
+  acciones con iconos existentes y texto visible; permitir que se apilen en
+  móvil. Mantener una acción principal por decisión, con verbo concreto;
+  Volver y Cancelar son secundarios.
+- Mostrar los errores de cada campo y el aviso general cuando corresponda.
+  Conservar campos, valores, CSRF, validaciones, destinos, permisos y
+  comportamiento. Revisar cada formulario y sus variantes antes de adaptarlo;
+  los filtros y acciones breves no requieren subtarjetas innecesarias.
 - **Grilla:** posición y altura de un bloque según inicio y duración en un eje
   horario común. El filtro por consultorio se conserva al navegar de semana.
+  Separar navegación semanal y filtros en controles legibles que se apilen en
+  móvil. Los desplegables flotan sobre el contenido sin desplazarlo y deben
+  permitir acceder a las acciones también en móvil. El control de huecos va
+  junto a la grilla, separado de los filtros: son espacios de agenda, no
+  disponibilidad garantizada de sala o equipo. Explicar cuándo los filtros
+  impiden mostrarlos.
+  Mantener los estados operativos visibles y agrupar las referencias de lectura
+  y acciones en «Cómo leer la grilla», sin presentarlas como botones. Los iconos
+  de acciones deben coincidir con los del menú emergente del bloque.
   La sala se distingue con un acento sutil, separado del color del profesional
   y de los estados. Un filtro no convierte una agenda oculta en disponibilidad.
   Los días y fechas permanecen visibles al bajar y se desplazan horizontalmente
-  con sus columnas, sin reducir el ancho de las tarjetas.
+  con sus columnas, sin reducir el ancho de las tarjetas. En móvil se abrevian
+  los días, conservando el nombre completo para lectores de pantalla; los
+  nombres de sala se ajustan preferentemente entre palabras.
 - **Bandejas:** pendientes primero; historial aparte. Cuando se revisa un
   cambio, comparar el horario vigente con el propuesto lado a lado en
   escritorio y apilado en móvil. El color acompaña etiquetas explícitas como
@@ -241,14 +271,16 @@ solo las acciones autorizadas; si no hay acciones, no aparece.
 
 En la [grilla semanal](../../templates/consultorios/grilla_semanal.html) y la
 [agenda de FullCalendar](../../templates/consultorios/agenda_semanal.html), el
-domingo debe poder verse completo sin bajar hasta la última sala.
+domingo debe poder verse completo sin bajar hasta la última sala. La barra
+horizontal superior no es un requisito de la grilla semanal.
 
-- Usar arriba una barra de desplazamiento **nativa**, igual a la inferior.
+- En la agenda de FullCalendar, usar arriba una barra de desplazamiento
+  **nativa**, igual a la inferior.
   Mantenerla fija durante el desplazamiento vertical dentro de la grilla.
   El navegador y el sistema controlan su aspecto y visibilidad al pasar el puntero.
   Se descartó el deslizador violeta de tipo `range` con botones laterales.
-- Sincronizar ambas barras en los dos sentidos. Si todo el contenido entra,
-  ocultar la superior. Mantener fijos los horarios y, en la grilla, el consultorio.
+- En la agenda, sincronizar ambas barras en los dos sentidos. Si todo el contenido
+  entra, ocultar la superior. Mantener fijos los horarios y, en la grilla, el consultorio.
   Las sombras laterales indican dónde queda contenido fuera de vista.
 - Reutilizar la [plantilla compartida](../../templates/consultorios/_desplazamiento_semana.html),
   sus [estilos](../../static/css/consultorios-scroll.css) y la

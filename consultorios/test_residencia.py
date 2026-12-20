@@ -174,6 +174,34 @@ class ResidenciaFlujoTest(TestCase):
         self.assertEqual(f.bloque.profesional_interno, self.r2)
         self.assertEqual(TareaAgendaEGES.objects.count(), 1)
 
+    def test_formulario_propuesta_conserva_variantes_y_errores(self):
+        bloque = BloqueHorario.objects.create(
+            consultorio=self.sala, tipo_titular='R2',
+            dia_semana=self.fecha.weekday(), fecha_inicio_vigencia=self.fecha,
+            hora_inicio=time(14), hora_fin=time(16),
+        )
+        self.client.force_login(self.referente)
+        crear = reverse('consultorios:residencia_proponer')
+        editar = reverse('consultorios:residencia_horario', args=[bloque.pk])
+
+        for url, incluye_destino in ((crear, True), (editar, False)):
+            with self.subTest(url=url):
+                respuesta = self.client.get(url)
+                self.assertContains(respuesta, 'name="csrfmiddlewaretoken"')
+                self.assertContains(respuesta, 'aria-labelledby="propuesta-horario"')
+                if incluye_destino:
+                    self.assertContains(respuesta, 'aria-labelledby="propuesta-destino"')
+                else:
+                    self.assertNotContains(respuesta, 'aria-labelledby="propuesta-destino"')
+                self.assertContains(respuesta, reverse('consultorios:grilla_semanal'))
+
+        respuesta = self.client.post(editar, {
+            'fecha': self.fecha.isoformat(), 'inicio': '14:00', 'fin': '',
+        })
+        self.assertContains(respuesta, 'Este campo es obligatorio.')
+        self.assertContains(respuesta, 'value="14:00"')
+        self.assertFalse(PropuestaBloqueResidencia.objects.exists())
+
     def test_edicion_en_grilla_conserva_tramo_pasado_y_bloquea_planta(self):
         pasado = self.fecha - timedelta(days=7)
         bloque = BloqueHorario.objects.create(consultorio=self.sala, tipo_titular='R2',

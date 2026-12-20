@@ -21,6 +21,7 @@ from .models import (
     FrecuenciaBloque,
 )
 from .utils import ConflictDetector
+from .selectors import profesionales_con_cuenta
 
 User = get_user_model()
 
@@ -291,7 +292,7 @@ class MigracionAgendaForm(forms.Form):
     )
     fecha_destino = forms.DateField(
         label='Fecha destino',
-        widget=forms.DateInput(attrs={'type': 'date'}),
+        widget=forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'}),
     )
     hora_inicio_destino = forms.TimeField(
         label='Hora inicio destino',
@@ -379,9 +380,39 @@ class AusenciaCoberturaForm(forms.Form):
         return cleaned_data
 
 
+class AusenciaProfesionalForm(AusenciaCoberturaForm):
+    profesional = forms.ChoiceField(label='Profesional')
+
+    @staticmethod
+    def internos_elegibles():
+        return profesionales_con_cuenta().filter(is_active=True)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        internos = self.internos_elegibles()
+        externos = ProfesionalExterno.objects.filter(esta_activo=True).order_by('apellido', 'nombre')
+        self.fields['profesional'].choices = (
+            [('', 'Seleccioná un profesional')]
+            + [(f'interno:{u.pk}', f'{u.get_full_name() or u.username} (interno)') for u in internos]
+            + [(f'externo:{p.pk}', f'{p.nombre_completo()} (externo)') for p in externos]
+        )
+        self.fields['motivo'].choices = [('', 'Seleccioná un motivo')] + list(MotivoAusencia.choices)
+        self.order_fields(['profesional', 'fecha_ausencia', 'fecha_fin_ausencia', 'motivo', 'detalle_motivo'])
+        self.fields['fecha_ausencia'].help_text = 'Si es un solo día, dejá la fecha de fin vacía.'
+        self.fields['fecha_fin_ausencia'].help_text = 'Se revisan todas las agendas del profesional en el período.'
+
+
 # ---------------------------------------------------------------------------
 # Formularios de gestión de salas y profesionales
 # ---------------------------------------------------------------------------
+
+class FiltroProfesionalesForm(forms.Form):
+    q = forms.CharField(label='Buscar por nombre', required=False, max_length=100)
+    activos = forms.ChoiceField(
+        label='Estado',
+        choices=[('1', 'Solo activos'), ('0', 'Todos')],
+    )
+
 
 _FIELD_CLASS = (
     'consultorios-form-control w-full rounded border border-gray-300 bg-white text-gray-900 px-3 py-2 text-sm '

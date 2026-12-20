@@ -1,0 +1,10 @@
+<div{% if field.name == 'profesional' or field.name == 'detalle_motivo' %} class="sm:col-span-2"{% endif %}>
+  <label id="label-{{ field.name }}" for="{{ field.id_for_label }}" class="mb-1 block text-sm font-semibold text-gray-800">{{ field.label }}</label>
+  {{ field }}
+  {% if field.name == 'profesional' %}
+    <p class="mt-1 text-sm text-gray-600" id="ayuda-profesional">Seleccioná un profesional interno o externo de la lista.</p>
+  {% elif field.help_text %}
+    <p class="mt-1 text-sm text-gray-600">{{ field.help_text }}</p>
+  {% endif %}
+  {% if field.errors %}<div class="mt-1 text-sm text-red-700" role="alert">{{ field.errors }}</div>{% endif %}
+</div>

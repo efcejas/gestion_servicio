@@ -8,7 +8,7 @@
   <div class="mb-6 bg-gradient-to-r from-amber-600 to-amber-800 rounded-xl shadow-lg p-6 text-white">
     <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
       <div>
-        <h1 class="text-3xl font-bold">📝 Reportar ausencia</h1>
+        <h1 class="text-3xl font-bold"><i class="fas fa-calendar-alt mr-2" aria-hidden="true"></i>Reportar ausencia</h1>
         <p class="mt-1 text-amber-100">{{ bloque.consultorio.nombre }} · {{ bloque.get_dia_semana_display }} {{ bloque.hora_inicio|time:"H:i" }}–{{ bloque.hora_fin|time:"H:i" }}</p>
       </div>
       <div class="flex gap-2">
@@ -151,8 +151,9 @@
             </p>
           </div>
 
-          <form method="post" class="px-6 py-5 space-y-5">
+          <form method="post" class="px-6 py-5">
             {% csrf_token %}
+            <div class="space-y-5">
 
             {# Errores no-field #}
             {% if form.non_field_errors %}
@@ -161,9 +162,12 @@
               </div>
             {% endif %}
 
+            <fieldset class="rounded-lg border border-gray-200 bg-gray-50 p-4">
+              <legend class="px-1 text-sm font-semibold text-gray-900"><i class="fas fa-calendar-alt mr-2 text-amber-700" aria-hidden="true"></i>Período</legend>
+              <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {# fecha_ausencia #}
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">
+              <label for="{{ form.fecha_ausencia.id_for_label }}" class="block text-sm font-medium text-gray-700 mb-1">
                 {{ form.fecha_ausencia.label }}
               </label>
               {{ form.fecha_ausencia }}
@@ -177,7 +181,7 @@
 
             {# fecha_fin_ausencia #}
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">
+              <label for="{{ form.fecha_fin_ausencia.id_for_label }}" class="block text-sm font-medium text-gray-700 mb-1">
                 {{ form.fecha_fin_ausencia.label }}
               </label>
               {{ form.fecha_fin_ausencia }}
@@ -188,10 +192,15 @@
                 <p class="mt-1 text-xs text-red-600">{{ form.fecha_fin_ausencia.errors.0 }}</p>
               {% endif %}
             </div>
+              </div>
+            </fieldset>
 
+            <fieldset class="rounded-lg border border-gray-200 bg-gray-50 p-4">
+              <legend class="px-1 text-sm font-semibold text-gray-900"><i class="fas fa-file-alt mr-2 text-amber-700" aria-hidden="true"></i>Motivo</legend>
+              <div class="space-y-4">
             {# motivo #}
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">
+              <label for="{{ form.motivo.id_for_label }}" class="block text-sm font-medium text-gray-700 mb-1">
                 {{ form.motivo.label }}
               </label>
               {{ form.motivo }}
@@ -202,22 +211,26 @@
 
             {# detalle_motivo #}
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">
+              <label for="{{ form.detalle_motivo.id_for_label }}" class="block text-sm font-medium text-gray-700 mb-1">
                 {{ form.detalle_motivo.label }}
               </label>
               {{ form.detalle_motivo }}
+              {% if form.detalle_motivo.errors %}<p class="mt-1 text-xs text-red-600">{{ form.detalle_motivo.errors.0 }}</p>{% endif %}
             </div>
+              </div>
+            </fieldset>
 
-            <div class="pt-2 flex gap-3">
+            <div class="pt-2 flex flex-wrap gap-3">
               <button type="submit"
                       class="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-amber-600 text-white font-medium text-sm hover:bg-amber-700 transition">
-                <i class="fas fa-save"></i>
+                <i class="fas fa-save" aria-hidden="true"></i>
                 Registrar ausencia
               </button>
               <a href="{% url 'consultorios:grilla_semanal' %}"
-                 class="px-5 py-2 rounded-lg border border-gray-300 bg-white text-gray-700 text-sm hover:bg-gray-50 transition">
-                Cancelar
+                 class="inline-flex items-center gap-2 px-5 py-2 rounded-lg border border-gray-300 bg-white text-gray-700 text-sm hover:bg-gray-50 transition">
+                <i class="fas fa-arrow-left" aria-hidden="true"></i> Cancelar
               </a>
+            </div>
             </div>
           </form>
         </div>

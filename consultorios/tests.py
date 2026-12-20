@@ -55,6 +55,68 @@ class ConsultorioModelTest(TestCase):
         self.assertNotIn('capacidad_pacientes_hora', form.fields)
 
 
+class FormulariosConsultoriosAccesiblesTest(TestCase):
+    def setUp(self):
+        from django.urls import reverse
+        self.reverse = reverse
+        self.client.force_login(User.objects.create_superuser(
+            username='jefe_formularios', password='prueba', perfil_completo=True,
+        ))
+
+    def test_consultorio_etiquetas_y_error_conservan_datos(self):
+        url = self.reverse('consultorios:consultorio_nuevo')
+        respuesta = self.client.post(url, {'nombre': '', 'ubicacion': 'Piso ficticio'})
+        self.assertFormError(respuesta.context['form'], 'nombre', 'Este campo es obligatorio.')
+        self.assertContains(respuesta, '<label for="id_nombre"')
+        self.assertContains(respuesta, '<label for="id_ubicacion"')
+        self.assertContains(respuesta, '<label for="id_observaciones"')
+        self.assertContains(respuesta, 'value="Piso ficticio"')
+        self.assertContains(respuesta, 'name="csrfmiddlewaretoken"')
+
+    def test_profesional_etiquetas_y_error_conservan_datos(self):
+        url = self.reverse('consultorios:profesional_nuevo')
+        respuesta = self.client.post(url, {'nombre': 'Ejemplo', 'apellido': '', 'matricula': 'QA-1'})
+        self.assertFormError(respuesta.context['form'], 'apellido', 'Este campo es obligatorio.')
+        for campo in ('nombre', 'apellido', 'matricula', 'especialidad', 'categoria', 'telefono', 'email'):
+            self.assertContains(respuesta, f'<label for="id_{campo}"')
+        self.assertContains(respuesta, 'value="Ejemplo"')
+        self.assertContains(respuesta, 'name="csrfmiddlewaretoken"')
+
+    def test_solicitud_extra_etiquetas_y_error_conservan_datos(self):
+        url = self.reverse('consultorios:solicitud_extra_nueva')
+        respuesta = self.client.post(url, {'motivo': 'Solicitud ficticia'})
+        self.assertFormError(respuesta.context['form'], 'consultorio', 'Este campo es obligatorio.')
+        for campo in ('consultorio', 'fecha_solicitada', 'tipo_actividad', 'hora_inicio', 'hora_fin',
+                      'profesional_interno', 'profesional_externo', 'motivo'):
+            self.assertContains(respuesta, f'<label for="id_{campo}"')
+        self.assertContains(respuesta, 'Solicitud ficticia')
+        self.assertContains(respuesta, 'name="csrfmiddlewaretoken"')
+
+    def test_migracion_fecha_visible_y_conservada_al_corregir_error(self):
+        sala = Consultorio.objects.create(nombre='Sala ficticia')
+        profesional = User.objects.create_user(username='profesional_migracion_ficticio')
+        hoy = timezone.now().date()
+        bloque = BloqueHorario.objects.create(
+            consultorio=sala, profesional_interno=profesional,
+            dia_semana=hoy.weekday(), hora_inicio=time(9), hora_fin=time(10),
+        )
+        url = self.reverse('consultorios:migrar_agenda', args=[bloque.pk])
+        respuesta = self.client.get(url)
+        self.assertContains(respuesta, f'value="{hoy.isoformat()}"')
+
+        fecha = hoy + timedelta(days=2)
+        respuesta = self.client.post(url, {
+            'consultorio_destino': sala.pk, 'fecha_destino': fecha.isoformat(),
+            'hora_inicio_destino': '10:00', 'hora_fin_destino': '09:00',
+            'accion': 'evaluar',
+        })
+        self.assertFormError(
+            respuesta.context['form'], 'hora_fin_destino',
+            'La hora de fin debe ser posterior a la hora de inicio.',
+        )
+        self.assertContains(respuesta, f'value="{fecha.isoformat()}"')
+
+
 class ProfesionalExternoModelTest(TestCase):
     """Tests para el modelo ProfesionalExterno"""
     
@@ -765,6 +827,11 @@ class ReportarAusenciaViewTest(TestCase):
         response = self.client.get(self._url_reportar())
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, 'consultorios/reportar_ausencia.html')
+        self.assertContains(response, 'Período')
+        for campo in ('fecha_ausencia', 'fecha_fin_ausencia', 'motivo', 'detalle_motivo'):
+            self.assertContains(response, f'for="id_{campo}"', count=1)
+            self.assertContains(response, f'name="{campo}"', count=1)
+        self.assertContains(response, 'name="csrfmiddlewaretoken"')
 
     def test_post_crea_ausencia_y_muestra_candidatos(self):
         self.client.force_login(self.gestor)
@@ -1308,6 +1375,123 @@ class BloqueHorarioConflictosFormularioTest(TestCase):
 
         return self.client.post(reverse('consultorios:bloque_crear'), self.datos)
 
+    def enlaces_alta(self, respuesta):
+        from html.parser import HTMLParser
+        from urllib.parse import urlsplit
+        from django.urls import reverse
+
+        class Enlaces(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.urls = []
+
+            def handle_starttag(self, tag, attrs):
+                if tag == 'a':
+                    href = dict(attrs).get('href', '')
+                    if urlsplit(href).path == reverse('consultorios:bloque_crear'):
+                        self.urls.append(href)
+
+        parser = Enlaces()
+        parser.feed(respuesta.content.decode())
+        return parser.urls
+
+    def test_accesos_generales_y_contextuales_conservan_origen(self):
+        from urllib.parse import parse_qs, urlencode, urlsplit
+        from django.urls import reverse
+
+        crear = reverse('consultorios:bloque_crear')
+        for nombre in ('dashboard', 'lista'):
+            origen = reverse(f'consultorios:{nombre}')
+            enlaces = self.enlaces_alta(self.client.get(origen))
+            self.assertEqual(len(enlaces), 1)
+            self.assertEqual(parse_qs(urlsplit(enlaces[0]).query)['next'], [origen])
+
+        origen = reverse('consultorios:grilla_semanal') + '?' + urlencode({
+            'fecha': '2026-12-15', 'consultorio': self.consultorio.pk, 'libres': '1',
+        })
+        respuesta = self.client.get(origen)
+        self.assertContains(respuesta, 'Crear bloque aquí')
+        enlaces = [parse_qs(urlsplit(url).query) for url in self.enlaces_alta(respuesta)]
+        hueco = next(q for q in enlaces if q.get('hora_inicio'))
+        self.assertEqual(hueco['consultorio'], [str(self.consultorio.pk)])
+        self.assertEqual(hueco['next'], [origen])
+        self.assertTrue(hueco['hora_fin'])
+
+        origen = reverse('consultorios:disponibilidad_dia', args=[self.consultorio.pk, 0]) + '?fecha=2026-12-14'
+        enlaces = self.enlaces_alta(self.client.get(origen))
+        contextual = [parse_qs(urlsplit(url).query) for url in enlaces if 'consultorio=' in url]
+        self.assertEqual(len(contextual), 1)
+        self.assertEqual(contextual[0]['next'], [origen])
+        self.assertEqual(contextual[0]['dia_semana'], ['0'])
+
+        origen = reverse('consultorios:detalle', args=[self.consultorio.pk])
+        enlaces = [parse_qs(urlsplit(url).query) for url in self.enlaces_alta(self.client.get(origen))]
+        self.assertEqual(len([q for q in enlaces if q.get('consultorio')]), 7)
+        self.assertTrue(all(q['next'] == [origen] for q in enlaces))
+        self.assertEqual(urlsplit(self.enlaces_alta(self.client.get(reverse('consultorios:dashboard')))[0]).path, crear)
+
+    def test_volver_cancelar_errores_y_guardado_conservan_contexto(self):
+        from urllib.parse import urlencode
+        from django.urls import reverse
+
+        origen = reverse('consultorios:grilla_semanal') + '?' + urlencode([
+            ('fecha', '2026-12-15'), ('profesional', 'usuario:1'),
+            ('profesional', 'usuario:2'), ('libres', '1'),
+        ])
+        crear = reverse('consultorios:bloque_crear') + '?' + urlencode({'next': origen})
+        respuesta = self.client.get(crear)
+        self.assertEqual(respuesta.context['next_url'], origen)
+        self.assertContains(respuesta, 'Volver')
+        self.assertContains(respuesta, 'Cancelar')
+        invalido = self.client.post(crear, {**self.datos, 'next': origen})
+        self.assertEqual(invalido.status_code, 200)
+        self.assertEqual(invalido.context['next_url'], origen)
+        self.datos.update(hora_inicio='12:00', hora_fin='14:00')
+        guardado = self.client.post(crear, {**self.datos, 'next': origen})
+        self.assertEqual(guardado.url, origen)
+        bloque = BloqueHorario.objects.get(profesional_interno=self.profesional)
+        respuesta = self.client.get(origen)
+        self.assertContains(respuesta, self.consultorio.nombre)
+        self.assertContains(respuesta, '12:00–14:00')
+        self.assertContains(respuesta, f'fecha=2026-12-15&amp;focus_bloque={bloque.pk}')
+
+    def test_destinos_no_permitidos_no_se_usan_en_formulario_ni_guardado(self):
+        from urllib.parse import urlencode
+        from django.urls import reverse
+
+        self.datos.update(hora_inicio='12:00', hora_fin='14:00')
+        crear = reverse('consultorios:bloque_crear')
+        for destino in ('https://ejemplo.invalid/', '/admin/', '//ejemplo.invalid/',
+                        crear, reverse('consultorios:bloque_eliminar', args=[self.bloque.pk])):
+            with self.subTest(destino=destino):
+                url = crear + '?' + urlencode({'next': destino})
+                self.assertEqual(self.client.get(url).context['next_url'], reverse('consultorios:dashboard'))
+        respuesta = self.client.post(crear, {**self.datos, 'next': 'https://ejemplo.invalid/'})
+        self.assertEqual(respuesta.url, reverse('consultorios:disponibilidad_dia', args=[self.consultorio.pk, 1]))
+
+    def test_agenda_y_duplicado_conservan_contexto_sin_mezclar_flujos(self):
+        from urllib.parse import parse_qs, urlencode, urlsplit
+        from django.urls import reverse
+
+        origen = reverse('consultorios:grilla_semanal') + '?fecha=2026-12-15'
+        enlaces = [parse_qs(urlsplit(url).query) for url in self.enlaces_alta(self.client.get(origen))]
+        duplicados = [q for q in enlaces if q.get('copiar_de') == [str(self.bloque.pk)]]
+        self.assertEqual(len(duplicados), 2)
+        self.assertTrue(all(q['next'] == [origen] for q in duplicados))
+        url = reverse('consultorios:bloque_crear') + '?' + urlencode({
+            'copiar_de': self.bloque.pk, 'limpiar_destino': '1', 'next': origen,
+        })
+        respuesta = self.client.get(url)
+        self.assertTrue(respuesta.context['modo_duplicado'])
+        self.assertNotIn('consultorio', respuesta.context['form'].initial)
+        self.assertEqual(respuesta.context['next_url'], origen)
+
+        agenda = reverse('consultorios:agenda_consultorio', args=[self.consultorio.pk])
+        origen_agenda = agenda + '?fecha=2026-12-15&vista=dia'
+        self.assertEqual(self.client.get(origen_agenda).context['vista_inicial'], 'timeGridDay')
+        url = reverse('consultorios:bloque_crear') + '?' + urlencode({'next': origen_agenda})
+        self.assertEqual(self.client.get(url).context['next_url'], origen_agenda)
+
     def test_bloque_creado_ofrece_ir_a_su_primera_fecha_en_grilla(self):
         self.datos.update(hora_inicio='12:00', hora_fin='14:00')
         guardado = self.enviar()
@@ -1446,8 +1630,11 @@ class BuscarDisponibilidadBloqueTest(TestCase):
         self.assertEqual(im13['dias'][1]['estado'], 'libre')
         self.assertEqual(salas[self.libre.nombre]['estado'], 'libre')
         self.assertEqual(salas[self.libre.nombre]['franjas'], [{'inicio': '14:00', 'fin': '17:00'}])
-        self.assertEqual(salas[self.sin_equipo.nombre]['estado'], 'bloqueado')
-        self.assertIn('Sin ecógrafo', salas[self.sin_equipo.nombre]['dias'][0]['motivos'][0])
+        sin_equipo = salas[self.sin_equipo.nombre]
+        self.assertEqual(sin_equipo['estado'], 'libre')
+        self.assertEqual(sin_equipo['franjas'], [{'inicio': '14:00', 'fin': '17:00'}])
+        self.assertIn('Sin ecógrafo', sin_equipo['dias'][0]['aviso_equipo'])
+        self.assertEqual(sin_equipo['dias'][0]['motivos'], [])
         self.assertEqual(BloqueHorario.objects.count(), 1)
 
     def test_alta_administrativa_de_profesional_y_agenda_semanal(self):
@@ -1551,7 +1738,7 @@ class BuscarDisponibilidadBloqueTest(TestCase):
         self.assertEqual(datos['hasta'], '2027-03-08')
         self.assertEqual(len(datos['fechas']), 12)
 
-    def test_equipo_desconocido_o_compartido_no_se_presenta_como_libre(self):
+    def test_equipo_desconocido_o_compartido_no_bloquea_agenda(self):
         equipo = self.libre.asignaciones_equipos.get().equipo
         AsignacionEquipoConsultorio.objects.create(
             consultorio=self.im13, equipo=equipo, es_permanente=True,
@@ -1564,8 +1751,8 @@ class BuscarDisponibilidadBloqueTest(TestCase):
         )
         salas = {s['id']: s for s in self.buscar().json()['consultorios']}
         for sala in (self.libre, self.sin_equipo):
-            self.assertEqual(salas[sala.pk]['estado'], 'bloqueado')
-            self.assertIn('Sin datos', salas[sala.pk]['dias'][0]['motivos'][0])
+            self.assertEqual(salas[sala.pk]['estado'], 'libre')
+            self.assertIn('Sin datos', salas[sala.pk]['dias'][0]['aviso_equipo'])
 
     def test_equipo_fuera_de_servicio_y_asignacion_temporal(self):
         asignacion = self.libre.asignaciones_equipos.get()
@@ -1574,12 +1761,13 @@ class BuscarDisponibilidadBloqueTest(TestCase):
         asignacion.save()
         salas = {s['id']: s for s in self.buscar().json()['consultorios']}
         self.assertEqual(salas[self.libre.pk]['dias'][0]['estado'], 'libre')
-        self.assertEqual(salas[self.libre.pk]['dias'][1]['estado'], 'bloqueado')
-        self.assertFalse(salas[self.libre.pk]['franjas'])
+        self.assertEqual(salas[self.libre.pk]['dias'][1]['estado'], 'libre')
+        self.assertEqual(salas[self.libre.pk]['franjas'], [{'inicio': '14:00', 'fin': '17:00'}])
         asignacion.equipo.en_servicio = False
         asignacion.equipo.save()
         salas = {s['id']: s for s in self.buscar().json()['consultorios']}
-        self.assertIn('fuera de servicio', salas[self.libre.pk]['dias'][0]['motivos'][0])
+        self.assertEqual(salas[self.libre.pk]['estado'], 'libre')
+        self.assertIn('fuera de servicio', salas[self.libre.pk]['dias'][0]['aviso_equipo'])
 
     def test_equipo_utilizado_en_otra_sala_se_considera_dato_inconsistente(self):
         equipo = self.libre.asignaciones_equipos.get().equipo
@@ -1587,10 +1775,49 @@ class BuscarDisponibilidadBloqueTest(TestCase):
         self.bloque.save(update_fields=['equipo'])
         salas = {s['id']: s for s in self.buscar().json()['consultorios']}
         sala = salas[self.libre.pk]
-        self.assertEqual(sala['dias'][0]['estado'], 'bloqueado')
-        self.assertIn('Sin datos', sala['dias'][0]['motivos'][0])
+        self.assertEqual(sala['dias'][0]['estado'], 'libre')
+        self.assertIn('Sin datos', sala['dias'][0]['aviso_equipo'])
         self.assertEqual(sala['dias'][1]['estado'], 'libre')
-        self.assertFalse(sala['franjas'])
+        self.assertEqual(sala['franjas'], [{'inicio': '14:00', 'fin': '17:00'}])
+
+    def test_busqueda_y_alta_sin_equipo_mantienen_control_de_solapamientos(self):
+        from django.urls import reverse
+
+        busqueda = self.client.get(reverse('consultorios:pantalla_buscar_franjas'), self.datos)
+        sala = next(s for s in busqueda.context['resultado']['consultorios'] if s['id'] == self.sin_equipo.pk)
+        self.assertEqual(sala['estado'], 'libre')
+        self.assertContains(busqueda, 'el equipo es informativo')
+        destino = sala['franjas'][0]['crear_url']
+        self.assertContains(self.client.get(destino), 'no se verifica su asignación ni compatibilidad')
+        nuevo = User.objects.create_user(username='sin_equipo_qa', rol='medico_staff', perfil_completo=True)
+        datos = {
+            **self.datos, 'consultorio': self.sin_equipo.pk, 'tipo_titular': 'NOMINAL',
+            'profesional_interno': nuevo.pk, 'tipo_actividad': 'ECO_GENERAL',
+            'tipo_lista': 'LISTA_STAFF', 'prioridad_cobertura': 3, 'estado': EstadoBloque.ACTIVO,
+        }
+        guardado = self.client.post(destino, datos)
+        self.assertEqual(guardado.status_code, 302)
+        self.assertIsNone(BloqueHorario.objects.get(profesional_interno=nuevo).equipo_id)
+        solapado = self.client.post(destino, datos)
+        self.assertEqual(solapado.status_code, 200)
+        self.assertTrue(solapado.context['form'].non_field_errors())
+        sala = next(s for s in self.buscar().json()['consultorios'] if s['id'] == self.sin_equipo.pk)
+        self.assertEqual(sala['estado'], 'bloqueado')
+        self.assertTrue(sala['dias'][0]['motivos'])
+
+    def test_equipo_seleccionado_sin_asignacion_no_bloquea_alta(self):
+        from django.urls import reverse
+
+        equipo = EquipoImagen.objects.create(nombre='Equipo ficticio fuera de servicio',
+                                             area=AreaServicio.OTRO, en_servicio=False)
+        nuevo = User.objects.create_user(username='equipo_informativo_qa', rol='medico_staff', perfil_completo=True)
+        respuesta = self.client.post(reverse('consultorios:bloque_crear'), {
+            **self.datos, 'consultorio': self.sin_equipo.pk, 'tipo_titular': 'NOMINAL',
+            'profesional_interno': nuevo.pk, 'equipo': equipo.pk, 'tipo_actividad': 'ECO_GENERAL',
+            'tipo_lista': 'LISTA_STAFF', 'prioridad_cobertura': 3, 'estado': EstadoBloque.ACTIVO,
+        })
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertEqual(BloqueHorario.objects.get(profesional_interno=nuevo).equipo_id, equipo.pk)
 
     def test_guardar_rechaza_conflicto_fuera_del_horizonte_buscado(self):
         from django.urls import reverse
@@ -2267,6 +2494,7 @@ class FlujosAgustinaTest(TestCase):
         self.assertEqual(resultado['estado'], 'libre')
         destino = resultado['franjas'][0]['crear_url']
         bloque = self.client.get(destino)
+        self.assertEqual(bloque.context['next_url'], busqueda.wsgi_request.get_full_path())
         self.assertEqual(bloque.context['form'].initial['consultorio'], str(sala.pk))
         self.assertEqual(bloque.context['form'].initial['frecuencia'], 'QUINCENAL')
         self.assertEqual(bloque.context['form'].initial['fecha_fin_vigencia'], date(2027,1,19))
@@ -2282,7 +2510,9 @@ class FlujosAgustinaTest(TestCase):
         externo = ProfesionalExterno.objects.get(matricula='QA-FRANJA-1')
         self.assertEqual(datos['profesional_externo'], [str(externo.pk)])
         self.assertEqual(datos['fecha_fin_vigencia'], ['2027-01-19'])
-        self.assertEqual(self.client.get(vuelta.url).context['form'].initial['profesional_externo'], externo.pk)
+        formulario_vuelto = self.client.get(vuelta.url)
+        self.assertEqual(formulario_vuelto.context['form'].initial['profesional_externo'], externo.pk)
+        self.assertEqual(formulario_vuelto.context['next_url'], busqueda.wsgi_request.get_full_path())
         self.assertEqual(BloqueHorario.objects.count(), 0)
 
     def test_filtro_multiple_y_franja_anonima_de_residentes(self):
@@ -2330,6 +2560,31 @@ class CircuitoAusenciasAdministracionTest(TestCase):
             ) for dia in (5, 12, 19)
         ]
         self.client.force_login(self.admin)
+
+    def test_formularios_resolucion_conservan_campos_y_acciones_por_estado(self):
+        from django.urls import reverse
+        ausencia = self.ausencias[0]
+        resolver = reverse('consultorios:resolver_ausencia', args=[ausencia.pk])
+        pendiente = self.client.get(resolver)
+        self.assertContains(pendiente, reverse('consultorios:confirmar_cobertura_profesional', args=[ausencia.pk]))
+        self.assertContains(pendiente, 'name="practica_verificada" value="1" required')
+        self.assertContains(pendiente, reverse('consultorios:cerrar_sin_cobertura', args=[ausencia.pk]))
+        self.assertContains(pendiente, 'name="eges_registrado" value="1" required')
+
+        ausencia.estado = EstadoAusenciaCobertura.SIN_COBERTURA
+        ausencia.save(update_fields=['estado'])
+        cerrada = self.client.get(resolver)
+        self.assertContains(cerrada, 'Otra práctica, solo en esta fecha')
+        self.assertContains(cerrada, 'name="detalle_practica" maxlength="120" minlength="3" required')
+        self.assertContains(cerrada, 'name="accion" value="ofrecer"')
+
+        ausencia.practica_alternativa = 'ECO_GENERAL'
+        ausencia.detalle_practica_alternativa = 'Ecografía general'
+        ausencia.save(update_fields=['practica_alternativa', 'detalle_practica_alternativa'])
+        ofrecida = self.client.get(resolver)
+        self.assertContains(ofrecida, 'name="profesional" required')
+        self.assertContains(ofrecida, 'name="accion" value="asignar"')
+        self.assertContains(ofrecida, 'name="accion" value="retirar"')
 
     def test_reemplazo_staff_dos_fechas_eges_y_una_pendiente(self):
         from django.urls import reverse

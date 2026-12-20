@@ -35,7 +35,7 @@
   {% if resultado %}
     <section class="space-y-3" aria-label="Resultado de la búsqueda">
       {% if not resultado.fechas %}<p>No hay fechas de agenda en el período indicado.</p>{% else %}
-      <p class="text-sm text-gray-700">{{ resultado.fechas|length }} fechas revisadas. Confirmá que el ecógrafo sirve para la práctica antes de ofrecer la franja.</p>
+      <p class="text-sm text-gray-700">{{ resultado.fechas|length }} fechas revisadas. La disponibilidad corresponde a la agenda; el equipo es informativo y no condiciona la asignación. Verificá por separado su compatibilidad con la práctica.</p>
       {% if resultado.truncado %}<p class="text-sm text-gray-700">La búsqueda tiene un horizonte limitado. No garantiza fechas fuera del período revisado.</p>{% endif %}
       {% for sala in resultado.consultorios %}
         <article class="rounded-xl border bg-white p-4">
@@ -53,6 +53,7 @@
           <details class="mt-2 text-sm"><summary class="cursor-pointer">Ver fechas, equipos y cruces</summary>
           {% for dia in sala.dias %}
             <p>{{ dia.fecha_legible|date:"d/m/Y" }}{% for equipo in dia.equipos %} · {{ equipo }}{% endfor %}</p>
+            {% if dia.aviso_equipo %}<p class="pl-3 text-gray-600">Equipo (informativo): {{ dia.aviso_equipo }}</p>{% endif %}
             {% for motivo in dia.motivos %}<p class="pl-3 text-gray-600">{{ motivo }}</p>{% endfor %}
           {% endfor %}
           </details>

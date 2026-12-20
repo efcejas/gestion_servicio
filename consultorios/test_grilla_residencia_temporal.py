@@ -44,6 +44,9 @@ class GrillaResidenciaTemporalTest(TestCase):
         html = respuesta.content.decode()
         self.assertIn('consultorios-timeline.css', html.split('</head>', 1)[0])
         self.assertContains(respuesta, 'Proponer bloque')
+        self.assertContains(respuesta, 'Huecos visibles para residencia')
+        self.assertContains(respuesta, 'Los bloques ocultos por el filtro también cuentan como ocupados.')
+        self.assertNotContains(respuesta, 'Ocultar huecos de agenda')
         celda = respuesta.context['grilla'][0]['dias'][fecha.weekday()]
         items = celda['items_temporales']
         self.assertEqual([item['tipo'] for item in items], [
@@ -54,6 +57,48 @@ class GrillaResidenciaTemporalTest(TestCase):
             [(i['hora_inicio'], i['hora_fin']) for i in items if i['tipo'] == 'libre'],
             [(time(8), time(10)), (time(12), time(14)), (time(16), time(20))],
         )
+
+    def test_control_de_huecos_refleja_la_vista_y_el_filtro_profesional(self):
+        usuarios = get_user_model()
+        jefe = usuarios.objects.create_superuser(username='qa_huecos_jefe', password='prueba')
+        profesional = usuarios.objects.create_user(username='qa_huecos_medico')
+        sala = Consultorio.objects.create(nombre='Sala huecos QA')
+        fecha = timezone.localdate() + timedelta(days=3)
+        BloqueHorario.objects.create(
+            consultorio=sala, profesional_interno=profesional, dia_semana=fecha.weekday(),
+            fecha_inicio_vigencia=fecha, hora_inicio=time(10), hora_fin=time(12),
+        )
+        self.client.force_login(jefe)
+        url = reverse('consultorios:grilla_semanal')
+        inicial = self.client.get(url, {'fecha': fecha.isoformat(), 'consultorio': sala.pk})
+        self.assertContains(inicial, 'Mostrar huecos de agenda (08–20)')
+        self.assertContains(inicial, 'no confirman disponibilidad de la sala ni del equipo')
+        self.assertRegex(inicial.content.decode(), r'<a [^>]+><i class="fas fa-calendar-times fa-fw mr-1" aria-hidden="true"></i> Reportar ausencia</a>')
+        self.assertRegex(inicial.content.decode(), r'<a [^>]+><i class="fas fa-copy fa-fw mr-1" aria-hidden="true"></i> Duplicar bloque</a>')
+        visibles = self.client.get(inicial.context['url_mostrar_libres'])
+        self.assertContains(visibles, 'Ocultar huecos de agenda')
+        self.assertEqual(visibles.context['consultorio_filtro'], sala)
+        ocultos = self.client.get(visibles.context['url_ocultar_libres'])
+        self.assertFalse(ocultos.context['mostrar_libres'])
+        self.assertContains(ocultos, 'Mostrar huecos de agenda (08–20)')
+        filtrada = self.client.get(url, {
+            'fecha': fecha.isoformat(), 'consultorio': sala.pk,
+            'profesional': f'usuario:{profesional.pk}', 'libres': '1',
+        })
+        self.assertFalse(filtrada.context['mostrar_libres'])
+        self.assertContains(filtrada, 'Huecos no disponibles en esta vista filtrada')
+        self.assertNotContains(filtrada, 'Mostrar huecos de agenda (08–20)')
+
+    def test_cabecera_conserva_dia_completo_y_abreviatura_accesible(self):
+        usuario = get_user_model().objects.create_superuser(
+            username='grilla_movil_qa', password='prueba',
+        )
+        Consultorio.objects.create(nombre='Consultorio ficticio de nombre largo')
+        self.client.force_login(usuario)
+        respuesta = self.client.get(reverse('consultorios:grilla_semanal'), {'fecha': '2026-12-20'})
+        self.assertContains(respuesta, '<span class="grilla-dia-largo">Domingo</span>')
+        self.assertContains(respuesta, '<span class="grilla-dia-corto" aria-hidden="true">Dom</span>')
+        self.assertContains(respuesta, '<span>Consultorio ficticio de nombre largo</span>')
 
     def test_filtrar_sala_preserva_semana_opciones_y_color_sin_cambiar_bloques(self):
         from urllib.parse import parse_qs, urlsplit

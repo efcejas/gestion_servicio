@@ -4,9 +4,32 @@
   if (!table) return;
   const scrollContainer = table.closest('.grilla-scroll');
   if (scrollContainer) {
+    const mobile = window.matchMedia('(max-width: 639px)');
+    const roomHeader = table.querySelector('thead th');
+    const dayLabels = table.querySelectorAll('.grilla-dia-etiqueta');
+    let labelFrame = 0;
+    const updateDayLabels = () => {
+      labelFrame = 0;
+      if (!roomHeader) return;
+      const left = roomHeader.getBoundingClientRect().right;
+      // Reservar margen para la barra vertical superpuesta.
+      const right = Math.min(
+        scrollContainer.getBoundingClientRect().left + scrollContainer.clientLeft + scrollContainer.clientWidth,
+        document.documentElement.clientWidth,
+      ) - 8;
+      for (const label of dayLabels) {
+        const box = label.getBoundingClientRect();
+        label.toggleAttribute('data-recortada', mobile.matches && (box.left < left - 1 || box.right > right + 1));
+      }
+    };
+    const scheduleDayLabels = () => {
+      if (!labelFrame) labelFrame = requestAnimationFrame(updateDayLabels);
+    };
     const updateHeaderOffset = () => {
       scrollContainer.style.setProperty('--grilla-cabecera-top', Math.max(0, -scrollContainer.getBoundingClientRect().top) + 'px');
+      scheduleDayLabels();
     };
+    scrollContainer.addEventListener('scroll', scheduleDayLabels, {passive: true});
     window.addEventListener('scroll', updateHeaderOffset, {passive: true});
     window.addEventListener('resize', updateHeaderOffset, {passive: true});
     updateHeaderOffset();

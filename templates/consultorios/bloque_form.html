@@ -7,22 +7,15 @@
 
   <!-- Header -->
   <div class="mb-6 bg-gradient-to-r from-emerald-600 to-emerald-800 rounded-xl shadow-lg p-6 text-white">
-    <div class="flex items-center justify-between">
+    <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
       <div>
-        <h1 class="text-3xl font-bold">🗓️ {{ titulo }}</h1>
+        <h1 class="text-3xl font-bold">{% if not object %}<i class="fas fa-calendar-plus" aria-hidden="true"></i> {% endif %}{{ titulo }}</h1>
         <p class="mt-1 text-emerald-100">Configuración operativa de lista, cobertura y disponibilidad.</p>
       </div>
-      {% if object %}
-        <a href="{% url 'consultorios:disponibilidad_dia' object.consultorio_id object.dia_semana %}"
+        <a href="{{ next_url }}"
            class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white/20 hover:bg-white/30 text-white text-sm font-medium border border-white/30 transition">
-          <i class="fas fa-arrow-left"></i> Volver
+          <i class="fas fa-arrow-left" aria-hidden="true"></i> Volver
         </a>
-      {% else %}
-        <a href="{% url 'consultorios:lista' %}"
-           class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white/20 hover:bg-white/30 text-white text-sm font-medium border border-white/30 transition">
-          <i class="fas fa-arrow-left"></i> Volver
-        </a>
-      {% endif %}
     </div>
   </div>
 
@@ -54,7 +47,7 @@
 
   {% if modo_tomar_franja %}
     <div class="mb-5 rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-emerald-900 text-sm">
-      <p class="font-semibold">Bloque tomado desde franja libre</p>
+      <p class="font-semibold">Horario precargado desde una franja</p>
       <p class="mt-1">Se precargó el horario {{ franja_hora_inicio }}-{{ franja_hora_fin }}. Puede ajustar otros campos antes de guardar.</p>
     </div>
   {% endif %}
@@ -63,21 +56,27 @@
 
     <!-- Formulario principal -->
     <div class="lg:col-span-2">
-      <form method="post" class="space-y-7">
+      <form method="post"{% if not object %} class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm"{% endif %}>
         {% csrf_token %}
         {% if next_url %}
           <input type="hidden" name="next" value="{{ next_url }}">
         {% endif %}
 
+        <div class="{% if object %}space-y-7{% else %}space-y-4{% endif %}">
         <!-- Sección: Horario y lugar -->
+        {% if object %}
         <div class="bg-white border border-gray-100 rounded-xl shadow-sm mb-6">
           <div class="px-6 py-4 border-b border-gray-100 flex items-center gap-2">
             <div class="p-2 bg-blue-100 rounded-lg text-blue-600">
-              <i class="fas fa-clock text-sm"></i>
+              <i class="fas fa-clock text-sm" aria-hidden="true"></i>
             </div>
             <h2 class="text-sm font-semibold text-gray-800">Horario y vigencia</h2>
           </div>
-          <div class="p-6 grid grid-cols-2 gap-4">
+        {% else %}
+        <fieldset class="rounded-lg border border-gray-200 bg-gray-50 p-4">
+          <legend class="px-1 text-sm font-semibold text-gray-900"><i class="fas fa-clock mr-2 text-blue-600" aria-hidden="true"></i>Horario y vigencia</legend>
+        {% endif %}
+          <div class="{% if object %}p-6 grid grid-cols-2 gap-4{% else %}grid grid-cols-1 gap-4 sm:grid-cols-2{% endif %}">
             <div>
               <label class="block text-sm font-semibold text-gray-700 mb-1">Día de semana</label>
               {{ form.dia_semana }}
@@ -116,32 +115,37 @@
               {% if form.fecha_referencia_recurrencia.errors %}<p class="text-xs text-red-600 mt-1">{{ form.fecha_referencia_recurrencia.errors.0 }}</p>{% endif %}
             </div>
             {% if not object %}
-            <div class="col-span-2 rounded-lg border border-blue-200 bg-blue-50 p-4">
+            <div class="sm:col-span-2 rounded-lg border border-blue-200 bg-blue-50 p-4">
               <p class="text-sm text-blue-900">Completá día, horario y vigencia antes de buscar un consultorio.</p>
               <button type="button" id="buscar-disponibilidad" data-url="{% url 'consultorios:buscar_disponibilidad' %}"
-                      class="mt-3 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800">
-                Buscar disponibilidad
+                      class="mt-3 inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800">
+                <i class="fas fa-search" aria-hidden="true"></i> Buscar disponibilidad
               </button>
               <div id="resultado-disponibilidad" class="mt-3 space-y-3 text-sm text-gray-800" aria-live="polite"></div>
             </div>
             {% endif %}
-            <div class="col-span-2">
+            <div class="{% if object %}col-span-2{% else %}sm:col-span-2{% endif %}">
               <label class="block text-sm font-semibold text-gray-700 mb-1">Consultorio</label>
               {{ form.consultorio }}
               {% if form.consultorio.errors %}<p class="text-xs text-red-600 mt-1">{{ form.consultorio.errors.0 }}</p>{% endif %}
             </div>
           </div>
-        </div>
+        {% if object %}</div>{% else %}</fieldset>{% endif %}
 
         <!-- Sección: Profesional y equipo -->
+        {% if object %}
         <div class="bg-white border border-gray-100 rounded-xl shadow-sm mb-6">
           <div class="px-6 py-4 border-b border-gray-100 flex items-center gap-2">
             <div class="p-2 bg-purple-100 rounded-lg text-purple-600">
-              <i class="fas fa-user-md text-sm"></i>
+              <i class="fas fa-user-md text-sm" aria-hidden="true"></i>
             </div>
             <h2 class="text-sm font-semibold text-gray-800">Profesional y equipo</h2>
           </div>
-          <div class="p-6 grid grid-cols-2 gap-4">
+        {% else %}
+        <fieldset class="rounded-lg border border-gray-200 bg-gray-50 p-4">
+          <legend class="px-1 text-sm font-semibold text-gray-900"><i class="fas fa-user-md mr-2 text-purple-600" aria-hidden="true"></i>Profesional y equipo</legend>
+        {% endif %}
+          <div class="{% if object %}p-6 grid grid-cols-2 gap-4{% else %}grid grid-cols-1 gap-4 sm:grid-cols-2{% endif %}">
             <div>
               <label class="block text-sm font-semibold text-gray-700 mb-1">Tipo de titular</label>
               {{ form.tipo_titular }}
@@ -162,12 +166,13 @@
               {{ form.profesional_externo }}
               {% if form.profesional_externo.errors %}<p class="text-xs text-red-600 mt-1">{{ form.profesional_externo.errors.0 }}</p>{% endif %}
               {% if alta_externa_url %}
-                <a class="mt-1 inline-block text-sm text-teal-800 underline" href="{{ alta_externa_url }}">Agregar profesional externo y volver a este bloque</a>
+                <a class="mt-1 inline-block text-sm text-teal-800 underline" href="{{ alta_externa_url }}">{% if not object %}<i class="fas fa-user-plus mr-1" aria-hidden="true"></i>{% endif %}Agregar profesional externo y volver a este bloque</a>
               {% endif %}
             </div>
             <div>
               <label class="block text-sm font-semibold text-gray-700 mb-1">Equipo <span class="text-gray-400 font-normal">(opcional)</span></label>
               {{ form.equipo }}
+              <p class="mt-1 text-xs text-gray-500">Dato informativo: no se verifica su asignación ni compatibilidad al guardar.</p>
               {% if form.equipo.errors %}<p class="text-xs text-red-600 mt-1">{{ form.equipo.errors.0 }}</p>{% endif %}
             </div>
             <div>
@@ -176,17 +181,22 @@
               {% if form.estado.errors %}<p class="text-xs text-red-600 mt-1">{{ form.estado.errors.0 }}</p>{% endif %}
             </div>
           </div>
-        </div>
+        {% if object %}</div>{% else %}</fieldset>{% endif %}
 
         <!-- Sección: Tipo de actividad y lista -->
+        {% if object %}
         <div class="bg-white border border-gray-100 rounded-xl shadow-sm mb-6">
           <div class="px-6 py-4 border-b border-gray-100 flex items-center gap-2">
             <div class="p-2 bg-teal-100 rounded-lg text-teal-600">
-              <i class="fas fa-list-ul text-sm"></i>
+              <i class="fas fa-list-ul text-sm" aria-hidden="true"></i>
             </div>
             <h2 class="text-sm font-semibold text-gray-800">Actividad y lista</h2>
           </div>
-          <div class="p-6 grid grid-cols-2 gap-4">
+        {% else %}
+        <fieldset class="rounded-lg border border-gray-200 bg-gray-50 p-4">
+          <legend class="px-1 text-sm font-semibold text-gray-900"><i class="fas fa-list-ul mr-2 text-teal-600" aria-hidden="true"></i>Actividad y lista</legend>
+        {% endif %}
+          <div class="{% if object %}p-6 grid grid-cols-2 gap-4{% else %}grid grid-cols-1 gap-4 sm:grid-cols-2{% endif %}">
             <div>
               <label class="block text-sm font-semibold text-gray-700 mb-1">Tipo de actividad</label>
               {{ form.tipo_actividad }}
@@ -204,44 +214,54 @@
               {{ form.competencia_requerida }}
             </div>
           </div>
-        </div>
+        {% if object %}</div>{% else %}</fieldset>{% endif %}
 
         <!-- Sección: Cobertura y vigencia -->
+        {% if object %}
         <div class="bg-white border border-gray-100 rounded-xl shadow-sm mb-6">
           <div class="px-6 py-4 border-b border-gray-100 flex items-center gap-2">
             <div class="p-2 bg-amber-100 rounded-lg text-amber-600">
-              <i class="fas fa-shield-alt text-sm"></i>
+              <i class="fas fa-shield-alt text-sm" aria-hidden="true"></i>
             </div>
             <h2 class="text-sm font-semibold text-gray-800">Cobertura y vigencia</h2>
           </div>
-          <div class="p-6 grid grid-cols-2 gap-4">
-            <div class="col-span-2">
+        {% else %}
+        <fieldset class="rounded-lg border border-gray-200 bg-gray-50 p-4">
+          <legend class="px-1 text-sm font-semibold text-gray-900"><i class="fas fa-shield-alt mr-2 text-amber-600" aria-hidden="true"></i>Cobertura y vigencia</legend>
+        {% endif %}
+          <div class="{% if object %}p-6 grid grid-cols-2 gap-4{% else %}grid grid-cols-1 gap-4 sm:grid-cols-2{% endif %}">
+            <div class="{% if object %}col-span-2{% else %}sm:col-span-2{% endif %}">
               <label class="inline-flex items-center gap-2 text-sm font-semibold text-gray-700 cursor-pointer">
                 {{ form.permite_cobertura_residente }}
                 <span>Permite cobertura por residentes</span>
               </label>
             </div>
           </div>
-        </div>
+        {% if object %}</div>{% else %}</fieldset>{% endif %}
 
         <!-- Sección: Observaciones -->
+        {% if object %}
         <div class="bg-white border border-gray-100 rounded-xl shadow-sm mb-6">
           <div class="px-6 py-4 border-b border-gray-100 flex items-center gap-2">
             <div class="p-2 bg-gray-100 rounded-lg text-gray-500">
-              <i class="fas fa-sticky-note text-sm"></i>
+              <i class="fas fa-sticky-note text-sm" aria-hidden="true"></i>
             </div>
             <h2 class="text-sm font-semibold text-gray-800">Observaciones</h2>
           </div>
-          <div class="p-6">
+        {% else %}
+        <fieldset class="rounded-lg border border-gray-200 bg-gray-50 p-4">
+          <legend class="px-1 text-sm font-semibold text-gray-900"><i class="fas fa-sticky-note mr-2 text-gray-500" aria-hidden="true"></i>Observaciones</legend>
+        {% endif %}
+          <div{% if object %} class="p-6"{% endif %}>
             {{ form.observaciones }}
           </div>
-        </div>
+        {% if object %}</div>{% else %}</fieldset>{% endif %}
 
         <!-- Acciones -->
-        <div class="flex items-center gap-3 pt-3">
+        <div class="flex {% if not object %}flex-wrap {% endif %}items-center gap-3 pt-3">
           <button type="submit"
                   class="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 transition font-medium">
-            <i class="fas fa-save"></i> {{ boton_accion }}
+            <i class="fas fa-save"{% if not object %} aria-hidden="true"{% endif %}></i> {{ boton_accion }}
           </button>
           {% if object %}
             {% if puede_eliminar_bloques %}
@@ -250,18 +270,13 @@
               <i class="fas fa-trash-alt"></i> Eliminar
             </a>
             {% endif %}
-            <a href="{% if next_url %}{{ next_url }}{% else %}{% url 'consultorios:disponibilidad_dia' object.consultorio_id object.dia_semana %}{% endif %}"
-               class="px-5 py-2.5 rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200 transition font-medium">
-              Cancelar
-            </a>
-          {% else %}
-            <a href="{% if next_url %}{{ next_url }}{% else %}{% url 'consultorios:lista' %}{% endif %}"
-               class="px-5 py-2.5 rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200 transition font-medium">
-              Cancelar
-            </a>
           {% endif %}
+          <a href="{{ next_url }}" class="{% if not object %}inline-flex items-center gap-2 {% endif %}px-5 py-2.5 rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200 transition font-medium">
+            {% if not object %}<i class="fas fa-arrow-left" aria-hidden="true"></i> {% endif %}Cancelar
+          </a>
         </div>
 
+        </div>
       </form>
     </div>
 
@@ -401,9 +416,8 @@
         ));
         resultado.appendChild(elemento(
           'p',
-          'Se usa cualquier ecógrafo compatible registrado en la sala y su estado actual, no el equipo seleccionado en el formulario. '
-            + 'No se conocen mantenimientos futuros ni compatibilidad específica por práctica. '
-            + 'La agenda del profesional se controla al guardar.',
+          'La disponibilidad corresponde a la agenda. El equipamiento es informativo y no condiciona la asignación; '
+            + 'verificá por separado el equipo y su compatibilidad con la práctica. La agenda del profesional se controla al guardar.',
           'text-xs text-gray-600'
         ));
         if (!datos.consultorios.length) {
@@ -422,6 +436,13 @@
             tarjeta.appendChild(elemento(
               'p', `${fechaLegible(primerBloqueo.fecha)}: ${primerBloqueo.motivos.join(' ')}`,
               'mt-1 text-xs text-amber-800'
+            ));
+          }
+          const avisoEquipo = consultorio.dias.find(function (dia) { return dia.aviso_equipo; });
+          if (avisoEquipo) {
+            tarjeta.appendChild(elemento(
+              'p', `Equipo (informativo), ${fechaLegible(avisoEquipo.fecha)}: ${avisoEquipo.aviso_equipo}`,
+              'mt-1 text-xs text-gray-600'
             ));
           }
           consultorio.franjas.forEach(function (franja) {
@@ -452,6 +473,7 @@
             let texto = `${fechaLegible(dia.fecha)}: `;
             texto += dia.franjas.length ? `libre ${textoFranjas(dia.franjas)}.` : 'sin franja disponible.';
             if (dia.equipos.length) texto += ` Equipo: ${dia.equipos.join(', ')}.`;
+            if (dia.aviso_equipo) texto += ` Equipo (informativo): ${dia.aviso_equipo}`;
             if (dia.motivos.length) texto += ` ${dia.motivos.join(' ')}`;
             lista.appendChild(elemento('li', texto));
           });

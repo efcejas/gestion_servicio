@@ -19,8 +19,9 @@
 
   <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
     <div class="xl:col-span-2 space-y-6">
-      <div class="bg-white border border-gray-100 rounded-xl shadow-sm p-6">
-        <h2 class="text-sm font-semibold text-gray-800 mb-4">Bloque origen</h2>
+      <div class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm space-y-4">
+      <section class="relative rounded-lg border border-gray-200 bg-gray-50 p-4" aria-labelledby="bloque-origen">
+        <h2 id="bloque-origen" class="absolute top-0 -translate-y-1/2 bg-gray-50 px-1 text-sm font-semibold text-gray-900"><i class="fas fa-calendar-alt mr-2 text-violet-600" aria-hidden="true"></i>Bloque origen</h2>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
           <div>
             <p class="text-gray-500 uppercase tracking-wide text-xs font-semibold">Consultorio</p>
@@ -39,35 +40,38 @@
             <p class="font-medium text-gray-800">{{ bloque_origen.get_tipo_titular_display }} · {{ bloque_origen.get_tipo_lista_display }}</p>
           </div>
         </div>
-      </div>
+      </section>
 
-      <div class="bg-white border border-gray-100 rounded-xl shadow-sm p-6">
-        <h2 class="text-sm font-semibold text-gray-800 mb-4">Destino propuesto</h2>
-        <form method="post" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <form method="post" class="space-y-4">
           {% csrf_token %}
+          <fieldset class="rounded-lg border border-gray-200 bg-gray-50 p-4">
+          <legend class="px-1 text-sm font-semibold text-gray-900"><i class="fas fa-map-marker-alt mr-2 text-violet-600" aria-hidden="true"></i>Destino propuesto</legend>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label class="block text-sm font-semibold text-gray-700 mb-1">Consultorio destino</label>
+            <label for="{{ form.consultorio_destino.id_for_label }}" class="block text-sm font-semibold text-gray-700 mb-1">Consultorio destino</label>
             {{ form.consultorio_destino }}
             {% if form.consultorio_destino.errors %}<p class="text-xs text-red-600 mt-1">{{ form.consultorio_destino.errors.0 }}</p>{% endif %}
           </div>
           <div>
-            <label class="block text-sm font-semibold text-gray-700 mb-1">Fecha destino</label>
+            <label for="{{ form.fecha_destino.id_for_label }}" class="block text-sm font-semibold text-gray-700 mb-1">Fecha destino</label>
             {{ form.fecha_destino }}
             {% if form.fecha_destino.errors %}<p class="text-xs text-red-600 mt-1">{{ form.fecha_destino.errors.0 }}</p>{% endif %}
           </div>
           <div>
-            <label class="block text-sm font-semibold text-gray-700 mb-1">Hora inicio destino</label>
+            <label for="{{ form.hora_inicio_destino.id_for_label }}" class="block text-sm font-semibold text-gray-700 mb-1">Hora inicio destino</label>
             {{ form.hora_inicio_destino }}
             {% if form.hora_inicio_destino.errors %}<p class="text-xs text-red-600 mt-1">{{ form.hora_inicio_destino.errors.0 }}</p>{% endif %}
           </div>
           <div>
-            <label class="block text-sm font-semibold text-gray-700 mb-1">Hora fin destino</label>
+            <label for="{{ form.hora_fin_destino.id_for_label }}" class="block text-sm font-semibold text-gray-700 mb-1">Hora fin destino</label>
             {{ form.hora_fin_destino }}
             {% if form.hora_fin_destino.errors %}<p class="text-xs text-red-600 mt-1">{{ form.hora_fin_destino.errors.0 }}</p>{% endif %}
           </div>
-          <div class="sm:col-span-2 xl:col-span-4 grid grid-cols-1 lg:grid-cols-[auto,1fr] gap-4 items-start pt-2">
+          </div>
+          </fieldset>
+          <div class="grid grid-cols-1 lg:grid-cols-[auto,1fr] gap-4 items-start pt-2">
             <button type="submit" name="accion" value="evaluar" class="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-violet-600 text-white hover:bg-violet-700 transition font-medium">
-              <i class="fas fa-search"></i> Evaluar migración
+              <i class="fas fa-search" aria-hidden="true"></i> Evaluar migración
             </button>
             <div class="rounded-lg border border-violet-100 bg-violet-50 px-4 py-3 text-sm text-violet-900">
               <p class="font-semibold">Cómo se interpreta esta migración</p>

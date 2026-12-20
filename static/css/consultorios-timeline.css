@@ -3,6 +3,7 @@
 .grilla-scroll { max-height:calc(100vh - 2rem); max-height:calc(100dvh - 2rem); }
 .grilla-scroll thead { position:sticky; top:var(--grilla-cabecera-top, 0px); z-index:20; }
 .grilla-dia-etiqueta { position:sticky; left:9rem; right:0; width:max-content; max-width:100%; margin-inline:auto; }
+.grilla-dia-corto { display:none; }
 
 /* Una escala común para todos los días de la grilla. */
 .timeline-horas { display:none; }
@@ -30,7 +31,7 @@
 .timeline-activa .timeline-acciones { position:absolute; left:0; top:100%; min-width:13rem; max-width:16rem; padding:.55rem; background:#fff; border:1px solid #cbd5e1; border-radius:.5rem; box-shadow:0 8px 20px #1e293b35; }
 .timeline-activa td:nth-last-child(-n+2) .timeline-acciones { left:auto; right:0; }
 
-.timeline-activa .timeline-sala { padding-left:3rem; }
+.timeline-activa .timeline-sala { padding-left:2.6rem; padding-right:.3rem; }
 .timeline-activa .timeline-sala .timeline-horas { position:absolute; top:.65rem; left:.55rem; margin-top:0; }
 .timeline-activa .timeline-marca:first-child { transform:none; }
 .timeline-activa .timeline-marca:last-child { transform:translateY(-100%); }
@@ -38,7 +39,8 @@
 .timeline-propuesta { background:#fffbeb; color:#92400e; border:1px dashed #d97706; }
 
 /* El color de sala acompaña al nombre, sin alterar colores de profesionales ni bloques. */
-.timeline-sala-nombre { display:inline-flex; align-items:flex-start; gap:.4rem; overflow-wrap:anywhere; }
+.timeline-sala-nombre { display:inline-flex; align-items:flex-start; gap:.4rem; max-width:100%; }
+.timeline-sala-nombre > span:not(.timeline-sala-punto) { min-width:0; overflow-wrap:break-word; }
 .timeline-sala-nombre > .timeline-sala-punto { margin-top:.22rem; }
 .timeline-sala-punto { display:inline-block; flex:none; width:.55rem; height:.55rem; border-radius:50%; background:var(--sala-color,#64748b); }
 .timeline-sala-color-0 { --sala-color:#147b76; }
@@ -95,3 +97,9 @@
 .timeline-accion:hover, .timeline-accion:focus-visible { background:#eff6ff; }
 .timeline-accion-aviso { color:#9a3412; }
 .timeline-accion-riesgo { color:#b91c1c; }
+
+@media (max-width:639px) {
+ .grilla-dia-largo { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+ .grilla-dia-corto { display:inline; }
+ .grilla-dia-etiqueta[data-recortada] { opacity:0; }
+}

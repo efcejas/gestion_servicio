@@ -51,6 +51,7 @@ urlpatterns = [
     path('<int:pk>/dia/<int:dia_semana>/', views.disponibilidad_consultorio_dia, name='disponibilidad_dia'),
 
     # Circuito de ausencias y coberturas
+    path('ausencias/reportar/', views.reportar_ausencia_profesional, name='reportar_ausencia_profesional'),
     path('bloques/<int:pk>/reportar-ausencia/', views.reportar_ausencia, name='reportar_ausencia'),
     path('ausencias/<int:ausencia_pk>/confirmar/<int:residente_pk>/', views.confirmar_cobertura, name='confirmar_cobertura'),
     path('ausencias/<int:ausencia_pk>/resolver/', views.resolver_ausencia, name='resolver_ausencia'),

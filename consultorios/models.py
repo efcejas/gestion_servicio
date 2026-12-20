@@ -568,24 +568,6 @@ class BloqueHorario(models.Model):
                 "Las listas especializadas deben definir una competencia requerida."
             )
         
-        # Validar que el equipo (si se especifica) esté asignado al consultorio
-        if self.equipo:
-            asignacion_valida = AsignacionEquipoConsultorio.objects.filter(
-                consultorio=self.consultorio,
-                equipo=self.equipo
-            ).filter(
-                models.Q(es_permanente=True) |
-                models.Q(
-                    fecha_inicio__lte=timezone.now().date(),
-                    fecha_fin__gte=timezone.now().date()
-                )
-            ).exists()
-            
-            if not asignacion_valida:
-                raise ValidationError(
-                    f"El equipo '{self.equipo.nombre}' no está asignado al consultorio '{self.consultorio.nombre}'."
-                )
-        
         # Validar conflictos de horario (solo si estado es ACTIVO)
         if self.estado == EstadoBloque.ACTIVO:
             from .utils import ConflictDetector

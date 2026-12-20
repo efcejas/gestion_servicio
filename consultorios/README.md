@@ -1,5 +1,8 @@
 # 🏥 Consultorios - Guía de Operación
 
+Para retomar la revisión visual y sus pendientes, consultar
+[Continuidad de Consultorios](CONTINUIDAD_COPILOT.md).
+
 ## 📊 FASE 2 COMPLETADA: Gestión Operativa desde UI
 
 El módulo `consultorios` ofrece ahora un **tablero operativo completo** sin necesidad de entrar al admin Django. Todas las operaciones se hacen desde la grilla semanal visual.
@@ -103,14 +106,14 @@ a validar los conflictos. Si la vigencia es abierta, se revisan 12 semanas;
 para períodos extensos, se revisan hasta cinco años. El resultado indica
 si quedan fechas posteriores sin comprobar.
 
-La búsqueda considera ecógrafos registrados en el área Ecografía, en servicio
-y asignados a la sala para cada fecha. Las asignaciones contradictorias o con
-datos incompletos no se consideran disponibles. El estado es el actual: el
-sistema no registra mantenimiento futuro ni compatibilidad por práctica.
+La disponibilidad de esta búsqueda depende de los cruces de agenda, no del
+equipamiento. Los datos y avisos de equipos son informativos: no bloquean la
+asignación ni verifican compatibilidad con la práctica o mantenimiento futuro.
+El equipo indicado en un bloque es opcional y no verifica su asignación a la sala.
 
 ### Opción A: Franja Libre
 ```
-Grilla → Ver franjas libres → [Tomar] en franja elegida
+Grilla → Ver franjas libres → [Crear bloque aquí] en franja elegida
 └─ Form pre-lleno con:
    ├─ Consultorio
    ├─ Día semana

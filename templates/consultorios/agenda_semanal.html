@@ -273,7 +273,7 @@
 
     let calendar;
     calendar = new FullCalendar.Calendar(calendarEl, {
-      initialView: 'timeGridWeek',
+      initialView: '{{ vista_inicial|escapejs }}',
       initialDate: fechaInicial,
       locale: 'es',
       nowIndicator: true,
@@ -311,6 +311,12 @@
       },
       datesSet: function (info) {
         calendarEl.querySelector('.fc-view-harness')?.dispatchEvent(new Event('vista-cambiada'));
+        const enlaceAlta = document.getElementById('consultorios-nuevo-bloque');
+        if (enlaceAlta) {
+          const enlace = new URL(enlaceAlta.href);
+          enlace.searchParams.set('next', retornoAgenda());
+          enlaceAlta.href = enlace.toString();
+        }
         actualizarFeriados(info);
       },
       eventContent: function (info) {
@@ -393,11 +399,17 @@
           hora_inicio: inicio,
           hora_fin: fin,
           fecha_inicio_vigencia: fecha,
-          next: window.location.href,
+          next: retornoAgenda(),
         });
         window.location.href = `/consultorios/bloques/nuevo/?${params.toString()}`;
       },
     });
+    function retornoAgenda() {
+      const url = new URL(window.location.href);
+      url.searchParams.set('fecha', fechaLocal(calendar.getDate()));
+      url.searchParams.set('vista', calendar.view.type === 'timeGridDay' ? 'dia' : 'semana');
+      return url.pathname + url.search + url.hash;
+    }
     calendar.render();
   });
 </script>

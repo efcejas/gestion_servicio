@@ -71,7 +71,10 @@ class AlcanceAgendaConsultoriosTest(TestCase):
                 respuesta = self.client.get(self.url('grilla_semanal'), {'fecha': self.fecha})
                 self.assertEqual(respuesta.status_code, 200)
                 nav = respuesta.content.decode().split('id="consultorios-subnav-scroll"', 1)[1].split('</div>', 1)[0]
-                self.assertEqual(re.findall(r'href="([^"]+)"', nav), [self.url(nombre) for nombre in orden])
+                self.assertEqual(
+                    [url.split('?', 1)[0] for url in re.findall(r'href="([^"]+)"', nav)],
+                    [self.url(nombre) for nombre in orden],
+                )
 
         self.client.force_login(self.referente)
         respuesta = self.client.get(self.url('grilla_semanal'), {'fecha': self.fecha})

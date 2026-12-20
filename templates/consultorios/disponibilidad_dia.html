@@ -131,12 +131,6 @@
                     <div class="p-10 text-center text-gray-400">
                         <i class="fas fa-calendar-day text-4xl mb-3 block"></i>
                         <p class="font-semibold text-gray-500">No hay bloques asignados para este día</p>
-                        {% if puede_gestionar_bloques %}
-                            <a href="{% url 'consultorios:bloque_crear' %}?consultorio={{ consultorio.pk }}&dia_semana={{ dia_semana }}&fecha_inicio_vigencia={{ fecha_operativa_iso }}"
-                                 class="inline-flex items-center gap-2 mt-4 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium transition">
-                                <i class="fas fa-plus"></i> Crear bloque
-                            </a>
-                        {% endif %}
                     </div>
                 {% endif %}
             </div>
@@ -191,7 +185,7 @@
                         <h3 class="text-sm font-semibold text-gray-800">Acciones rápidas</h3>
                     </div>
                     <div class="p-5 space-y-2">
-                        <a href="{% url 'consultorios:bloque_crear' %}?consultorio={{ consultorio.pk }}&dia_semana={{ dia_semana }}&fecha_inicio_vigencia={{ fecha_operativa_iso }}"
+                        <a href="{% url 'consultorios:bloque_crear' %}?consultorio={{ consultorio.pk }}&amp;dia_semana={{ dia_semana }}&amp;fecha_inicio_vigencia={{ fecha_operativa_iso }}&amp;next={{ request.get_full_path|urlencode }}"
                              class="block w-full px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-center text-sm font-medium transition">Nuevo bloque</a>
                         {% if puede_configurar_salas %}
                           <a href="{% url 'consultorios:consultorio_editar' consultorio.pk %}"

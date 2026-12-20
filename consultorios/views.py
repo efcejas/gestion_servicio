@@ -15,9 +15,10 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.views.generic import DeleteView, DetailView, ListView, CreateView, UpdateView
-from django.urls import reverse
+from django.urls import resolve, Resolver404, reverse
 from django.utils import timezone
 from django.core.exceptions import PermissionDenied
+from django.core import signing
 from django.contrib import messages
 from django.views.decorators.http import require_POST
 from django.contrib.auth import get_user_model
@@ -51,8 +52,9 @@ from accounts.views import UserRegisterView
 from django.contrib.auth.models import Group
 from .feriados import URL_FUENTE, feriados_en_periodo
 from .timeline import preparar_eje_semanal, preparar_ficha_semanal
-from .forms import BuscarDisponibilidadForm, BloqueHorarioForm, AusenciaCoberturaForm, ConsultorioForm, ProfesionalExternoForm
+from .forms import BuscarDisponibilidadForm, BloqueHorarioForm, AusenciaCoberturaForm, AusenciaProfesionalForm, ConsultorioForm, FiltroProfesionalesForm, ProfesionalExternoForm
 from .forms import MigracionAgendaForm
+from .selectors import profesionales_con_cuenta
 from .services import (
     ConsultoriosError,
     aplicar_migracion_agenda,
@@ -63,6 +65,7 @@ from .services import (
     eventos_agenda_consultorio,
     ocurrencia_gestionable,
     obtener_disponibilidad_en_vivo,
+    previsualizar_ausencia_profesional,
     reactivar_bloque_blando_migrado,
     sugerir_cobertura,
     evaluar_migracion_agenda,
@@ -252,6 +255,26 @@ def _destino_retorno(request, destino_predeterminado):
     return destino_predeterminado
 
 
+def _retorno_alta_bloque(request, predeterminado):
+    destino = _destino_retorno(request, '')
+    try:
+        url = urlsplit(destino)
+        coincidencia = resolve(url.path)
+    except (ValueError, Resolver404):
+        return predeterminado
+    rutas = {
+        'dashboard', 'grilla_semanal', 'lista', 'detalle', 'disponibilidad_dia',
+        'agenda_consultorio', 'pantalla_buscar_franjas', 'guia_administracion',
+        'residencia', 'residencia_propuestas', 'residencia_mis_propuestas',
+        'ausencias_pendientes', 'ausencias_historial', 'agendas_descubiertas',
+        'profesionales_lista', 'profesional_editar', 'asignacion_rapida_bloques',
+        'bandeja_eges', 'historial_eges', 'solicitudes_extra_lista',
+    }
+    if coincidencia.namespace != 'consultorios' or coincidencia.url_name not in rutas:
+        return predeterminado
+    return url.path + (f'?{url.query}' if url.query else '') + (f'#{url.fragment}' if url.fragment else '')
+
+
 class GestionBloquesMixin(LoginRequiredMixin, UserPassesTestMixin):
     """Restringe la gestión de bloques a perfiles operativos autorizados."""
 
@@ -284,7 +307,7 @@ def pantalla_buscar_franjas(request):
                 q = urlencode({
                     **parametros, 'consultorio': sala['id'],
                     'hora_inicio': franja['inicio'], 'hora_fin': franja['fin'],
-                    'desde_busqueda': '1',
+                    'desde_busqueda': '1', 'next': request.get_full_path(),
                 })
                 if not puede_editar_agenda_base(request.user):
                     continue
@@ -526,6 +549,11 @@ class BloqueHorarioCreateView(GestionBloquesMixin, CreateView):
         self.request.session['consultorios_bloque_creado'] = {
             'ruta': urlsplit(respuesta.url).path,
             'grilla_url': grilla_url,
+            'consultorio': bloque.consultorio.nombre,
+            'dia': bloque.get_dia_semana_display(),
+            'inicio': bloque.hora_inicio.strftime('%H:%M'),
+            'fin': bloque.hora_fin.strftime('%H:%M'),
+            'fecha': fecha.strftime('%d/%m/%Y') if grilla_url else '',
         }
         return respuesta
 
@@ -537,7 +565,7 @@ class BloqueHorarioCreateView(GestionBloquesMixin, CreateView):
                 'dia_semana': self.object.dia_semana,
             }
         )
-        return _destino_retorno(self.request, predeterminado)
+        return _retorno_alta_bloque(self.request, predeterminado)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -551,7 +579,7 @@ class BloqueHorarioCreateView(GestionBloquesMixin, CreateView):
             context['modo_tomar_franja'] = True
             context['franja_hora_inicio'] = hora_inicio
             context['franja_hora_fin'] = hora_fin
-        context['next_url'] = self.request.GET.get('next') or self.request.POST.get('next', '')
+        context['next_url'] = _retorno_alta_bloque(self.request, reverse('consultorios:dashboard'))
         if self.request.GET.get('desde_busqueda') == '1' and es_jefatura_consultorios(self.request.user):
             context['alta_externa_url'] = reverse('consultorios:profesional_nuevo') + '?' + urlencode(
                 {'volver_bloque': self.request.get_full_path()}
@@ -590,7 +618,8 @@ class BloqueHorarioUpdateView(GestionBloquesMixin, UpdateView):
         context = super().get_context_data(**kwargs)
         context['titulo'] = 'Editar Bloque Horario'
         context['boton_accion'] = 'Guardar cambios'
-        context['next_url'] = self.request.GET.get('next') or self.request.POST.get('next', '')
+        predeterminado = reverse('consultorios:disponibilidad_dia', args=[self.object.consultorio_id, self.object.dia_semana])
+        context['next_url'] = _destino_retorno(self.request, predeterminado)
         return context
 
 
@@ -937,6 +966,7 @@ def agenda_consultorio(request, pk):
         'consultorio': consultorio,
         'fecha_referencia': fecha_referencia,
         'fecha_referencia_iso': fecha_referencia.isoformat(),
+        'vista_inicial': 'timeGridDay' if request.GET.get('vista') == 'dia' else 'timeGridWeek',
         'profesional_filtro': request.GET.get('profesional', ''),
         'eventos_api_url': reverse('consultorios:agenda_consultorio_api', args=[consultorio.pk]),
         'feriados_api_url': reverse('consultorios:feriados_agenda_api'),
@@ -1484,6 +1514,147 @@ def asignacion_rapida_bloques(request):
 # ---------------------------------------------------------------------------
 # Circuito ausencias / coberturas
 # ---------------------------------------------------------------------------
+
+@login_required
+def reportar_ausencia_profesional(request):
+    if not es_jefatura_consultorios(request.user):
+        raise PermissionDenied
+
+    form = AusenciaProfesionalForm(request.POST or None)
+    bloque_origen = None
+    fecha_origen = None
+    volver_url = reverse('consultorios:ausencias_pendientes')
+    volver_texto = 'Volver a ausencias'
+    origen = request.GET.get('bloque', '')
+    if 'bloque' in request.GET:
+        if not origen or not origen.isascii() or not origen.isdigit() or len(origen) > 18:
+            raise Http404
+        bloque_origen = get_object_or_404(
+            BloqueHorario.objects.select_related(
+                'consultorio', 'profesional_interno', 'profesional_externo',
+            ),
+            pk=int(origen),
+        )
+        fecha_origen = _parse_fecha_operativa(request.GET.get('fecha'))
+        if not fecha_origen:
+            raise Http404
+        grilla_url = reverse('consultorios:grilla_semanal')
+        volver_url = f'{grilla_url}?{urlencode({"fecha": fecha_origen.isoformat()})}'
+        volver_texto = 'Volver a la grilla'
+        retorno = _destino_retorno(request, volver_url)
+        if urlsplit(retorno).path == grilla_url:
+            volver_url = retorno
+        if request.method == 'GET':
+            if not ocurrencia_gestionable(bloque_origen, fecha_origen):
+                messages.warning(request, 'El bloque ya no tiene una ocurrencia activa en esa fecha.')
+                return redirect(volver_url)
+            profesional = (
+                f'interno:{bloque_origen.profesional_interno_id}'
+                if bloque_origen.profesional_interno_id
+                else f'externo:{bloque_origen.profesional_externo_id}'
+            )
+            if profesional not in dict(form.fields['profesional'].choices):
+                url = reverse('consultorios:reportar_ausencia', args=[bloque_origen.pk])
+                return redirect(f'{url}?{urlencode({"fecha": fecha_origen.isoformat()})}')
+            form.initial.update({'profesional': profesional, 'fecha_ausencia': fecha_origen})
+    else:
+        retorno = _destino_retorno(request, volver_url)
+        try:
+            ruta = resolve(urlsplit(retorno).path).view_name
+        except Resolver404:
+            ruta = ''
+        if ruta in {
+            'consultorios:ausencias_pendientes',
+            'consultorios:profesionales_lista',
+            'consultorios:profesional_editar',
+        }:
+            volver_url = retorno
+            if ruta == 'consultorios:profesionales_lista':
+                volver_texto = 'Volver a profesionales'
+            elif ruta == 'consultorios:profesional_editar':
+                volver_texto = 'Volver a la ficha'
+        if request.method == 'GET' and 'profesional' in request.GET:
+            profesional = request.GET['profesional']
+            if profesional not in dict(form.fields['profesional'].choices) or not profesional:
+                raise Http404
+            form.initial['profesional'] = profesional
+    filas = None
+    temporales = False
+    token = None
+    if request.method == 'POST' and form.is_valid():
+        datos = form.cleaned_data
+        tipo, profesional_id = datos['profesional'].split(':')
+        desde = datos['fecha_ausencia']
+        hasta = datos['fecha_fin_ausencia'] or desde
+        with transaction.atomic():
+            filas, temporales = previsualizar_ausencia_profesional(tipo, profesional_id, desde, hasta)
+            firma = {
+                'usuario': request.user.pk,
+                'profesional': datos['profesional'],
+                'desde': desde.isoformat(),
+                'hasta': hasta.isoformat(),
+                'motivo': datos['motivo'],
+                'detalle': datos['detalle_motivo'],
+                'filas': [
+                    [f['bloque'].pk, f['fecha'].isoformat(), f['estado'],
+                     f['bloque'].consultorio.nombre, str(f['bloque'].hora_inicio),
+                     str(f['bloque'].hora_fin), f['bloque'].permite_cobertura_residente]
+                    for f in filas
+                ],
+                'temporales': temporales,
+            }
+            nuevas = [f for f in filas if f['estado'] == 'A registrar']
+            if request.POST.get('accion') == 'confirmar':
+                try:
+                    anterior = signing.loads(request.POST.get('vista_previa', ''), salt='ausencia-profesional', max_age=3600)
+                except signing.BadSignature:
+                    anterior = None
+                if anterior != firma:
+                    form.add_error(None, 'La vista previa cambió o venció. Revisá nuevamente antes de confirmar.')
+                elif temporales:
+                    form.add_error(None, 'Hay asignaciones temporales que requieren revisión; no se registró la ausencia.')
+                elif not nuevas:
+                    form.add_error(None, 'No hay nuevas ocurrencias para registrar.')
+                else:
+                    creadas = 0
+                    for fila in nuevas:
+                        bloque, fecha = fila['bloque'], fila['fecha']
+                        ausencia, creada = AusenciaCobertura.objects.get_or_create(
+                            bloque=bloque, fecha_ausencia=fecha,
+                            defaults={
+                                'fecha_fin_ausencia': hasta if hasta != desde else None,
+                                'profesional_ausente_interno_id': bloque.profesional_interno_id,
+                                'profesional_ausente_externo_id': bloque.profesional_externo_id,
+                                'motivo': datos['motivo'], 'detalle_motivo': datos['detalle_motivo'],
+                                'reportado_por': request.user,
+                            },
+                        )
+                        if not creada:
+                            transaction.set_rollback(True)
+                            form.add_error(None, 'Otra persona registró una de estas ausencias. Revisá nuevamente las agendas.')
+                            break
+                        creadas += 1
+                        if bloque.permite_cobertura_residente:
+                            try:
+                                propuesta = sugerir_cobertura(bloque, fecha)
+                            except (SinResidentesDisponiblesError, BloqueNoCubreError):
+                                continue
+                            if propuesta['candidatos']:
+                                ausencia.residente_sugerido = propuesta['candidatos'][0]['usuario']
+                                ausencia.estado = EstadoAusenciaCobertura.PROPUESTA
+                                ausencia.save(update_fields=['residente_sugerido', 'estado', 'fecha_modificacion'])
+                    else:
+                        messages.success(request, f'Ocurrencias registradas: {creadas}. Revisá cada cobertura en la bandeja.')
+                        return redirect('consultorios:ausencias_pendientes')
+            token = signing.dumps(firma, salt='ausencia-profesional')
+
+    return render(request, 'consultorios/ausencia_profesional.html', {
+        'form': form, 'filas': filas, 'temporales': temporales, 'vista_previa': token,
+        'hay_nuevas': bool(filas and any(f['estado'] == 'A registrar' for f in filas)),
+        'bloque_origen': bloque_origen, 'fecha_origen': fecha_origen, 'volver_url': volver_url,
+        'volver_texto': volver_texto,
+    })
+
 
 def _fechas_del_bloque_en_rango(dia_semana: int, fecha_inicio, fecha_fin):
     """
@@ -2209,26 +2380,79 @@ class ConsultorioUpdateView(GestionBloquesMixin, UpdateView):
 
 @login_required
 def profesionales_lista(request):
-    """Lista de profesionales externos. Cualquier usuario logueado puede ver; solo gestores pueden editar."""
+    """Lista profesionales sin cuenta y, para Jefatura, usuarios médicos."""
     puede_gestionar = es_jefatura_consultorios(request.user)
-
+    parametros = request.GET.copy()
+    if 'activos' not in parametros:
+        parametros['activos'] = '1'
+    filtro = FiltroProfesionalesForm(parametros)
     profesionales = ProfesionalExterno.objects.order_by('apellido', 'nombre').annotate(
         total_bloques=Count('bloques_horarios'),
         bloques_activos=Count(
             'bloques_horarios',
             filter=Q(bloques_horarios__estado=EstadoBloque.ACTIVO),
         ),
+        bloques_filtrables=Count(
+            'bloques_horarios',
+            filter=Q(
+                bloques_horarios__estado=EstadoBloque.ACTIVO,
+                bloques_horarios__profesional_interno__isnull=True,
+                bloques_horarios__profesional_asignado_temporal__isnull=True,
+            ),
+        ),
     )
-    solo_activos = request.GET.get('activos', '1') == '1'
-    if solo_activos:
-        profesionales = profesionales.filter(esta_activo=True)
+    internos = profesionales_con_cuenta().annotate(
+        total_bloques=Count('bloques_horarios', distinct=True),
+        bloques_activos=Count(
+            'bloques_horarios',
+            filter=Q(bloques_horarios__estado=EstadoBloque.ACTIVO),
+            distinct=True,
+        ),
+        bloques_filtrables=Count(
+            'bloques_horarios',
+            filter=Q(bloques_horarios__estado=EstadoBloque.ACTIVO),
+            distinct=True,
+        ),
+        bloques_temporales_activos=Count(
+            'bloques_horarios_asignacion_temporal',
+            filter=Q(
+                bloques_horarios_asignacion_temporal__estado=EstadoBloque.ACTIVO,
+                bloques_horarios_asignacion_temporal__profesional_interno__isnull=True,
+            ),
+            distinct=True,
+        ),
+    ) if puede_gestionar else User.objects.none()
+    if filtro.is_valid():
+        solo_activos = filtro.cleaned_data['activos'] == '1'
+        if solo_activos:
+            profesionales = profesionales.filter(esta_activo=True)
+            internos = internos.filter(is_active=True)
+        for termino in filtro.cleaned_data['q'].replace(',', ' ').split():
+            profesionales = profesionales.filter(
+                Q(nombre__icontains=termino) | Q(apellido__icontains=termino),
+            )
+            internos = internos.filter(
+                Q(first_name__icontains=termino) | Q(last_name__icontains=termino)
+                | Q(username__icontains=termino),
+            )
+    else:
+        solo_activos = True
+        profesionales = profesionales.none()
+        internos = internos.none()
 
     return render(request, 'consultorios/profesionales_lista.html', {
         'profesionales': profesionales,
+        'internos': internos,
+        'filtro': filtro,
         'solo_activos': solo_activos,
-        'total': profesionales.count(),
         'puede_gestionar': puede_gestionar,
     })
+
+
+def _retorno_lista_profesionales(request):
+    lista = reverse('consultorios:profesionales_lista')
+    retorno = _destino_retorno(request, lista)
+    return retorno if urlsplit(retorno).path == lista else lista
 
 
 class ProfesionalExternoCreateView(GestionBloquesMixin, CreateView):
@@ -2246,7 +2470,7 @@ class ProfesionalExternoCreateView(GestionBloquesMixin, CreateView):
             return ''
         if url.scheme or url.netloc or url.path != reverse('consultorios:bloque_crear'):
             return ''
-        campos = {'consultorio', 'dia_semana', 'hora_inicio', 'hora_fin', 'frecuencia',
+        campos = {'consultorio', 'dia_semana', 'hora_inicio', 'hora_fin', 'frecuencia', 'next',
                   'fecha_inicio_vigencia', 'fecha_fin_vigencia', 'fecha_referencia_recurrencia'}
         q = {k: v for k, v in parse_qsl(url.query) if k in campos}
         q['desde_busqueda'] = '1'
@@ -2255,11 +2479,12 @@ class ProfesionalExternoCreateView(GestionBloquesMixin, CreateView):
         return f"{url.path}?{urlencode(q)}"
 
     def get_success_url(self):
-        return self._volver_al_bloque(self.object) or reverse('consultorios:profesionales_lista')
+        return self._volver_al_bloque(self.object) or _retorno_lista_profesionales(self.request)
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx['volver_bloque'] = self._volver_al_bloque()
+        ctx['volver_url'] = _retorno_lista_profesionales(self.request)
         ctx['titulo'] = 'Nuevo Profesional Externo'
         ctx['boton_accion'] = 'Agregar profesional'
         return ctx
@@ -2271,10 +2496,11 @@ class ProfesionalExternoUpdateView(GestionBloquesMixin, UpdateView):
     template_name = 'consultorios/profesional_form.html'
 
     def get_success_url(self):
-        return reverse('consultorios:profesionales_lista')
+        return _retorno_lista_profesionales(self.request)
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+        ctx['volver_url'] = _retorno_lista_profesionales(self.request)
         ctx['titulo'] = f'Editar — {self.object.nombre_completo()}'
         ctx['boton_accion'] = 'Guardar cambios'
         ctx['bloques_relacionados'] = self.object.bloques_horarios.select_related(
@@ -2283,6 +2509,12 @@ class ProfesionalExternoUpdateView(GestionBloquesMixin, UpdateView):
             'profesional_externo',
             'profesional_asignado_temporal',
         ).order_by('estado', 'dia_semana', 'hora_inicio', '-fecha_inicio_vigencia')
+        ctx['puede_filtrar_en_grilla'] = any(
+            bloque.estado == EstadoBloque.ACTIVO
+            and not bloque.profesional_interno_id
+            and not bloque.profesional_asignado_temporal_id
+            for bloque in ctx['bloques_relacionados']
+        )
         params = QueryDict(mutable=True)
         params['profesional'] = f'externo:{self.object.pk}'
         ctx['url_grilla_profesional'] = (

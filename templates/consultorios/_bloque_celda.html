@@ -1,25 +1,29 @@
 {% if bloque.puede_proponer_horario %}
-  <a href="{% url 'consultorios:residencia_horario' bloque.pk %}?fecha={{ bloque.fecha_columna|date:'Y-m-d' }}" class="timeline-accion">Proponer cambio de horario</a>
+  <a href="{% url 'consultorios:residencia_horario' bloque.pk %}?fecha={{ bloque.fecha_columna|date:'Y-m-d' }}" class="timeline-accion"><i class="fas fa-clock fa-fw mr-1" aria-hidden="true"></i> Proponer cambio de horario</a>
 {% endif %}
 {% if bloque.url_eges_pendiente %}
-  <a href="{{ bloque.url_eges_pendiente }}" class="timeline-accion">Ver tarea en EGeS</a>
+  <a href="{{ bloque.url_eges_pendiente }}" class="timeline-accion"><i class="fas fa-tasks fa-fw mr-1" aria-hidden="true"></i> Ver tarea en EGeS</a>
 {% endif %}
 {% if bloque.puede_cancelar_feriado %}
-  <a href="{% url 'consultorios:grilla_semanal' %}?fecha={{ bloque.fecha_columna|date:'Y-m-d' }}" class="timeline-accion">Mantener agenda</a>
+  <a href="{% url 'consultorios:grilla_semanal' %}?fecha={{ bloque.fecha_columna|date:'Y-m-d' }}" class="timeline-accion"><i class="fas fa-calendar-check fa-fw mr-1" aria-hidden="true"></i> Mantener agenda</a>
 
-  <a href="{% url 'consultorios:cancelar_ocurrencia_feriado' bloque.pk %}?fecha={{ bloque.fecha_columna|date:'Y-m-d' }}" class="timeline-accion timeline-accion-riesgo">Cancelar solo ese día</a>
+  <a href="{% url 'consultorios:cancelar_ocurrencia_feriado' bloque.pk %}?fecha={{ bloque.fecha_columna|date:'Y-m-d' }}" class="timeline-accion timeline-accion-riesgo"><i class="fas fa-calendar-times fa-fw mr-1" aria-hidden="true"></i> Cancelar solo ese día</a>
 {% endif %}
 {% if bloque.puede_gestionar_ausencia %}
-  <a href="{{ bloque.ausencia_ui.url }}" class="timeline-accion">Gestionar ausencia</a>
+  <a href="{{ bloque.ausencia_ui.url }}" class="timeline-accion"><i class="fas fa-calendar-times fa-fw mr-1" aria-hidden="true"></i> Gestionar ausencia</a>
 {% elif bloque.puede_reportar_ausencia %}
-  <a href="{% url 'consultorios:reportar_ausencia' bloque.pk %}?fecha={{ bloque.fecha_columna|date:'Y-m-d' }}" class="timeline-accion timeline-accion-aviso">Reportar ausencia</a>
+  {% if jefatura_consultorios %}
+  <a href="{% url 'consultorios:reportar_ausencia_profesional' %}?bloque={{ bloque.pk }}&amp;fecha={{ bloque.fecha_columna|date:'Y-m-d' }}&amp;next={{ request.get_full_path|urlencode }}" class="timeline-accion timeline-accion-aviso"><i class="fas fa-calendar-times fa-fw mr-1" aria-hidden="true"></i> Reportar ausencia</a>
+  {% else %}
+  <a href="{% url 'consultorios:reportar_ausencia' bloque.pk %}?fecha={{ bloque.fecha_columna|date:'Y-m-d' }}" class="timeline-accion timeline-accion-aviso"><i class="fas fa-calendar-times fa-fw mr-1" aria-hidden="true"></i> Reportar ausencia</a>
+  {% endif %}
 {% endif %}
 {% if bloque.puede_editar_en_grilla %}
-  <a href="{% url 'consultorios:bloque_editar' bloque.pk %}?next={{ request.get_full_path|urlencode }}" class="timeline-accion">Editar</a>
-  <a href="{% url 'consultorios:bloque_crear' %}?copiar_de={{ bloque.pk }}" class="timeline-accion">Duplicar bloque</a>
-  <a href="{% url 'consultorios:bloque_crear' %}?copiar_de={{ bloque.pk }}&amp;limpiar_destino=1" class="timeline-accion">Duplicar en otro consultorio</a>
+  <a href="{% url 'consultorios:bloque_editar' bloque.pk %}?next={{ request.get_full_path|urlencode }}" class="timeline-accion"><i class="fas fa-edit fa-fw mr-1" aria-hidden="true"></i> Editar</a>
+  <a href="{% url 'consultorios:bloque_crear' %}?copiar_de={{ bloque.pk }}&amp;next={{ request.get_full_path|urlencode }}" class="timeline-accion"><i class="fas fa-copy fa-fw mr-1" aria-hidden="true"></i> Duplicar bloque</a>
+  <a href="{% url 'consultorios:bloque_crear' %}?copiar_de={{ bloque.pk }}&amp;limpiar_destino=1&amp;next={{ request.get_full_path|urlencode }}" class="timeline-accion"><i class="fas fa-copy fa-fw mr-1" aria-hidden="true"></i> Duplicar en otro consultorio</a>
 {% endif %}
 {% if request.user.is_superuser %}
-  <a href="{% url 'consultorios:migrar_agenda' bloque.pk %}" class="timeline-accion">Migrar agenda</a>
-  <a href="{% url 'consultorios:bloque_eliminar' bloque.pk %}" class="timeline-accion timeline-accion-riesgo">Eliminar</a>
+  <a href="{% url 'consultorios:migrar_agenda' bloque.pk %}" class="timeline-accion"><i class="fas fa-exchange-alt fa-fw mr-1" aria-hidden="true"></i> Migrar agenda</a>
+  <a href="{% url 'consultorios:bloque_eliminar' bloque.pk %}" class="timeline-accion timeline-accion-riesgo"><i class="fas fa-trash-alt fa-fw mr-1" aria-hidden="true"></i> Eliminar</a>
 {% endif %}

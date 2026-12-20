@@ -1,7 +1,9 @@
 from datetime import date, time, timedelta
 from unittest.mock import patch
+from urllib.parse import urlencode
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.test import TestCase
 from django.urls import reverse
 
@@ -9,9 +11,10 @@ from control_guardias.models import AsignacionGuardia, AusenciaResidente, Config
 
 from .models import (
     AccionEGES, AusenciaCobertura, BloqueHorario, Consultorio, EstadoAusenciaCobertura,
-    EstadoTareaEGES, ExcepcionBloque, FrecuenciaBloque, TareaAgendaEGES,
+    EstadoTareaEGES, ExcepcionBloque, FrecuenciaBloque, ProfesionalExterno, TareaAgendaEGES,
 )
 from .services import sugerir_cobertura
+from .permisos import GRUPO_ADMIN_CONSULTORIOS
 
 User = get_user_model()
 
@@ -168,3 +171,313 @@ class CircuitoAusenciasTest(TestCase):
         elegibles = sugerir_cobertura(self.bloque, self.fecha, limite=None)['candidatos']
         self.assertEqual([c['usuario'] for c in elegibles], [self.residente])
         self.assertNotIn(r3, [c['usuario'] for c in elegibles])
+
+
+class ReporteAusenciaProfesionalTest(TestCase):
+    fecha = date(2027, 1, 4)
+
+    def setUp(self):
+        self.jefe = User.objects.create_user(username='jefe_demo', is_superuser=True, perfil_completo=True)
+        self.medico = User.objects.create_user(username='medico_demo', rol='medico_staff', perfil_completo=True)
+        self.sala = Consultorio.objects.create(nombre='Sala Demo')
+        self.bloque = BloqueHorario.objects.create(
+            consultorio=self.sala, profesional_interno=self.medico, dia_semana=0,
+            fecha_inicio_vigencia=self.fecha, hora_inicio=time(8), hora_fin=time(10),
+            frecuencia=FrecuenciaBloque.QUINCENAL, fecha_referencia_recurrencia=self.fecha,
+            permite_cobertura_residente=False,
+        )
+        self.url = reverse('consultorios:reportar_ausencia_profesional')
+        self.client.force_login(self.jefe)
+        self.datos = {
+            'profesional': f'interno:{self.medico.pk}', 'fecha_ausencia': self.fecha.isoformat(),
+            'fecha_fin_ausencia': '', 'motivo': 'LICENCIA', 'detalle_motivo': '',
+        }
+
+    def _previa(self, **cambios):
+        datos = {**self.datos, **cambios}
+        return self.client.post(self.url, {**datos, 'accion': 'previsualizar'})
+
+    def _confirmar(self, previa, **cambios):
+        return self.client.post(self.url, {
+            **self.datos, **cambios, 'accion': 'confirmar', 'vista_previa': previa.context['vista_previa'],
+        })
+
+    def test_formulario_marca_ausencias_y_exige_seleccionar_profesional(self):
+        respuesta = self.client.get(self.url)
+        ausencias = reverse('consultorios:ausencias_pendientes')
+        profesionales = reverse('consultorios:profesionales_lista')
+        self.assertContains(respuesta, 'Profesional y período')
+        for campo in ('profesional', 'fecha_ausencia', 'fecha_fin_ausencia', 'motivo', 'detalle_motivo'):
+            self.assertContains(respuesta, f'for="id_{campo}"', count=1)
+            self.assertContains(respuesta, f'name="{campo}"', count=1)
+        self.assertContains(respuesta, 'name="csrfmiddlewaretoken"')
+        self.assertContains(respuesta, f'href="{ausencias}"\n           class="subnav-link active"')
+        self.assertNotContains(respuesta, f'href="{profesionales}"\n           class="subnav-link active"')
+        respuesta = self._previa(profesional='')
+        self.assertFormError(respuesta.context['form'], 'profesional', 'Este campo es obligatorio.')
+        self.assertContains(respuesta, 'Este campo es obligatorio.')
+        self.assertFalse(AusenciaCobertura.objects.exists())
+
+    @patch('consultorios.views.feriados_en_periodo', return_value=([], []))
+    def test_grilla_precarga_bloque_y_fecha_y_confirma_en_bandeja(self, _feriados):
+        grilla = self.client.get(reverse('consultorios:grilla_semanal'), {'fecha': self.fecha})
+        enlace = f'{self.url}?bloque={self.bloque.pk}&amp;fecha={self.fecha.isoformat()}'
+        self.assertContains(grilla, enlace)
+        url = f'{self.url}?bloque={self.bloque.pk}&fecha={self.fecha.isoformat()}'
+        respuesta = self.client.get(url)
+        self.assertEqual(respuesta.context['form']['profesional'].value(), f'interno:{self.medico.pk}')
+        self.assertEqual(respuesta.context['form']['fecha_ausencia'].value(), self.fecha)
+        self.assertContains(respuesta, 'Bloque desde el que iniciás el reporte')
+        self.assertContains(respuesta, 'Sin cobertura por residente')
+        previa = self.client.post(url, {**self.datos, 'accion': 'previsualizar'})
+        self.assertContains(previa, 'confirmá al final para ir a Ausencias')
+        respuesta = self.client.post(url, {
+            **self.datos, 'accion': 'confirmar', 'vista_previa': previa.context['vista_previa'],
+        })
+        self.assertRedirects(respuesta, reverse('consultorios:ausencias_pendientes'))
+        self.assertTrue(AusenciaCobertura.objects.filter(bloque=self.bloque, fecha_ausencia=self.fecha).exists())
+
+    @patch('consultorios.views.feriados_en_periodo', return_value=([], []))
+    def test_grilla_administrativa_conserva_su_formulario_actual(self, _feriados):
+        administrativa = User.objects.create_user(username='admin_demo', perfil_completo=True)
+        administrativa.groups.add(Group.objects.get(name=GRUPO_ADMIN_CONSULTORIOS))
+        self.client.force_login(administrativa)
+        grilla = self.client.get(reverse('consultorios:grilla_semanal'), {'fecha': self.fecha})
+        anterior = reverse('consultorios:reportar_ausencia', args=[self.bloque.pk])
+        self.assertContains(grilla, f'{anterior}?fecha={self.fecha.isoformat()}')
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+
+    def test_origen_externo_y_profesional_inactivo(self):
+        externo = ProfesionalExterno.objects.create(nombre='Luis', apellido='Prueba', matricula='DEMO-456')
+        self.bloque.profesional_interno = None
+        self.bloque.profesional_externo = externo
+        self.bloque.save()
+        parametros = {'bloque': self.bloque.pk, 'fecha': self.fecha.isoformat()}
+        respuesta = self.client.get(self.url, parametros)
+        self.assertEqual(respuesta.context['form']['profesional'].value(), f'externo:{externo.pk}')
+        externo.esta_activo = False
+        externo.save()
+        respuesta = self.client.get(self.url, parametros)
+        anterior = reverse('consultorios:reportar_ausencia', args=[self.bloque.pk])
+        self.assertRedirects(respuesta, f'{anterior}?fecha={self.fecha.isoformat()}')
+
+    def test_origen_invalido_no_precarga_otra_agenda(self):
+        for parametros in (
+            {'bloque': 'incorrecto', 'fecha': self.fecha.isoformat()},
+            {'bloque': self.bloque.pk, 'fecha': 'incorrecta'},
+        ):
+            with self.subTest(parametros=parametros):
+                self.assertEqual(self.client.get(self.url, parametros).status_code, 404)
+        self.assertFalse(AusenciaCobertura.objects.exists())
+
+    def test_volver_conserva_filtros_de_grilla_y_rechaza_destino_externo(self):
+        parametros = {'bloque': self.bloque.pk, 'fecha': self.fecha.isoformat()}
+        grilla = reverse('consultorios:grilla_semanal')
+        destino = f'{grilla}?fecha={self.fecha.isoformat()}&profesional=usuario%3A{self.medico.pk}'
+        respuesta = self.client.get(self.url, {**parametros, 'next': destino})
+        self.assertEqual(respuesta.context['volver_url'], destino)
+        respuesta = self.client.get(self.url, {**parametros, 'next': 'https://ejemplo.invalid/'})
+        self.assertEqual(respuesta.context['volver_url'], f'{grilla}?fecha={self.fecha.isoformat()}')
+
+    def test_profesionales_activos_ofrecen_reporte_solo_a_jefatura(self):
+        externo = ProfesionalExterno.objects.create(nombre='Ana', apellido='Prueba', matricula='DEMO-123')
+        inactivo = User.objects.create_user(username='inactivo_demo', rol='medico_staff', is_active=False)
+        lista = reverse('consultorios:profesionales_lista')
+        respuesta = self.client.get(lista, {'activos': '0'})
+        self.assertContains(respuesta, f'profesional=interno%3A{self.medico.pk}')
+        self.assertContains(respuesta, f'profesional=externo%3A{externo.pk}')
+        self.assertNotContains(respuesta, f'profesional=interno%3A{inactivo.pk}')
+        self.assertContains(respuesta, 'next=/consultorios/profesionales/%3Factivos%3D0')
+        ficha = self.client.get(reverse('consultorios:profesional_editar', args=[externo.pk]))
+        self.assertContains(ficha, f'profesional=externo%3A{externo.pk}')
+        administrativa = User.objects.create_user(username='admin_lista', perfil_completo=True)
+        administrativa.groups.add(Group.objects.get(name=GRUPO_ADMIN_CONSULTORIOS))
+        self.client.force_login(administrativa)
+        respuesta = self.client.get(lista)
+        self.assertNotContains(respuesta, 'Con cuenta en el sistema')
+        self.assertNotContains(respuesta, 'Reportar ausencia')
+
+    def test_busqueda_y_estado_aplican_a_ambas_secciones_sin_fusionar(self):
+        sin_agenda = User.objects.create_user(
+            username='sin_agenda', first_name='Ana', last_name='Pérez',
+            rol='medico_staff', perfil_completo=True,
+        )
+        externo = ProfesionalExterno.objects.create(nombre='Ana', apellido='Pérez', matricula='DEMO-125')
+        inactivo = User.objects.create_user(
+            username='inactivo_ana', first_name='Ana', last_name='Pérez',
+            rol='medico_staff', is_active=False,
+        )
+        lista = reverse('consultorios:profesionales_lista')
+        respuesta = self.client.get(lista, {'q': 'Pérez, Ana'})
+        self.assertEqual(list(respuesta.context['internos']), [sin_agenda])
+        self.assertEqual(list(respuesta.context['profesionales']), [externo])
+        self.assertContains(respuesta, 'Con cuenta en el sistema')
+        self.assertContains(respuesta, 'Sin cuenta en el sistema')
+        self.assertContains(respuesta, f'profesional=interno%3A{sin_agenda.pk}')
+        self.assertContains(respuesta, f'profesional=externo%3A{externo.pk}')
+        self.assertNotContains(respuesta, f'profesional=usuario%3A{sin_agenda.pk}')
+        self.assertContains(respuesta, 'Sin bloques activos para filtrar en grilla')
+        respuesta = self.client.get(lista, {'q': 'Ana Pérez', 'activos': '0'})
+        self.assertCountEqual(respuesta.context['internos'], [sin_agenda, inactivo])
+        self.assertContains(respuesta, 'Inactivo')
+        self.assertNotContains(respuesta, f'profesional=interno%3A{inactivo.pk}')
+
+    def test_lista_incluye_temporales_y_no_duplica_conteo_nominal(self):
+        residente = User.objects.create_user(
+            username='residente_lista', rol='medico_residente', anio_residencia='R2', perfil_completo=True,
+        )
+        BloqueHorario.objects.create(
+            consultorio=self.sala, profesional_interno=residente, dia_semana=0,
+            fecha_inicio_vigencia=self.fecha, hora_inicio=time(11), hora_fin=time(12),
+        )
+        for hora in (13, 14):
+            BloqueHorario.objects.create(
+                consultorio=self.sala, profesional_asignado_temporal=residente, tipo_titular='R2',
+                dia_semana=0, fecha_inicio_vigencia=self.fecha,
+                hora_inicio=time(hora), hora_fin=time(hora + 1),
+            )
+        respuesta = self.client.get(reverse('consultorios:profesionales_lista'), {'q': 'residente_lista'})
+        resultado = respuesta.context['internos'].get(pk=residente.pk)
+        self.assertEqual(resultado.total_bloques, 1)
+        self.assertEqual(resultado.bloques_temporales_activos, 2)
+        self.assertContains(respuesta, 'Asignaciones temporales activas: 2')
+        self.assertContains(respuesta, f'profesional=usuario%3A{residente.pk}')
+
+    def test_busqueda_invalida_muestra_error_y_sin_coincidencias_no_ofrece_acciones(self):
+        lista = reverse('consultorios:profesionales_lista')
+        respuesta = self.client.get(lista, {'q': 'x' * 101})
+        self.assertContains(respuesta, 'Asegúrese de que este valor tenga como máximo 100 caracteres')
+        self.assertFalse(respuesta.context['internos'].exists())
+        respuesta = self.client.get(lista, {'q': 'sin coincidencia'})
+        self.assertContains(respuesta, 'No se encontraron profesionales con cuenta')
+        self.assertContains(respuesta, 'No se encontraron profesionales sin cuenta')
+
+    def test_ficha_conserva_filtros_y_rechaza_retornos_ajenos(self):
+        externo = ProfesionalExterno.objects.create(nombre='Ana', apellido='Prueba', matricula='DEMO-126')
+        lista = reverse('consultorios:profesionales_lista')
+        destino = f'{lista}?q=Ana&activos=0'
+        ficha = reverse('consultorios:profesional_editar', args=[externo.pk])
+        url = f'{ficha}?{urlencode({"next": destino})}'
+        respuesta = self.client.get(url)
+        self.assertEqual(respuesta.context['volver_url'], destino)
+        self.assertContains(respuesta, 'Sin bloques activos para filtrar en grilla')
+        self.assertNotContains(respuesta, 'Ver distribución en grilla')
+        datos = {'nombre': 'Ana', 'apellido': 'Prueba', 'matricula': 'DEMO-126',
+                 'categoria': 'STAFF_EXT', 'esta_activo': 'on'}
+        self.assertRedirects(self.client.post(url, datos), destino)
+        respuesta = self.client.get(ficha, {'next': 'https://ejemplo.invalid/'})
+        self.assertEqual(respuesta.context['volver_url'], lista)
+        respuesta = self.client.get(ficha, {'next': reverse('consultorios:dashboard')})
+        self.assertEqual(respuesta.context['volver_url'], lista)
+
+    def test_retorno_y_precarga_desde_profesionales_se_conservan_en_previa(self):
+        externo = ProfesionalExterno.objects.create(nombre='Ana', apellido='Prueba', matricula='DEMO-124')
+        lista = f"{reverse('consultorios:profesionales_lista')}?activos=0"
+        ficha = reverse('consultorios:profesional_editar', args=[externo.pk])
+        for profesional, destino, texto in (
+            (f'interno:{self.medico.pk}', lista, 'Volver a profesionales'),
+            (f'externo:{externo.pk}', ficha, 'Volver a la ficha'),
+        ):
+            with self.subTest(destino=destino):
+                url = f'{self.url}?{urlencode({"profesional": profesional, "next": destino})}'
+                respuesta = self.client.get(url)
+                self.assertEqual(respuesta.context['form']['profesional'].value(), profesional)
+                self.assertIsNone(respuesta.context['form']['fecha_ausencia'].value())
+                self.assertEqual(respuesta.context['volver_url'], destino)
+                self.assertContains(respuesta, texto)
+                previa = self.client.post(url, {**self.datos, 'profesional': profesional, 'accion': 'previsualizar'})
+                self.assertEqual(previa.context['volver_url'], destino)
+                self.assertContains(previa, texto)
+        self.assertFalse(AusenciaCobertura.objects.exists())
+
+    def test_confirmar_desde_profesionales_abre_bandeja(self):
+        destino = reverse('consultorios:profesionales_lista')
+        parametros = {'profesional': f'interno:{self.medico.pk}', 'next': destino}
+        url = f'{self.url}?{urlencode(parametros)}'
+        previa = self.client.post(url, {**self.datos, 'accion': 'previsualizar'})
+        confirmacion = self.client.post(url, {
+            **self.datos, 'accion': 'confirmar', 'vista_previa': previa.context['vista_previa'],
+        })
+        self.assertRedirects(confirmacion, reverse('consultorios:ausencias_pendientes'))
+        self.assertTrue(AusenciaCobertura.objects.filter(bloque=self.bloque).exists())
+
+    def test_retorno_desde_ausencias_y_destinos_no_permitidos(self):
+        bandeja = reverse('consultorios:ausencias_pendientes')
+        destino = f'{bandeja}?vista=prueba'
+        respuesta = self.client.get(self.url, {'next': destino})
+        self.assertEqual(respuesta.context['volver_url'], destino)
+        self.assertContains(respuesta, 'Volver a ausencias')
+        for destino_inseguro in ('https://ejemplo.invalid/', reverse('consultorios:dashboard')):
+            with self.subTest(destino=destino_inseguro):
+                respuesta = self.client.get(self.url, {'next': destino_inseguro})
+                self.assertEqual(respuesta.context['volver_url'], bandeja)
+        self.assertEqual(self.client.get(self.url, {'profesional': 'interno:999999'}).status_code, 404)
+
+    def test_un_dia_incluye_todas_las_agendas_y_no_guarda_hasta_confirmar(self):
+        BloqueHorario.objects.create(
+            consultorio=self.sala, profesional_interno=self.medico, dia_semana=0,
+            fecha_inicio_vigencia=self.fecha, hora_inicio=time(11), hora_fin=time(12),
+            permite_cobertura_residente=False,
+        )
+        previa = self._previa()
+        self.assertEqual(len(previa.context['filas']), 2)
+        self.assertFalse(AusenciaCobertura.objects.exists())
+        self.assertRedirects(self._confirmar(previa), reverse('consultorios:ausencias_pendientes'))
+        self.assertEqual(AusenciaCobertura.objects.count(), 2)
+        self.assertEqual(TareaAgendaEGES.objects.filter(fecha_afectada=self.fecha, accion=AccionEGES.DESHABILITAR).count(), 2)
+
+    def test_rango_explica_alternancia_cancelacion_y_registra_ocurrencias(self):
+        ExcepcionBloque.objects.create(bloque=self.bloque, fecha=self.fecha + timedelta(days=14), creada_por=self.jefe)
+        fin = (self.fecha + timedelta(days=28)).isoformat()
+        previa = self._previa(fecha_fin_ausencia=fin)
+        self.assertContains(previa, 'Alternancia quincenal')
+        self.assertContains(previa, 'Cancelada')
+        self._confirmar(previa, fecha_fin_ausencia=fin)
+        self.assertCountEqual(AusenciaCobertura.objects.values_list('fecha_ausencia', flat=True),
+                              [self.fecha, self.fecha + timedelta(days=28)])
+
+    def test_sin_agenda_no_permite_confirmar(self):
+        previa = self._previa(fecha_ausencia='2027-01-05')
+        self.assertContains(previa, 'No hay agendas vigentes')
+        self.assertNotContains(previa, 'Confirmar ausencia')
+        self._confirmar(previa, fecha_ausencia='2027-01-05')
+        self.assertFalse(AusenciaCobertura.objects.exists())
+
+    def test_cambio_despues_de_previa_obliga_a_revisar(self):
+        previa = self._previa()
+        ExcepcionBloque.objects.create(bloque=self.bloque, fecha=self.fecha, creada_por=self.jefe)
+        respuesta = self._confirmar(previa)
+        self.assertContains(respuesta, 'La vista previa cambió o venció')
+        self.assertFalse(AusenciaCobertura.objects.exists())
+
+    def test_confirmacion_sin_previa_o_con_datos_modificados_no_guarda(self):
+        respuesta = self.client.post(self.url, {**self.datos, 'accion': 'confirmar'})
+        self.assertContains(respuesta, 'La vista previa cambió o venció')
+        previa = self._previa()
+        respuesta = self._confirmar(previa, motivo='OTRO')
+        self.assertContains(respuesta, 'La vista previa cambió o venció')
+        self.assertFalse(AusenciaCobertura.objects.exists())
+
+    def test_externo_y_permiso(self):
+        externo = ProfesionalExterno.objects.create(nombre='Ana', apellido='Ejemplo', matricula='DEMO-123')
+        self.bloque.profesional_interno = None
+        self.bloque.profesional_externo = externo
+        self.bloque.save()
+        profesional = f'externo:{externo.pk}'
+        previa = self._previa(profesional=profesional)
+        self._confirmar(previa, profesional=profesional)
+        self.assertEqual(AusenciaCobertura.objects.get().profesional_ausente_externo, externo)
+        self.client.force_login(self.medico)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+
+    def test_asignacion_temporal_bloquea_confirmacion(self):
+        BloqueHorario.objects.create(
+            consultorio=self.sala, profesional_asignado_temporal=self.medico, dia_semana=0,
+            fecha_inicio_vigencia=self.fecha, hora_inicio=time(12), hora_fin=time(13),
+            tipo_titular='R2', permite_cobertura_residente=False,
+        )
+        previa = self._previa()
+        self.assertContains(previa, 'asignación temporal')
+        self.assertNotContains(previa, 'Confirmar ausencia')
+        self._confirmar(previa)
+        self.assertFalse(AusenciaCobertura.objects.exists())

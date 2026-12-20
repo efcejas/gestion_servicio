@@ -78,6 +78,47 @@ INICIO_JORNADA_CONSULTORIOS = time(8)
 FIN_JORNADA_CONSULTORIOS = time(20)
 
 
+def previsualizar_ausencia_profesional(tipo, profesional_id, desde, hasta):
+    """Calcula las ocurrencias nominales y las fechas omitidas, sin guardar."""
+    titular = {f'profesional_{tipo}_id': profesional_id}
+    bloques = list(
+        BloqueHorario.objects.activos().filter(
+            fecha_inicio_vigencia__lte=hasta, **titular,
+        ).filter(Q(fecha_fin_vigencia__isnull=True) | Q(fecha_fin_vigencia__gte=desde))
+        .select_related('consultorio').order_by('consultorio__nombre', 'dia_semana', 'hora_inicio', 'pk')
+    )
+    ids = [b.pk for b in bloques]
+    canceladas = set(ExcepcionBloque.objects.filter(
+        bloque_id__in=ids, fecha__range=(desde, hasta),
+    ).values_list('bloque_id', 'fecha'))
+    existentes = set(AusenciaCobertura.objects.filter(
+        bloque_id__in=ids, fecha_ausencia__range=(desde, hasta),
+    ).values_list('bloque_id', 'fecha_ausencia'))
+    filas = []
+    for bloque in bloques:
+        for delta in range((hasta - desde).days + 1):
+            fecha = desde + timedelta(days=delta)
+            if fecha.weekday() != bloque.dia_semana or fecha < bloque.fecha_inicio_vigencia:
+                continue
+            if bloque.fecha_fin_vigencia and fecha > bloque.fecha_fin_vigencia:
+                continue
+            if not bloque.esta_vigente(fecha):
+                estado = 'Alternancia quincenal'
+            elif (bloque.pk, fecha) in canceladas:
+                estado = 'Cancelada'
+            elif (bloque.pk, fecha) in existentes:
+                estado = 'Ya registrada'
+            else:
+                estado = 'A registrar'
+            filas.append({'bloque': bloque, 'fecha': fecha, 'estado': estado})
+    temporales = False
+    if tipo == 'interno':
+        temporales = BloqueHorario.objects.activos().filter(
+            profesional_asignado_temporal_id=profesional_id, fecha_inicio_vigencia__lte=hasta,
+        ).filter(Q(fecha_fin_vigencia__isnull=True) | Q(fecha_fin_vigencia__gte=desde)).exists()
+    return filas, temporales
+
+
 def bloque_es_blando(bloque: BloqueHorario) -> bool:
     return bloque.tipo_titular in TIPOS_TITULAR_BLANDO
 
@@ -101,7 +142,7 @@ def _franjas_libres(inicio, fin, bloques):
 def buscar_disponibilidad_bloque(*, dia_semana, hora_inicio, hora_fin,
                                  fecha_inicio_vigencia, fecha_fin_vigencia,
                                  frecuencia, fecha_referencia_recurrencia):
-    """Evalúa ocurrencias y equipamiento registrado, sin reservar recursos."""
+    """Evalúa cruces de agenda e informa equipamiento, sin reservar recursos."""
     dias_maximos = 365 * 5 if fecha_fin_vigencia else 83
     margen = min(dias_maximos, (date.max - fecha_inicio_vigencia).days)
     limite = fecha_inicio_vigencia + timedelta(days=margen)
@@ -149,7 +190,6 @@ def buscar_disponibilidad_bloque(*, dia_semana, hora_inicio, hora_fin,
         dias = []
         todos_bloqueos = {}
         reservas_en_franja = {}
-        equipo_en_todas = bool(fechas)
         for fecha in fechas:
             vigentes = [
                 asignacion for asignacion in asignaciones
@@ -194,14 +234,14 @@ def buscar_disponibilidad_bloque(*, dia_semana, hora_inicio, hora_fin,
                 f'{bloque.hora_inicio:%H:%M}–{bloque.hora_fin:%H:%M}.'
                 for bloque in conflictos
             ]
+            aviso_equipo = ''
             if not equipos:
-                equipo_en_todas = False
                 if datos_incompletos:
-                    motivos.append('Sin datos confiables del equipo o asignaciones contradictorias.')
+                    aviso_equipo = 'Sin datos confiables del equipo o asignaciones contradictorias.'
                 elif fuera_servicio:
-                    motivos.append('Ecógrafo fuera de servicio.')
+                    aviso_equipo = 'Ecógrafo fuera de servicio.'
                 else:
-                    motivos.append('Sin ecógrafo compatible asignado para esta fecha.')
+                    aviso_equipo = 'Sin ecógrafo verificado registrado para esta fecha.'
             reservas_dia = [r for r in reservas
                             if r.consultorio_id == consultorio.pk and r.fecha_solicitada == fecha]
             reservas_en_franja.update({r.pk: r for r in reservas_dia})
@@ -217,7 +257,7 @@ def buscar_disponibilidad_bloque(*, dia_semana, hora_inicio, hora_fin,
                 for o in ofertas_dia
             )
             libre_de_cruces = not (conflictos or reservas_dia or ofertas_dia)
-            libres = _franjas_libres(hora_inicio, hora_fin, conflictos + reservas_dia + ofertas_dia) if equipos else []
+            libres = _franjas_libres(hora_inicio, hora_fin, conflictos + reservas_dia + ofertas_dia)
             estado = (
                 'bloqueado' if not libres else
                 'libre' if libre_de_cruces else 'parcial'
@@ -225,13 +265,14 @@ def buscar_disponibilidad_bloque(*, dia_semana, hora_inicio, hora_fin,
             dias.append({
                 'fecha': fecha.isoformat(), 'estado': estado, 'franjas': libres,
                 'motivos': motivos, 'equipos': sorted(set(equipos)),
+                'aviso_equipo': aviso_equipo,
             })
             todos_bloqueos.update({bloque.pk: bloque for bloque in conflictos})
 
         bloqueos = [*todos_bloqueos.values(), *reservas_en_franja.values()]
-        comunes = _franjas_libres(hora_inicio, hora_fin, bloqueos) if equipo_en_todas else []
+        comunes = _franjas_libres(hora_inicio, hora_fin, bloqueos) if fechas else []
         revisar_reubicacion = bool(
-            equipo_en_todas and todos_bloqueos and not reservas_en_franja
+            fechas and todos_bloqueos and not reservas_en_franja
             and all(bloque_es_blando(bloque) for bloque in todos_bloqueos.values())
         )
         estado = (
