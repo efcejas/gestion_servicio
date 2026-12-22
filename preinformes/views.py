@@ -624,37 +624,45 @@ def _construir_payload_exportacion(html_content, sistema_destino):
             'sistema_destino': sistema_destino,
         }
 
-    html_normalizado = _normalizar_html_editor(html_content)
+    # La normalización de guardado elimina centrado, párrafos vacíos y saltos.
+    # Para EGES conservar la estructura y permitir solo formato de texto.
+    soup = BeautifulSoup(html_content or '', 'html.parser')
+    for tag in soup.find_all(['script', 'style', 'iframe', 'object', 'svg', 'math', 'template']):
+        tag.decompose()
 
-    soup = BeautifulSoup(html_normalizado, 'html.parser')
-
-    for span in soup.find_all('span'):
-        if not span.has_attr('style'):
+    allowed_tags = {
+        'p', 'div', 'br', 'hr', 'span', 'font', 'strong', 'b', 'em', 'i', 'u',
+        's', 'sub', 'sup', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+        'blockquote', 'table', 'thead', 'tbody', 'tr', 'td', 'th', 'center',
+    }
+    allowed_styles = {
+        'font-weight', 'font-style', 'font-size', 'font-family', 'color',
+        'text-decoration', 'text-decoration-line', 'text-align', 'vertical-align',
+        'margin-left', 'text-indent',
+    }
+    for tag in soup.find_all(True):
+        if tag.name not in allowed_tags:
+            tag.unwrap()
             continue
 
-        style = span['style']
-        style_parts = [s.strip() for s in style.split(';') if s.strip()]
-        color_value = None
-        for part in style_parts:
-            if part.lower().startswith('color:'):
-                color_value = part.split(':', 1)[1].strip()
-                break
+        styles = {}
+        for declaration in tag.get('style', '').split(';'):
+            key, _, value = declaration.partition(':')
+            key, value = key.strip().lower(), value.strip()
+            if key == 'line-height' and value in ('1', '1.15', '1.5', '2', 'normal'):
+                styles[key] = value
+            elif key in allowed_styles and re.fullmatch(
+                r"[\w#%., '\"-]+|(?:rgba?|hsla?)\([\d.,% /+-]+\)", value, re.I
+            ):
+                styles[key] = value
 
-        if color_value:
-            font_tag = soup.new_tag('font', color=color_value)
-            for child in list(span.contents):
-                font_tag.append(child.extract())
-            span.replace_with(font_tag)
-
-    for tag in soup.find_all(True):
-        if tag.has_attr('style'):
-            style = tag['style']
-            style_parts = [s.strip() for s in style.split(';') if s.strip()]
-            cleaned_parts = [p for p in style_parts if not p.lower().startswith('background')]
-            if cleaned_parts:
-                tag['style'] = '; '.join(cleaned_parts)
-            else:
-                del tag['style']
+        tag.attrs = {k: v for k, v in tag.attrs.items() if k in ('align', 'color', 'colspan', 'rowspan')}
+        if tag.name == 'span' and 'color' in styles:
+            # Compatibilidad con lectores de <font>, sin perder font-weight: normal.
+            tag.name = 'font'
+            tag['color'] = styles['color']
+        if styles:
+            tag['style'] = '; '.join(f'{key}: {value}' for key, value in styles.items())
 
     informe_html = str(soup)
     informe_texto = _html_a_texto_plano_exportacion(informe_html, ascii_only=False)
@@ -2289,8 +2297,10 @@ def copiar_informe_final(request, pk):
     ):
         return JsonResponse({'error': 'Sin permisos para ver este informe'}, status=403)
     
-    # Obtener HTML e informe final
-    if hasattr(preinforme, 'revision') and preinforme.revision.informe_final_html:
+    # La copia en revisión no guarda el borrador ni espera al autoguardado.
+    if request.method == 'POST' and preinforme.sistema_destino == 'eges':
+        informe_html_original = request.POST.get('informe_final_html', '')
+    elif hasattr(preinforme, 'revision') and preinforme.revision.informe_final_html:
         # HTML con formato desde la revisión finalizada
         informe_html_original = preinforme.revision.informe_final_html
     else:

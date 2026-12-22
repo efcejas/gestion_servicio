@@ -1705,6 +1705,31 @@ class CopiarInformeFinalSmokeTest(TestCase):
         response = self.client.get(self._url(p.pk))
         self.assertEqual(response.status_code, 302)
 
+    def test_copiar_eges_edicion_actual_sin_guardar(self):
+        p = self._crear_preinforme()
+        self.client.force_login(self.revisor)
+        actual = (
+            '<p style="text-align:center;line-height:1.5"><strong>Título '
+            '<span style="color:#1976d2; font-weight:normal; background:red">normal</span>'
+            '</strong></p><p>&nbsp;</p><p><em>Uno</em><br><u>Dos</u></p>'
+            '<script>alert(1)</script><img src=x onerror="alert(1)">'
+        )
+        data = self.client.post(self._url(p.pk), {'informe_final_html': actual}).json()
+        for fragment in ('text-align: center', 'line-height: 1.5', '<strong>', 'color="#1976d2"',
+                         'font-weight: normal', '<em>Uno</em>', '<u>Dos</u>'):
+            self.assertIn(fragment, data['informe_html'])
+        for fragment in ('background', 'script', 'onerror'):
+            self.assertNotIn(fragment, data['informe_html'])
+        self.assertEqual(data['informe_texto'], 'Título normal\n\nUno\nDos')
+        self.assertEqual(self.client.get(self._url(p.pk)).json()['informe_texto'],
+                         'Hallazgos de prueba.')
+
+    def test_copiar_eges_vacio_no_recupera_version_anterior(self):
+        p = self._crear_preinforme()
+        self.client.force_login(self.revisor)
+        data = self.client.post(self._url(p.pk), {'informe_final_html': ''}).json()
+        self.assertEqual(data['informe_html'], '')
+
     def test_copiar_propio_residente_devuelve_json(self):
         """El propio residente puede copiar su informe."""
         p = self._crear_preinforme()
@@ -1814,6 +1839,25 @@ class CopiarInformeFinalSmokeTest(TestCase):
             response.json()['informe_texto'],
             'TITULO\n\n------\nCUERPO\n------',
         )
+
+    def test_interlineado_eges_se_conserva_al_guardar_y_copiar(self):
+        from preinformes.forms import RevisionPreinformeForm
+
+        p = self._crear_preinforme()
+        revision = RevisionPreinforme.objects.create(preinforme=p, revisor=self.revisor)
+        form = RevisionPreinformeForm(
+            {'informe_final_html': '<p>Normal</p><p style="line-height:2;"><strong>Doble</strong></p>'},
+            instance=revision, preinforme=p,
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        form.save()
+        revision.refresh_from_db()
+        self.assertIn('line-height:2', revision.informe_final_html.replace(' ', ''))
+        self.client.force_login(self.revisor)
+        data = self.client.get(self._url(p.pk)).json()
+        self.assertEqual(data['informe_html'].count('line-height: 2'), 1)
+        self.assertIn('<strong>Doble</strong>', data['informe_html'])
+        self.assertEqual(data['informe_texto'], 'Normal\nDoble')
 
     def test_formulario_revision_netterm_conserva_linea_vacia(self):
         """El guardado definitivo no elimina el espacio antes de copiar."""

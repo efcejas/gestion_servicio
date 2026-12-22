@@ -15,7 +15,7 @@
     .ck-editor__editable p,
     .ck-content p {
         margin: 0 0 1em 0 !important;
-        line-height: 1.6 !important;
+        line-height: 1.6{% if preinforme.sistema_destino != 'eges' %} !important{% endif %};
     }
     
     .ck-editor__editable p:last-child,
@@ -240,6 +240,17 @@
                     <!-- Contenedor del editor (oculto inicialmente) -->
                     <div id="editor-container" style="opacity: 0; transition: opacity 0.3s ease-in;">
                         {% if preinforme.sistema_destino == 'eges' %}
+                            <label class="inline-flex items-center gap-2 mb-2 text-sm">
+                                Interlineado
+                                <select id="eges-line-height" disabled class="rounded border px-2 py-1">
+                                    <option value="">Normal</option>
+                                    <option value="1">1</option>
+                                    <option value="1.15">1,15</option>
+                                    <option value="1.5">1,5</option>
+                                    <option value="2">2</option>
+                                    <option value="mixed" disabled>Varios</option>
+                                </select>
+                            </label>
                             <div class="mb-2 p-2 rounded bg-blue-50 border border-blue-200 text-blue-800 text-sm flex items-center gap-2">
                                 <i class="fas fa-spell-check"></i>
                                 Corrector ortográfico activado para EGES. Las palabras subrayadas en rojo pueden tener errores.
@@ -997,11 +1008,15 @@ window.PreinformesNettermEditor.bind({
             }
         }
         // Fallback: global (si algún otro script lo popula)
+        if (!ck && document.getElementById('eges-line-height')) {
+            ck = window.editors?.[editorElement?.id];
+        }
         if (!ck) ck = window.ckeditorInstance || null;
 
         if (ck && ck.model && ck.model.document) {
             editorInstance = ck;
             window.preinformesReviewEditor = editorInstance;
+            conectarInterlineado(editorInstance);
             if (editorLoading) editorLoading.style.display = 'none';
             if (editorContainer) editorContainer.style.opacity = '1';
             editorInstance.model.document.on('change:data', onContentChange);
@@ -1032,6 +1047,45 @@ window.PreinformesNettermEditor.bind({
 }); // DOMContentLoaded
 })(); // IIFE autosave
 
+function conectarInterlineado(editor) {
+    const control = document.getElementById('eges-line-height');
+    if (!control || !editor.plugins.has('GeneralHtmlSupport')) return;
+
+    const support = editor.plugins.get('GeneralHtmlSupport');
+    const attribute = support.getGhsAttributeNameForElement('p');
+    const { selection } = editor.model.document;
+    function actualizar() {
+        const values = new Set();
+        for (const block of selection.getSelectedBlocks()) {
+            if (block.is('element', 'paragraph')) {
+                values.add(block.getAttribute(attribute)?.styles?.['line-height'] || '');
+            }
+        }
+        control.disabled = editor.isReadOnly || !values.size;
+        control.value = values.size === 1 ? [...values][0] : 'mixed';
+        if (control.selectedIndex < 0) control.value = 'mixed';
+    }
+
+    control.addEventListener('change', () => {
+        const value = control.value;
+        editor.model.change(() => {
+            for (const block of selection.getSelectedBlocks()) {
+                if (!block.is('element', 'paragraph')) continue;
+                if (value) {
+                    support.setModelHtmlStyles('p', { 'line-height': value }, block);
+                } else {
+                    support.removeModelHtmlStyles('p', ['line-height'], block);
+                }
+            }
+        });
+        editor.editing.view.focus();
+    });
+    selection.on('change:range', actualizar);
+    editor.model.document.on('change:data', actualizar);
+    editor.on('change:isReadOnly', actualizar);
+    actualizar();
+}
+
 /**
  * Copia el informe final con formato HTML
  * Compatible con EGES y Netterm (mantiene negritas, cursivas, etc.)
@@ -1041,11 +1095,23 @@ const SISTEMA_DESTINO = '{{ preinforme.sistema_destino }}';
 const PREINFORME_ID = {{ preinforme.pk }};
 
 function copiarInformeFinal() {
-    window.PreinformesCopy.copyFinalReport({
+    const options = {
         preinformeId: PREINFORME_ID,
         defaultSistemaDestino: SISTEMA_DESTINO,
         notify: mostrarNotificacion,
-    });
+    };
+    if (SISTEMA_DESTINO === 'eges') {
+        const field = document.querySelector('[name="informe_final_html"]');
+        const editor = window.preinformesReviewEditor || window.editors?.[field?.id] ||
+            field?.nextElementSibling?.querySelector('.ck-content')?.ckeditorInstance;
+        if (!editor && !field?.getClientRects().length) {
+            mostrarNotificacion('Esperá a que cargue el editor para copiar.', 'error');
+            return;
+        }
+        options.editorHtml = editor ? editor.getData() : field.value;
+        options.csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
+    }
+    return window.PreinformesCopy.copyFinalReport(options);
 }
 
 /**
