@@ -85,16 +85,7 @@
         const defaultSistemaDestino = options.defaultSistemaDestino || 'eges';
         const notify = options.notify || notifyDefault;
 
-        const url = `/preinformes/copiar-informe/${preinformeId}/`;
-        const request = defaultSistemaDestino === 'eges' && typeof options.editorHtml === 'string'
-            ? fetch(url, {
-                method: 'POST',
-                headers: { 'X-CSRFToken': options.csrfToken },
-                body: new URLSearchParams({ informe_final_html: options.editorHtml }),
-            })
-            : fetch(url);
-
-        return request
+        return fetch(`/preinformes/copiar-informe/${preinformeId}/`)
             .then((response) => response.json())
             .then((data) => {
                 if (!data.informe_html) {

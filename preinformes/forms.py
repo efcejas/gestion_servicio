@@ -378,17 +378,7 @@ class RevisionPreinformeForm(forms.ModelForm):
             sistema_destino = getattr(self.instance.preinforme, 'sistema_destino', None)
 
         if sistema_destino == 'eges':
-            widget = self.fields['informe_final_html'].widget
-            widget.attrs['spellcheck'] = 'true'
-            # Configuración local a esta instancia, sin mutar el widget compartido.
-            support = widget.config.get('htmlSupport', {})
-            widget.config = {
-                **widget.config,
-                'htmlSupport': {
-                    **support,
-                    'allow': [*support.get('allow', []), {'name': 'p', 'styles': ['line-height']}],
-                },
-            }
+            self.fields['informe_final_html'].widget.attrs['spellcheck'] = 'true'
         else:
             self.fields['informe_final_html'].widget.attrs['spellcheck'] = 'false'
 
