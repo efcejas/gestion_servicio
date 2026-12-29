@@ -5,11 +5,11 @@
 
 {% block extra_css %}
 {{ block.super }}
-<link rel="stylesheet" href="{% static 'css/consultorios-timeline.css' %}?v=cabecera-5">
+<link rel="stylesheet" href="{% static 'css/consultorios-timeline.css' %}?v=cabecera-9">
 {% endblock %}
 
 {% block modulo_content %}
-<script src="{% static 'js/consultorios-timeline.js' %}?v=cabecera-5" defer></script>
+<script src="{% static 'js/consultorios-timeline.js' %}?v=cabecera-8" defer></script>
 {% url 'consultorios:residencia_proponer' as url_residencia_proponer %}
 {% if aprueba_propuestas_residencia %}
   {% url 'consultorios:residencia_propuestas' as url_residencia_propuestas %}
@@ -48,9 +48,9 @@
     .grilla-profesionales-panel { top: auto; bottom: calc(100% + .4rem); }
   }
   @keyframes ubicar-bloque { from { outline-color: #6d28d9; } to { outline-color: transparent; } }
-  [id^="bloque-"]:target { scroll-margin: 5rem; outline: 3px solid transparent; outline-offset: 2px; animation: ubicar-bloque 5s ease-out; }
+  .grilla-bloque-ubicado { scroll-margin: 5rem; outline: 3px solid transparent; outline-offset: 2px; animation: ubicar-bloque 5s ease-out; }
   @media (prefers-reduced-motion: reduce) {
-    [id^="bloque-"]:target { outline-color: #6d28d9; animation: none; }
+    .grilla-bloque-ubicado { outline-color: #6d28d9; animation: none; }
   }
 </style>
 <script>
@@ -171,9 +171,9 @@
 
   {% if bloque_enfocado %}
     <div class="mb-5 rounded-xl border border-violet-200 bg-violet-50 px-5 py-4 text-violet-900">
-      <p class="text-sm font-semibold">Migración aplicada</p>
+      <p class="text-sm font-semibold">{% if bloque_origen_migrado %}Migración aplicada{% else %}Ubicar bloque{% endif %}</p>
       <p class="mt-1 text-sm">
-        Se resaltó el nuevo bloque en la grilla:
+        {% if bloque_foco_visible %}Se resaltó el bloque en la grilla:{% else %}El bloque no está visible en esta semana o con estos filtros:{% endif %}
         <span class="font-medium">{{ bloque_enfocado.consultorio.nombre }} · {{ bloque_enfocado.get_dia_semana_display }} · {{ bloque_enfocado.hora_inicio|time:"H:i" }}–{{ bloque_enfocado.hora_fin|time:"H:i" }}</span>.
       </p>
       {% if bloque_origen_migrado %}
@@ -222,7 +222,7 @@
         <i class="fas fa-clock" aria-hidden="true"></i> Mostrar huecos de agenda (08–20)
       </a>
     {% endif %}
-    <p class="mt-2 text-sm text-gray-600">Los huecos indican espacios sin bloques en la agenda; no confirman disponibilidad de la sala ni del equipo.</p>
+    <p class="mt-2 text-sm text-gray-600">Los huecos indican espacios sin bloques en la agenda; no confirman disponibilidad de la sala ni del equipo.{% if mostrar_libres %} Arrastrá dentro de un hueco o abrí sus acciones para elegir horas con teclado o pantalla táctil.{% endif %}</p>
   </section>
 
   <section class="grilla-leyenda mb-5 flex flex-wrap items-center gap-3 px-4 text-xs" aria-label="Estados de la grilla">
@@ -230,6 +230,7 @@
     <span class="timeline-leyenda timeline-estado-reemplazo">Requiere reemplazo</span>
     <span class="timeline-leyenda timeline-estado-cobertura">Cobertura confirmada</span>
     <span class="timeline-leyenda timeline-estado-apta">Admite cobertura por residente</span>
+    <span class="timeline-leyenda timeline-propuesta">Pendiente de aprobación · no reserva</span>
     <details class="grilla-leyenda-ayuda text-sm text-violet-700">
       <summary class="cursor-pointer font-semibold">
         <i class="fas fa-info-circle" aria-hidden="true"></i> Cómo leer la grilla
@@ -299,6 +300,27 @@
                 {% if fila.consultorio.ubicacion %}
                   <p class="text-xs text-gray-400 mt-0.5">{{ fila.consultorio.ubicacion }}</p>
                 {% endif %}
+                {% if fila.tiene_avisos_pendientes or fila.tiene_cruces_pendientes %}
+                  <details class="timeline-detalle timeline-cruces">
+                    <summary class="timeline-aviso-cruce" aria-label="Avisos de propuestas pendientes: {{ fila.consultorio.nombre }}" title="Avisos de propuestas pendientes">
+                      <i class="fas fa-clock" aria-hidden="true"></i><span class="sr-only">Pendientes con solapamiento, horario breve o fuera del eje</span>
+                    </summary>
+                    <div class="timeline-acciones">
+                      {% for celda in fila.dias %}
+                        {% for p in celda.propuestas_con_cruce %}
+                          <p class="timeline-accion">{{ celda.fecha_iso }} · {{ p.inicio|time:'H:i' }}–{{ p.fin|time:'H:i' }} · Pendiente de aprobación. Hay un solapamiento; no reserva la sala.</p>
+                        {% endfor %}
+                        {% for p in celda.propuestas_fuera_eje %}
+                          <p class="timeline-accion">{{ celda.fecha_iso }} · {{ p.inicio|time:'H:i' }}–{{ p.fin|time:'H:i' }} · Pendiente de aprobación. Fuera del eje horario visible; no reserva la sala.</p>
+                        {% endfor %}
+                        {% for p in celda.propuestas_breves %}
+                          <p class="timeline-accion">{{ celda.fecha_iso }} · {{ p.inicio|time:'H:i' }}–{{ p.fin|time:'H:i' }} · Pendiente de aprobación. Franja breve; no reserva la sala.</p>
+                        {% endfor %}
+                      {% endfor %}
+                      {% if url_residencia_propuestas %}<a class="timeline-accion" href="{{ url_residencia_propuestas }}">Ver propuestas</a>{% endif %}
+                    </div>
+                  </details>
+                {% endif %}
                 <div class="timeline-horas" aria-hidden="true">
                   {% for marca in timeline.marcas %}
                     <span class="timeline-marca" style="--marca-y:{{ marca.y }}">{{ marca.label }}</span>
@@ -333,13 +355,29 @@
                             </div>
                           {% endwith %}
                         {% endwith %}
-                      {% elif item.tipo == 'propuesta' %}
+                      {% elif item.tipo == 'propuesta' and not item.hay_cruce and not item.fuera_eje %}
                         {% with p=item.propuesta %}
-                          <div class="timeline-slot{% if item.timeline_corto %} timeline-slot-corto{% endif %}" style="{{ item.timeline_css }}" data-timeline-slot data-inicio="{{ p.inicio|time:'H:i' }}" data-fin="{{ p.fin|time:'H:i' }}">
-                            <a class="timeline-resumen timeline-propuesta" href="{{ url_residencia_propuestas }}" title="Pendiente de aprobación. No ocupa la sala mientras siga pendiente.">
-                              <span class="timeline-hora">{{ p.inicio|time:'H:i' }}–{{ p.fin|time:'H:i' }}</span>
-                              <span class="timeline-nombre">{{ p.get_anio_display }} · Pendiente</span>
-                            </a>
+                          <div class="timeline-slot timeline-overlay-propuesta{% if item.timeline_corto %} timeline-slot-corto{% endif %}{% if item.timeline_muy_corto %} timeline-slot-minimo{% endif %}" style="{{ item.timeline_css }}" data-timeline-slot data-inicio="{{ p.inicio|time:'H:i' }}" data-fin="{{ p.fin|time:'H:i' }}">
+                            <details class="timeline-detalle">
+                              <summary class="timeline-resumen timeline-bloque-fijo timeline-propuesta" aria-label="Propuesta {{ p.inicio|time:'H:i' }} a {{ p.fin|time:'H:i' }}, pendiente de aprobación. No ocupa la sala." title="Pendiente de aprobación. No ocupa la sala mientras siga pendiente.">
+                                <span class="timeline-titular">
+                                  <i class="fas fa-clock" aria-hidden="true"></i>
+                                  <span class="timeline-propuesta-texto"><span class="timeline-propuesta-larga">Pendiente de aprobación</span><span class="timeline-propuesta-corta">Pendiente</span></span>
+                                </span>
+                                <span class="timeline-hora">{{ p.inicio|time:'H:i' }}–{{ p.fin|time:'H:i' }}</span>
+                              </summary>
+                              <div class="timeline-acciones">
+                                <p class="timeline-accion">{{ p.inicio|time:'H:i' }}–{{ p.fin|time:'H:i' }} · Pendiente de aprobación. No ocupa la sala mientras siga pendiente.</p>
+                                {% if item.tiene_hueco %}
+                                  {% if edita_horario_residencia and celda.propuestas_vigentes and url_residencia_proponer %}
+                                    <a class="timeline-accion" data-abrir-hueco href="{{ url_residencia_proponer }}?sala={{ fila.consultorio.pk }}&amp;fecha={{ celda.fecha_iso }}&amp;inicio={{ p.inicio|time:'H:i' }}&amp;fin={{ p.fin|time:'H:i' }}">Elegir intervalo libre</a>
+                                  {% elif puede_gestionar_bloques %}
+                                    <a class="timeline-accion" data-abrir-hueco href="{% url 'consultorios:bloque_crear' %}?consultorio={{ fila.consultorio.pk }}&amp;dia_semana={{ celda.dia_value }}&amp;hora_inicio={{ p.inicio|time:'H:i' }}&amp;hora_fin={{ p.fin|time:'H:i' }}&amp;fecha_inicio_vigencia={{ celda.fecha_iso }}&amp;next={{ request.get_full_path|urlencode }}">Elegir intervalo libre</a>
+                                  {% endif %}
+                                {% endif %}
+                                {% if url_residencia_propuestas %}<a class="timeline-accion" href="{{ url_residencia_propuestas }}">Ver propuestas</a>{% endif %}
+                              </div>
+                            </details>
                           </div>
                         {% endwith %}
                       {% elif item.tipo == 'ocupado' %}
@@ -349,18 +387,33 @@
                             <span class="timeline-nombre">Ocupado</span>
                           </div>
                         </div>
-                      {% else %}
+                      {% elif item.tipo == 'libre' %}
                         <div class="timeline-slot{% if item.timeline_corto %} timeline-slot-corto{% endif %}" style="{{ item.timeline_css }}" data-timeline-slot data-inicio="{{ item.hora_inicio|time:'H:i' }}" data-fin="{{ item.hora_fin|time:'H:i' }}">
                           {% if edita_horario_residencia and celda.propuestas_vigentes and url_residencia_proponer %}
-                            <a class="timeline-resumen timeline-libre" href="{{ url_residencia_proponer }}?sala={{ fila.consultorio.pk }}&amp;fecha={{ celda.fecha_iso }}&amp;inicio={{ item.hora_inicio|time:'H:i' }}&amp;fin={{ item.hora_fin|time:'H:i' }}" title="Proponer bloque de residentes">
-                              <span class="timeline-hora">{{ item.hora_inicio|time:'H:i' }}–{{ item.hora_fin|time:'H:i' }}</span>
-                              <span class="timeline-nombre">+ Proponer bloque</span>
-                            </a>
+                            <details class="timeline-detalle">
+                              <summary class="timeline-resumen timeline-libre" title="Proponer bloque de residentes">
+                                <span class="timeline-hora">{{ item.hora_inicio|time:'H:i' }}–{{ item.hora_fin|time:'H:i' }}</span>
+                                <span class="timeline-nombre">Libre · Acciones</span>
+                              </summary>
+                              <div class="timeline-acciones">
+                                {% include 'consultorios/_seleccion_hueco_grilla.html' %}
+                                <a class="timeline-accion" data-hueco-destino href="{{ url_residencia_proponer }}?sala={{ fila.consultorio.pk }}&amp;fecha={{ celda.fecha_iso }}&amp;inicio={{ item.hora_inicio|time:'H:i' }}&amp;fin={{ item.hora_fin|time:'H:i' }}"><i class="fas fa-calendar-plus fa-fw mr-1" aria-hidden="true"></i> Proponer para residencia</a>
+                                {% if puede_gestionar_bloques %}
+                                  <a class="timeline-accion" data-hueco-destino href="{% url 'consultorios:bloque_crear' %}?consultorio={{ fila.consultorio.pk }}&amp;dia_semana={{ celda.dia_value }}&amp;hora_inicio={{ item.hora_inicio|time:'H:i' }}&amp;hora_fin={{ item.hora_fin|time:'H:i' }}&amp;fecha_inicio_vigencia={{ celda.fecha_iso }}&amp;next={{ request.get_full_path|urlencode }}"><i class="fas fa-plus fa-fw mr-1" aria-hidden="true"></i> Crear bloque aquí</a>
+                                {% endif %}
+                              </div>
+                            </details>
                           {% elif puede_gestionar_bloques %}
-                            <a class="timeline-resumen timeline-libre" href="{% url 'consultorios:bloque_crear' %}?consultorio={{ fila.consultorio.pk }}&amp;dia_semana={{ celda.dia_value }}&amp;hora_inicio={{ item.hora_inicio|time:'H:i' }}&amp;hora_fin={{ item.hora_fin|time:'H:i' }}&amp;fecha_inicio_vigencia={{ celda.fecha_iso }}&amp;next={{ request.get_full_path|urlencode }}" title="Crear bloque aquí">
-                              <span class="timeline-hora">{{ item.hora_inicio|time:'H:i' }}–{{ item.hora_fin|time:'H:i' }}</span>
-                              <span class="timeline-nombre">Crear bloque aquí</span>
-                            </a>
+                            <details class="timeline-detalle">
+                              <summary class="timeline-resumen timeline-libre" title="Crear bloque aquí">
+                                <span class="timeline-hora">{{ item.hora_inicio|time:'H:i' }}–{{ item.hora_fin|time:'H:i' }}</span>
+                                <span class="timeline-nombre">Crear bloque aquí</span>
+                              </summary>
+                              <div class="timeline-acciones">
+                                {% include 'consultorios/_seleccion_hueco_grilla.html' %}
+                                <a class="timeline-accion" data-hueco-destino href="{% url 'consultorios:bloque_crear' %}?consultorio={{ fila.consultorio.pk }}&amp;dia_semana={{ celda.dia_value }}&amp;hora_inicio={{ item.hora_inicio|time:'H:i' }}&amp;hora_fin={{ item.hora_fin|time:'H:i' }}&amp;fecha_inicio_vigencia={{ celda.fecha_iso }}&amp;next={{ request.get_full_path|urlencode }}"><i class="fas fa-plus fa-fw mr-1" aria-hidden="true"></i> Crear bloque aquí</a>
+                              </div>
+                            </details>
                           {% else %}
                             <div class="timeline-resumen timeline-libre">
                               <span class="timeline-hora">{{ item.hora_inicio|time:'H:i' }}–{{ item.hora_fin|time:'H:i' }}</span>
@@ -394,14 +447,5 @@
   {% endif %}
 
 </div>
-{% if bloque_enfocado %}
-  <script>
-    document.addEventListener('DOMContentLoaded', function () {
-      const el = document.getElementById('bloque-{{ bloque_enfocado.pk }}');
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
-      }
-    });
-  </script>
-{% endif %}
+{{ timeline.escala|json_script:"grilla-escala" }}
 {% endblock %}

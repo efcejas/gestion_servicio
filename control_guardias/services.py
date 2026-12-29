@@ -347,6 +347,7 @@ def generar_distribucion(mes, anio, tipos_guardia, creado_por, reemplazar_borrad
         residente_id__in=residentes_ids,
         fecha_fin__gte=primer_dia,
         fecha_inicio__lte=ultimo_dia,
+        cancelada=False,
     ).values('residente_id', 'fecha_inicio', 'fecha_fin')
 
     for ausencia in ausencias_periodo:
@@ -1451,7 +1452,7 @@ def reportar_ausencia(
     from .models import AusenciaDocumento, AusenciaResidente
 
     with transaction.atomic():
-        ausencia = AusenciaResidente.objects.create(
+        ausencia = AusenciaResidente(
             residente=residente,
             fecha_inicio=fecha_inicio,
             fecha_fin=fecha_fin,
@@ -1459,6 +1460,8 @@ def reportar_ausencia(
             descripcion=descripcion,
             certificado=certificado,
         )
+        ausencia._actor_ausencia = residente
+        ausencia.save()
 
         documentos = certificados_adicionales or []
         if documentos:
@@ -1576,13 +1579,25 @@ def resolver_ausencia(ausencia, jefe, reasignaciones=None):
     Notifica al ausente y a cada reemplazante elegido.
     """
     reasig = reasignaciones or {}
+    from django.contrib.auth import get_user_model
+
+    residente_original_id = ausencia.residente_id
+    try:
+        residentes_ids = {residente_original_id, *(int(pk) for pk in reasig.values() if pk)}
+    except (TypeError, ValueError):
+        raise CambioGuardiaError("El reemplazante seleccionado no es válido.") from None
 
     with transaction.atomic():
+        list(get_user_model().objects.select_for_update().filter(
+            pk__in=residentes_ids,
+        ).order_by('pk').values_list('pk', flat=True))
         ausencia = (
             AusenciaResidente.objects
             .select_for_update()
             .get(pk=ausencia.pk)
         )
+        if ausencia.residente_id != residente_original_id:
+            raise CambioGuardiaError("La ausencia cambió. Volvé a intentarlo.")
         if ausencia.estado != 'PENDIENTE':
             raise CambioGuardiaError("La ausencia ya fue resuelta.")
 
@@ -1846,17 +1861,22 @@ def cancelar_cambio(solicitud, solicitante):
 
 def cancelar_ausencia(ausencia, residente):
     """Residente cancela su propia ausencia reportada (si aún está PENDIENTE)."""
-    if ausencia.residente != residente:
-        raise DistribucionError("Solo el residente puede cancelar su ausencia.")
-    if ausencia.estado != 'PENDIENTE':
-        raise DistribucionError("Solo se puede cancelar una ausencia si aún no fue resuelta.")
+    from django.contrib.auth import get_user_model
 
-    ausencia.estado = 'RESUELTA'
-    ausencia.resuelta_por = residente  # El residente mismo la cancela
-    ausencia.save(update_fields=['estado', 'resuelta_por'])
+    with transaction.atomic():
+        get_user_model().objects.select_for_update().get(pk=residente.pk)
+        ausencia = AusenciaResidente.objects.select_for_update().get(pk=ausencia.pk)
+        if ausencia.residente_id != residente.pk:
+            raise DistribucionError("Solo el residente puede cancelar su ausencia.")
+        if ausencia.estado != 'PENDIENTE':
+            raise DistribucionError("Solo se puede cancelar una ausencia si aún no fue resuelta.")
 
-    # Desvincula las guardias afectadas (se mantienen asignadas al residente)
-    ausencia.guardias_afectadas.clear()
+        ausencia.estado = 'RESUELTA'
+        ausencia.resuelta_por = residente
+        ausencia.cancelada = True
+        ausencia._actor_ausencia = residente
+        ausencia.save(update_fields=['estado', 'resuelta_por', 'cancelada'])
+        ausencia.guardias_afectadas.clear()
 
 
 # ==========================================================================

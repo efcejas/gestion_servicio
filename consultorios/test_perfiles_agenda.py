@@ -60,7 +60,7 @@ class AlcanceAgendaConsultoriosTest(TestCase):
             username='navegacion_super_qa', password=None, perfil_completo=True,
         )
         orden = [
-            'dashboard', 'grilla_semanal', 'residencia', 'residencia_propuestas',
+            'dashboard', 'grilla_semanal', 'residencia', 'residencia_propuestas', 'residencia_mis_propuestas',
             'lista', 'ausencias_pendientes', 'ausencias_historial', 'agendas_descubiertas',
             'profesionales_lista', 'bloque_crear', 'asignacion_rapida_bloques',
             'bandeja_eges', 'historial_eges', 'solicitudes_extra_lista',
@@ -141,3 +141,20 @@ class AlcanceAgendaConsultoriosTest(TestCase):
         self.client.force_login(self.jefatura)
         self.assertEqual(self.client.get(self.url('residencia_propuestas')).status_code, 200)
         self.assertEqual(self.client.get(self.url('bloque_editar', self.generico.pk)).status_code, 200)
+
+    def test_revocar_grupo_retira_capacidad_de_referente(self):
+        grupo = Group.objects.get(name=GRUPO_REFERENTE_CONSULTORIOS)
+        self.client.force_login(self.referente)
+        self.assertEqual(self.client.get(self.url('residencia_proponer')).status_code, 200)
+        self.referente.groups.remove(grupo)
+        self.client.force_login(self.referente)
+        self.assertEqual(self.client.get(self.url('residencia_proponer')).status_code, 403)
+        for accion in ('distribuir', 'asignar'):
+            respuesta = self.client.post(self.url('residencia_plan_accion', 999), {
+                'fecha': self.fecha.isoformat(), 'accion': accion, 'anio': 4,
+                'residente': self.referente.pk,
+            })
+            self.assertEqual(respuesta.status_code, 403)
+        self.assertEqual(self.client.get(self.url('residencia_propuestas')).status_code, 403)
+        self.assertEqual(self.client.post(self.url('residencia_propuesta_resolver', 999),
+                                          {'accion': 'aprobar', 'prioridad': 'BLANDO'}).status_code, 403)

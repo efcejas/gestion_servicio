@@ -1,0 +1,6 @@
+<div class="timeline-seleccion" data-seleccion-hueco>
+  <p>Elegí un intervalo dentro de este hueco. No se reserva hasta confirmar el formulario.</p>
+  <label>Desde <input type="time" step="60" min="{{ item.hora_inicio|time:'H:i' }}" max="{{ item.hora_fin|time:'H:i' }}" value="{{ item.hora_inicio|time:'H:i' }}" data-hueco-inicio required></label>
+  <label>Hasta <input type="time" step="60" min="{{ item.hora_inicio|time:'H:i' }}" max="{{ item.hora_fin|time:'H:i' }}" value="{{ item.hora_fin|time:'H:i' }}" data-hueco-fin required></label>
+  <p data-hueco-error role="status" aria-live="polite"></p>
+</div>

@@ -16,8 +16,8 @@
         </p>
       </div>
       <a href="{% url 'consultorios:grilla_semanal' %}"
-         class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white/20 hover:bg-white/30 text-white text-sm font-medium border border-white/30 transition">
-        Volver a grilla
+         class="inline-flex w-full items-center justify-center gap-2 px-4 py-2 rounded-lg bg-white/20 hover:bg-white/30 text-white text-sm font-medium border border-white/30 transition sm:w-auto">
+        <i class="fas fa-arrow-left" aria-hidden="true"></i>Volver a grilla
       </a>
     </div>
   </div>
@@ -32,7 +32,7 @@
       {% csrf_token %}
 
       <div class="bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-900">
-        <p class="font-semibold">Como usar esta pantalla</p>
+        <p class="flex items-center gap-2 font-semibold"><i class="fas fa-info-circle" aria-hidden="true"></i>Cómo usar esta pantalla</p>
         <p class="mt-1">Seleccione un nombre por bloque y guarde. En R1-R4 se muestran solo residentes; en Jefes solo jefe de residentes o instructor de residentes.</p>
       </div>
 
@@ -78,11 +78,11 @@
       <div class="flex items-center gap-3">
         <button type="submit"
                 class="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-sky-600 text-white hover:bg-sky-700 transition font-medium">
-          Guardar asignaciones
+          <i class="fas fa-save" aria-hidden="true"></i>Guardar asignaciones
         </button>
         <a href="{% url 'consultorios:grilla_semanal' %}"
-           class="px-5 py-2.5 rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200 transition font-medium">
-          Cancelar
+           class="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition font-medium">
+          <i class="fas fa-times" aria-hidden="true"></i>Cancelar
         </a>
       </div>
     </form>

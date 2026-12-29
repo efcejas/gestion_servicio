@@ -2342,6 +2342,8 @@ class FeriadosConsultoriosTest(TestCase):
         response = self.client.get(confirmar, {'fecha': self.fecha.isoformat()})
         self.assertContains(response, '07/12/2026')
         self.assertContains(response, 'Sala ficticia')
+        self.assertContains(response, 'fas fa-calendar-times')
+        self.assertContains(response, 'fas fa-arrow-left')
         self.assertEqual(ExcepcionBloque.objects.count(), 0)
         response = self.client.post(confirmar, {'fecha': self.fecha.isoformat()})
         self.assertEqual(response.status_code, 200)

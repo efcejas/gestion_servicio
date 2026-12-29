@@ -1,4 +1,5 @@
 from datetime import time, timedelta
+from unittest.mock import patch
 from equipos.models import AreaServicio, EquipoImagen
 
 from django.contrib.auth import get_user_model
@@ -68,6 +69,37 @@ class ResidenciaFlujoTest(TestCase):
         for user in (self.jefatura, superusuario):
             self.client.force_login(user)
             self.assertContains(self.client.get(cola), 'Aprobar')
+
+    def test_jefatura_y_superusuario_proponen_con_actor_y_aprobacion_explicita(self):
+        superusuario = get_user_model().objects.create_superuser(
+            username='super_respaldo_qa', password=None, perfil_completo=True,
+        )
+        for indice, (actor, aprobador) in enumerate(((self.jefatura, superusuario), (superusuario, self.jefatura))):
+            with self.subTest(actor=actor.username):
+                fecha = self.fecha + timedelta(days=indice * 7)
+                self.client.force_login(actor)
+                self.assertEqual(self.client.get(reverse('consultorios:residencia_proponer')).status_code, 200)
+                respuesta = self.client.post(reverse('consultorios:residencia_proponer'), {
+                    'consultorio': self.sala.pk, 'fecha': fecha.isoformat(), 'inicio': '14:00',
+                    'fin': '16:00', 'anio': '', 'practica': 'ECO_GENERAL', 'frecuencia': 'UNICA',
+                })
+                self.assertEqual(respuesta.status_code, 302)
+                propuesta = PropuestaBloqueResidencia.objects.get(solicitada_por=actor)
+                self.assertEqual(propuesta.estado, 'PENDIENTE')
+                self.assertIsNone(propuesta.bloque_aprobado_id)
+                self.assertEqual(propuesta.historial[-1]['usuario_id'], actor.pk)
+                self.assertFalse(TareaAgendaEGES.objects.exists())
+                resolver = reverse('consultorios:residencia_propuesta_resolver', args=[propuesta.pk])
+                self.client.force_login(aprobador)
+                self.client.post(resolver, {'accion': 'aprobar'})
+                propuesta.refresh_from_db()
+                self.assertEqual(propuesta.estado, 'PENDIENTE')
+                self.client.post(resolver, {'accion': 'aprobar', 'prioridad': 'BLANDO'})
+                propuesta.refresh_from_db()
+                self.assertEqual(propuesta.estado, 'APROBADA')
+                self.assertEqual(propuesta.resuelta_por, aprobador)
+                self.assertEqual(propuesta.historial[-1]['usuario_id'], aprobador.pk)
+                self.assertFalse(actor.groups.filter(name=GRUPO_REFERENTE_CONSULTORIOS).exists())
 
     def test_flujo_completo(self):
         self.client.force_login(self.admin)
@@ -188,6 +220,7 @@ class ResidenciaFlujoTest(TestCase):
             with self.subTest(url=url):
                 respuesta = self.client.get(url)
                 self.assertContains(respuesta, 'name="csrfmiddlewaretoken"')
+                self.assertContains(respuesta, 'rounded-xl border border-gray-200')
                 self.assertContains(respuesta, 'aria-labelledby="propuesta-horario"')
                 if incluye_destino:
                     self.assertContains(respuesta, 'aria-labelledby="propuesta-destino"')
@@ -228,7 +261,7 @@ class ResidenciaFlujoTest(TestCase):
         self.assertEqual(propuesta.estado, 'PENDIENTE')
         self.client.force_login(self.jefatura)
         url_approve = reverse('consultorios:residencia_propuesta_resolver', args=[propuesta.pk])
-        self.assertEqual(self.client.post(url_approve, {'accion': 'aprobar'}).status_code, 302)
+        self.assertEqual(self.client.post(url_approve, {'accion': 'aprobar', 'prioridad': 'BLANDO'}).status_code, 302)
         propuesta.refresh_from_db()
         bloque.refresh_from_db()
         self.assertEqual(propuesta.estado, 'APROBADA')
@@ -287,11 +320,11 @@ class ResidenciaFlujoTest(TestCase):
             dia_semana=self.fecha.weekday(), fecha_inicio_vigencia=self.fecha,
             hora_inicio=time(15), hora_fin=time(17))
         self.client.force_login(self.jefatura)
-        self.assertRedirects(self.client.post(url, {'accion': 'aprobar'}), cola)
+        self.assertRedirects(self.client.post(url, {'accion': 'aprobar', 'prioridad': 'BLANDO'}), cola)
         p.refresh_from_db()
         self.assertEqual(p.estado, 'PENDIENTE')
         BloqueHorario.objects.filter(pk=choque.pk).update(hora_inicio=time(16))
-        self.assertRedirects(self.client.post(url, {'accion': 'aprobar'}), cola)
+        self.assertRedirects(self.client.post(url, {'accion': 'aprobar', 'prioridad': 'BLANDO'}), cola)
         p.refresh_from_db()
         self.assertEqual(p.estado, 'APROBADA')
         self.assertEqual(p.resuelta_por, self.jefatura)
@@ -299,8 +332,32 @@ class ResidenciaFlujoTest(TestCase):
         self.assertIsNone(p.bloque_aprobado.profesional_interno)
         self.assertFalse(FranjaResidencia.objects.exists())
         self.assertFalse(TareaAgendaEGES.objects.filter(profesional_interno__isnull=True, profesional_externo__isnull=True).exists())
-        self.client.post(url, {'accion': 'aprobar'})
+        self.client.post(url, {'accion': 'aprobar', 'prioridad': 'BLANDO'})
         self.assertEqual(BloqueHorario.objects.filter(tipo_titular='R2').count(), 1)
+
+    def test_propuesta_recurrente_desde_grilla_revalida_conflicto_futuro(self):
+        self.client.force_login(self.referente)
+        with patch('consultorios.views.feriados_en_periodo', return_value=([], [])):
+            grilla = self.client.get(reverse('consultorios:grilla_semanal'), {
+                'fecha': self.fecha.isoformat(), 'residentes': '1',
+            })
+        self.assertContains(grilla, 'Proponer para residencia')
+        siguiente = self.fecha + timedelta(days=7)
+        BloqueHorario.objects.create(
+            consultorio=self.sala, profesional_interno=self.admin, dia_semana=siguiente.weekday(),
+            fecha_inicio_vigencia=siguiente, fecha_fin_vigencia=siguiente,
+            hora_inicio=time(14), hora_fin=time(16),
+        )
+        tareas_antes = TareaAgendaEGES.objects.count()
+        respuesta = self.client.post(reverse('consultorios:residencia_proponer'), {
+            'consultorio': self.sala.pk, 'fecha': self.fecha.isoformat(), 'inicio': '14:00',
+            'fin': '16:00', 'anio': '', 'practica': 'ECO_GENERAL',
+            'frecuencia': 'SEMANAL', 'fecha_fin': siguiente.isoformat(),
+        })
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertTrue(respuesta.context['form'].non_field_errors())
+        self.assertFalse(PropuestaBloqueResidencia.objects.exists())
+        self.assertEqual(TareaAgendaEGES.objects.count(), tareas_antes)
 
     def test_jefatura_devuelve_y_referente_corrige_sin_habilitar(self):
         self.client.force_login(self.referente)
@@ -331,7 +388,7 @@ class ResidenciaFlujoTest(TestCase):
         activar = reverse('consultorios:residencia_propuesta_activar', args=[p.pk])
         self.assertEqual(self.client.post(activar, {'accion': 'ofrecer'}).status_code, 404)
         self.client.force_login(self.jefatura)
-        self.client.post(reverse('consultorios:residencia_propuesta_resolver', args=[p.pk]), {'accion': 'aprobar'})
+        self.client.post(reverse('consultorios:residencia_propuesta_resolver', args=[p.pk]), {'accion': 'aprobar', 'prioridad': 'BLANDO'})
         self.assertFalse(FranjaResidencia.objects.exists())
         self.assertFalse(TareaAgendaEGES.objects.exists())
         self.client.force_login(self.referente)
@@ -349,7 +406,10 @@ class ResidenciaFlujoTest(TestCase):
         self.client.post(tomar, {'accion': 'tomar'})
         f.refresh_from_db()
         self.assertEqual(f.estado, 'CONFIRMADA')
-        self.assertEqual(f.bloque.profesional_interno, self.r2)
+        self.assertEqual(f.residente_nominal, self.r2)
+        self.assertIsNone(f.bloque_id)
+        f.reserva_aprobada.refresh_from_db()
+        self.assertEqual(f.reserva_aprobada.estado, 'ACTIVO')
         self.assertEqual(BloqueHorario.objects.activos().count(), 1)
         self.assertEqual(TareaAgendaEGES.objects.count(), 1)
 
@@ -360,7 +420,7 @@ class ResidenciaFlujoTest(TestCase):
                                     inicio='14:00', fin='16:00', anio=2, practica='ECO_GENERAL'))
         p = PropuestaBloqueResidencia.objects.get()
         self.client.force_login(self.jefatura)
-        self.client.post(reverse('consultorios:residencia_propuesta_resolver', args=[p.pk]), {'accion': 'aprobar'})
+        self.client.post(reverse('consultorios:residencia_propuesta_resolver', args=[p.pk]), {'accion': 'aprobar', 'prioridad': 'BLANDO'})
         self.client.force_login(self.referente)
         activar = reverse('consultorios:residencia_propuesta_activar', args=[p.pk])
         self.assertEqual(self.client.post(activar, {'accion': 'asignar', 'residente': self.r3.pk}).status_code, 404)
@@ -370,3 +430,153 @@ class ResidenciaFlujoTest(TestCase):
         self.assertEqual(FranjaResidencia.objects.get().estado, 'CONFIRMADA')
         self.assertEqual(TareaAgendaEGES.objects.count(), 1)
         self.assertFalse(any('franja ofrecida' in m.subject for m in mail.outbox))
+
+    def test_intervalo_precargado_revalida_si_surgen_bloques(self):
+        crear = reverse('consultorios:residencia_proponer')
+        self.client.force_login(self.referente)
+        parametros = {'sala': self.sala.pk, 'fecha': self.fecha.isoformat(), 'inicio': '09:00', 'fin': '13:00'}
+        formulario = self.client.get(crear, parametros)
+        self.assertEqual(formulario.context['form'].initial['inicio'], '09:00')
+        BloqueHorario.objects.create(
+            consultorio=self.sala, dia_semana=self.fecha.weekday(), fecha_inicio_vigencia=self.fecha,
+            hora_inicio=time(10), hora_fin=time(12), tipo_titular='R2',
+        )
+        tareas_antes = TareaAgendaEGES.objects.count()
+        respuesta = self.client.post(crear, {
+            'consultorio': self.sala.pk, 'fecha': self.fecha.isoformat(), 'inicio': '09:00',
+            'fin': '13:00', 'anio': '', 'practica': 'ECO_GENERAL', 'frecuencia': 'UNICA',
+        })
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertTrue(respuesta.context['form'].non_field_errors())
+        self.assertFalse(PropuestaBloqueResidencia.objects.exists())
+        self.assertEqual(TareaAgendaEGES.objects.count(), tareas_antes)
+
+    def test_propuesta_generica_recurrente_requiere_prioridad_y_no_ocupa_grilla(self):
+        crear = reverse('consultorios:residencia_proponer')
+        datos = {
+            'consultorio': self.sala.pk, 'fecha': self.fecha.isoformat(), 'inicio': '14:00',
+            'fin': '16:00', 'anio': '', 'practica': 'ECO_GENERAL',
+            'frecuencia': 'QUINCENAL', 'fecha_fin': (self.fecha + timedelta(days=28)).isoformat(),
+        }
+        self.client.force_login(self.referente)
+        self.assertEqual(self.client.post(crear, {**datos, 'prioridad': 'BLANDO'}).status_code, 403)
+        self.assertRedirects(self.client.post(crear, datos), reverse('consultorios:residencia_mis_propuestas'))
+        p = PropuestaBloqueResidencia.objects.get()
+        self.assertIsNone(p.anio)
+        self.assertFalse(BloqueHorario.objects.exists())
+        self.assertFalse(TareaAgendaEGES.objects.exists())
+        with patch('consultorios.views.feriados_en_periodo', return_value=([], [])):
+            grilla = self.client.get(reverse('consultorios:grilla_semanal'), {'fecha': self.fecha})
+        items = [item for fila in grilla.context['grilla'] for dia in fila['dias']
+                 for item in dia['items_temporales']]
+        self.assertFalse(any(item['tipo'] == 'bloque' for item in items))
+        self.assertTrue(any(item['tipo'] == 'propuesta' for item in items))
+        url = reverse('consultorios:residencia_propuesta_resolver', args=[p.pk])
+        self.assertEqual(self.client.post(url, {'accion': 'aprobar', 'prioridad': 'BLANDO'}).status_code, 403)
+        self.client.force_login(self.jefatura)
+        self.assertContains(self.client.post(url, {'accion': 'aprobar'}, follow=True), 'Elegí si el bloque')
+        p.refresh_from_db()
+        self.assertEqual(p.estado, 'PENDIENTE')
+        self.client.post(url, {'accion': 'aprobar', 'prioridad': 'DURO'})
+        p.refresh_from_db()
+        bloque = p.bloque_aprobado
+        self.assertEqual((p.estado, bloque.tipo_titular, bloque.prioridad_residencia),
+                         ('APROBADA', 'RESIDENTE', 'DURO'))
+        self.assertTrue(bloque.esta_vigente(self.fecha + timedelta(days=14)))
+        self.assertFalse(bloque.esta_vigente(self.fecha + timedelta(days=7)))
+        self.assertEqual(bloque.fecha_fin_vigencia, self.fecha + timedelta(days=28))
+        self.assertFalse(TareaAgendaEGES.objects.exists())
+        from .services import evaluar_migracion_agenda
+        self.assertEqual(evaluar_migracion_agenda(self.sala, self.fecha, time(14), time(16))['estado'], 'BLOQUEADO')
+        with patch('consultorios.views.feriados_en_periodo', return_value=([], [])):
+            grilla = self.client.get(reverse('consultorios:grilla_semanal'),
+                                     {'fecha': self.fecha, 'residentes': '1'})
+        self.assertContains(grilla, 'Residente sin año definido')
+
+    def test_aprobacion_masiva_parcial_revalida_conflictos_y_no_duplica(self):
+        crear = reverse('consultorios:residencia_proponer')
+        masiva = reverse('consultorios:residencia_propuestas_aprobar_masivamente')
+        datos = {
+            'consultorio': self.sala.pk, 'fecha': self.fecha.isoformat(), 'inicio': '14:00',
+            'fin': '16:00', 'anio': '1', 'practica': 'ECO_GENERAL', 'frecuencia': 'SEMANAL',
+        }
+        self.client.force_login(self.referente)
+        self.client.post(crear, datos)
+        self.client.post(crear, {**datos, 'anio': '4', 'inicio': '15:00', 'fin': '17:00'})
+        primera, choque = PropuestaBloqueResidencia.objects.order_by('pk')
+        self.assertEqual(self.client.post(masiva, {'propuestas': [primera.pk], 'prioridad': 'BLANDO'}).status_code, 403)
+        superusuario = get_user_model().objects.create_superuser(username='super_lote_qa', password=None, perfil_completo=True)
+        self.client.force_login(superusuario)
+        self.assertContains(self.client.post(masiva, {'propuestas': [primera.pk, choque.pk]}, follow=True),
+                            'elegí una prioridad')
+        primera.refresh_from_db()
+        self.assertEqual(primera.estado, 'PENDIENTE')
+        respuesta = self.client.post(masiva, {'propuestas': [primera.pk, choque.pk], 'prioridad': 'BLANDO'}, follow=True)
+        self.assertContains(respuesta, f'Propuesta #{choque.pk}:')
+        primera.refresh_from_db()
+        choque.refresh_from_db()
+        self.assertEqual((primera.estado, choque.estado), ('APROBADA', 'PENDIENTE'))
+        self.assertEqual(primera.bloque_aprobado.prioridad_residencia, 'BLANDO')
+        from .services import evaluar_migracion_agenda
+        self.assertEqual(evaluar_migracion_agenda(self.sala, self.fecha, time(14), time(16))['estado'], 'BLANDO')
+        self.client.post(masiva, {'propuestas': [primera.pk], 'prioridad': 'DURO'})
+        self.assertEqual(BloqueHorario.objects.count(), 1)
+        self.assertFalse(TareaAgendaEGES.objects.exists())
+
+    def test_devolucion_y_reenvio_conservan_historial_de_decisiones(self):
+        datos = {'consultorio': self.sala.pk, 'fecha': self.fecha.isoformat(), 'inicio': '14:00',
+                 'fin': '16:00', 'anio': '3', 'practica': 'ECO_GENERAL'}
+        self.client.force_login(self.referente)
+        self.client.post(reverse('consultorios:residencia_proponer'), datos)
+        p = PropuestaBloqueResidencia.objects.get()
+        self.client.force_login(self.jefatura)
+        url = reverse('consultorios:residencia_propuesta_resolver', args=[p.pk])
+        self.client.post(url, {'accion': 'devolver', 'comentario': 'Reducir horario'})
+        self.client.force_login(self.referente)
+        self.client.post(reverse('consultorios:residencia_propuesta_editar', args=[p.pk]), {**datos, 'fin': '15:30'})
+        self.client.force_login(self.jefatura)
+        self.client.post(url, {'accion': 'rechazar', 'comentario': 'Revisar disponibilidad'})
+        p.refresh_from_db()
+        self.assertEqual([e['accion'] for e in p.historial], ['ENVIADA', 'DEVUELTA', 'REENVIADA', 'RECHAZADA'])
+        self.assertEqual(p.historial[1]['comentario'], 'Reducir horario')
+        self.assertEqual(p.historial[0]['fin'], '16:00:00')
+        self.assertEqual(p.historial[2]['fin'], '15:30:00')
+        self.assertFalse(BloqueHorario.objects.exists())
+
+    def test_revalida_equipo_en_cambios_futuros_de_una_recurrencia(self):
+        datos = {'consultorio': self.sala.pk, 'fecha': self.fecha.isoformat(), 'inicio': '14:00',
+                 'fin': '16:00', 'anio': '2', 'practica': 'ECO_GENERAL', 'frecuencia': 'SEMANAL'}
+        self.client.force_login(self.referente)
+        self.client.post(reverse('consultorios:residencia_proponer'), datos)
+        p = PropuestaBloqueResidencia.objects.get()
+        otra_sala = Consultorio.objects.create(nombre='Otra sala QA')
+        AsignacionEquipoConsultorio.objects.create(
+            consultorio=otra_sala, equipo=self.equipo, es_permanente=True,
+            fecha_inicio=self.fecha + timedelta(days=7),
+        )
+        self.client.force_login(self.jefatura)
+        url = reverse('consultorios:residencia_propuesta_resolver', args=[p.pk])
+        respuesta = self.client.post(url, {'accion': 'aprobar', 'prioridad': 'DURO'}, follow=True)
+        self.assertContains(respuesta, 'No figura un ecógrafo disponible')
+        p.refresh_from_db()
+        self.assertEqual(p.estado, 'PENDIENTE')
+        self.assertFalse(BloqueHorario.objects.exists())
+
+    def test_duplicar_bloque_conserva_prioridad_de_jefatura(self):
+        origen = BloqueHorario.objects.create(
+            consultorio=self.sala, tipo_titular='R2', prioridad_residencia='DURO',
+            dia_semana=self.fecha.weekday(), fecha_inicio_vigencia=self.fecha,
+            hora_inicio=time(14), hora_fin=time(16),
+        )
+        self.client.force_login(self.jefatura)
+        dia_destino = (self.fecha + timedelta(days=1)).weekday()
+        datos = {
+            'consultorio': self.sala.pk, 'tipo_titular': 'R2', 'dia_semana': dia_destino,
+            'hora_inicio': '14:00', 'hora_fin': '16:00', 'fecha_inicio_vigencia': self.fecha.isoformat(),
+            'frecuencia': 'SEMANAL', 'tipo_actividad': 'ECO_GENERAL', 'tipo_lista': 'LISTA_POOL',
+            'permite_cobertura_residente': 'on', 'prioridad_cobertura': 3, 'estado': 'ACTIVO',
+        }
+        url = reverse('consultorios:bloque_crear') + f'?copiar_de={origen.pk}'
+        respuesta = self.client.post(url, datos)
+        self.assertEqual(respuesta.status_code, 302, getattr(respuesta, 'context', None))
+        self.assertEqual(BloqueHorario.objects.exclude(pk=origen.pk).get().prioridad_residencia, 'DURO')

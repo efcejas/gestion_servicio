@@ -7,7 +7,7 @@ from django.core.exceptions import ValidationError
 from datetime import date, timedelta
 
 from django.utils import timezone
-from .models import BloqueHorario, FrecuenciaBloque
+from .models import BloqueHorario, FranjaResidencia, FrecuenciaBloque
 
 
 class ConflictDetector:
@@ -184,6 +184,25 @@ class ConflictDetector:
                     f"{conflicto.consultorio.nombre} el {conflicto.get_dia_semana_display()} "
                     f"de {conflicto.hora_inicio} a {conflicto.hora_fin}"
                 )
+
+        if profesional_interno and fecha_inicio_vigencia and dia_semana is not None:
+            ocurrencias = FranjaResidencia.objects.filter(
+                propuesta_aprobada__isnull=False, estado='CONFIRMADA', residente_nominal=profesional_interno,
+                fecha__gte=fecha_inicio_vigencia, inicio__lt=hora_fin, fin__gt=hora_inicio,
+            ).exclude(reserva_aprobada_id=excluir_id)
+            if fecha_fin_vigencia:
+                ocurrencias = ocurrencias.filter(fecha__lte=fecha_fin_vigencia)
+            for franja in ocurrencias.select_related('consultorio'):
+                if franja.fecha.weekday() == dia_semana and ConflictDetector._recurrencias_se_superponen(
+                    fecha_inicio_vigencia, fecha_fin_vigencia, frecuencia, fecha_referencia_recurrencia,
+                    franja.fecha, franja.fecha, FrecuenciaBloque.SEMANAL, None,
+                ):
+                    resultado['tiene_conflictos'] = True
+                    resultado['mensajes'].append(
+                        f"Conflicto de profesional: ya tiene una asignación de residencia en "
+                        f"{franja.consultorio.nombre} el {franja.fecha:%d/%m/%Y} "
+                        f"de {franja.inicio} a {franja.fin}."
+                    )
         
         return resultado
     
@@ -199,7 +218,7 @@ class ConflictDetector:
         Raises:
             ValidationError: Si hay conflictos
         """
-        profesional_interno = bloque.profesional_interno
+        profesional_interno = bloque.profesional_interno or bloque.profesional_asignado_temporal
         profesional_externo = bloque.profesional_externo
         
         resultado = ConflictDetector.verificar_conflictos(

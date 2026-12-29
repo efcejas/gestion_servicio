@@ -35,6 +35,7 @@ from .models import (
     EstadoSolicitudExtra,
     EstadoTareaEGES,
     ExcepcionBloque,
+    FranjaResidencia,
     FrecuenciaBloque,
     OrigenTareaEGES,
     ProfesionalExterno,
@@ -52,6 +53,7 @@ from accounts.views import UserRegisterView
 from django.contrib.auth.models import Group
 from .feriados import URL_FUENTE, feriados_en_periodo
 from .timeline import preparar_eje_semanal, preparar_ficha_semanal
+from .residencia_models import PropuestaBloqueResidencia
 from .forms import BuscarDisponibilidadForm, BloqueHorarioForm, AusenciaCoberturaForm, AusenciaProfesionalForm, ConsultorioForm, FiltroProfesionalesForm, ProfesionalExternoForm
 from .forms import MigracionAgendaForm
 from .selectors import profesionales_con_cuenta
@@ -132,6 +134,8 @@ _PALETA_COLORES_PROFESIONAL = [
 
 def _key_profesional_bloque(bloque):
     """Devuelve una key estable por profesional para asignación de color."""
+    if getattr(bloque, 'residente_fecha', None):
+        return f't:{bloque.residente_fecha.pk}'
     if bloque.profesional_asignado_temporal_id:
         return f't:{bloque.profesional_asignado_temporal_id}'
     if bloque.profesional_interno_id:
@@ -143,6 +147,8 @@ def _key_profesional_bloque(bloque):
 
 def _filtro_profesional_bloque(bloque):
     """Devuelve una key estable para filtrar por la identidad del profesional."""
+    if getattr(bloque, 'residente_fecha', None):
+        return f'usuario:{bloque.residente_fecha.pk}'
     if bloque.profesional_interno_id:
         return f'usuario:{bloque.profesional_interno_id}'
     if bloque.profesional_asignado_temporal_id:
@@ -153,6 +159,8 @@ def _filtro_profesional_bloque(bloque):
 
 
 def _etiqueta_profesional_bloque(bloque):
+    if getattr(bloque, 'residente_fecha', None):
+        return bloque.residente_fecha.get_full_name() or bloque.residente_fecha.username
     if bloque.profesional_interno:
         return bloque.profesional_interno.get_full_name() or bloque.profesional_interno.username
     if bloque.profesional_asignado_temporal:
@@ -521,6 +529,15 @@ class BloqueHorarioCreateView(GestionBloquesMixin, CreateView):
 
     @transaction.atomic
     def form_valid(self, form):
+        copiar_de = self.request.GET.get('copiar_de')
+        if copiar_de:
+            origen = BloqueHorario.objects.filter(pk=copiar_de).first()
+            if not origen:
+                form.add_error(None, 'El bloque de origen ya no existe; no se puede conservar su prioridad.')
+                return self.form_invalid(form)
+            if not puede_editar_bloque(self.request.user, origen):
+                raise PermissionDenied
+            form.instance.prioridad_residencia = origen.prioridad_residencia
         if self.request.GET.get('desde_busqueda') == '1':
             b = form.instance
             Consultorio.objects.select_for_update().get(pk=b.consultorio_id)
@@ -1145,6 +1162,18 @@ def grilla_semanal(request):
         for bloque in todos_bloques
         if bloque.esta_vigente(semana_inicio + timedelta(days=bloque.dia_semana))
     ]
+    ocurrencias_nominales = {
+        (f.reserva_aprobada_id, f.fecha): f for f in FranjaResidencia.objects.filter(
+            reserva_aprobada_id__in=[b.pk for b in bloques_vigentes_semana],
+            fecha__range=(semana_inicio, semana_fin), propuesta_aprobada__isnull=False,
+            estado='CONFIRMADA', residente_nominal__isnull=False,
+        ).select_related('residente_nominal', 'tarea_eges')
+    }
+    for bloque in bloques_vigentes_semana:
+        fecha = semana_inicio + timedelta(days=bloque.dia_semana)
+        ocurrencia = ocurrencias_nominales.get((bloque.pk, fecha))
+        bloque.residente_fecha = ocurrencia.residente_nominal if ocurrencia else None
+        bloque.anio_residencia_fecha = ocurrencia.anio if ocurrencia else None
     bloques_para_filtro = (
         BloqueHorario.objects.activos()
         .select_related(
@@ -1158,6 +1187,12 @@ def grilla_semanal(request):
             (_filtro_profesional_bloque(bloque), _etiqueta_profesional_bloque(bloque))
             for bloque in bloques_para_filtro
             if _filtro_profesional_bloque(bloque)
+        } | {
+            (f'usuario:{usuario.pk}', usuario.get_full_name() or usuario.username)
+            for usuario in User.objects.filter(pk__in=FranjaResidencia.objects.filter(
+                propuesta_aprobada__isnull=False, estado='CONFIRMADA',
+                reserva_aprobada__estado=EstadoBloque.ACTIVO, residente_nominal__isnull=False,
+            ).values('residente_nominal_id'))
         },
         key=lambda opcion: opcion[1].casefold(),
     )
@@ -1171,6 +1206,7 @@ def grilla_semanal(request):
     titulares_residentes = {
         TipoTitularBloque.RESIDENTE_R1, TipoTitularBloque.RESIDENTE_R2,
         TipoTitularBloque.RESIDENTE_R3, TipoTitularBloque.RESIDENTE_R4,
+        TipoTitularBloque.RESIDENTE_GENERICO,
         TipoTitularBloque.JEFES_RESIDENTES,
     }
 
@@ -1210,11 +1246,18 @@ def grilla_semanal(request):
         )
 
         bloque.url_eges_pendiente = enlaces_eges.get((bloque.pk, bloque.fecha_columna), '')
+        ocurrencia = ocurrencias_nominales.get((bloque.pk, bloque.fecha_columna))
+        if (_es_administrativo(request.user) and ocurrencia and ocurrencia.tarea_eges_id
+                and ocurrencia.tarea_eges.estado == EstadoTareaEGES.PENDIENTE
+                and not ocurrencia.tarea_eges.archivado_prueba_en):
+            bloque.url_eges_pendiente = (
+                f"{reverse('consultorios:bandeja_eges')}?tarea={ocurrencia.tarea_eges_id}#tarea-{ocurrencia.tarea_eges_id}"
+            )
         bloque.ficha_grilla = preparar_ficha_semanal(bloque)
         bloque.puede_proponer_horario = (
             es_referente_consultorios(request.user)
-            and bloque.tipo_titular in {'R1', 'R2', 'R3', 'R4'}
-            and not (bloque.profesional_asignado_temporal_id or bloque.profesional_interno_id
+            and bloque.tipo_titular in {'RESIDENTE', 'R1', 'R2', 'R3', 'R4'}
+            and not (bloque.residente_fecha or bloque.profesional_asignado_temporal_id or bloque.profesional_interno_id
                      or bloque.profesional_externo_id or bloque.cancelado_fecha or bloque.ausencia_ui)
         )
         bloque.puede_cancelar_feriado = bool(es_jefatura_consultorios(request.user) and bloque.feriado_fecha
@@ -1234,22 +1277,27 @@ def grilla_semanal(request):
 
     dias = list(DiaSemana)
 
-    from .permisos import puede_aprobar_propuesta_residencia
-    from .residencia_models import PropuestaBloqueResidencia
-    pendientes_residencia = {}
-    aprueba_propuestas = puede_aprobar_propuesta_residencia(request.user)
-    if aprueba_propuestas or es_referente_consultorios(request.user):
-        qs = PropuestaBloqueResidencia.objects.filter(
-            fecha__range=(semana_inicio, semana_fin), estado='PENDIENTE',
-        )
-        if not aprueba_propuestas:
-            qs = qs.filter(solicitada_por=request.user)
-        if consultorio_filtro:
-            qs = qs.filter(consultorio=consultorio_filtro)
-        for propuesta in qs:
-            pendientes_residencia.setdefault(
-                (propuesta.consultorio_id, propuesta.fecha), [],
-            ).append({'tipo': 'propuesta', 'propuesta': propuesta})
+    propuestas_semana = {}
+    if not profesionales_filtro:
+        pendientes = PropuestaBloqueResidencia.objects.filter(
+            estado='PENDIENTE', fecha__lte=semana_fin,
+            consultorio_id__in=[s.pk for s in consultorios_visibles],
+        ).select_related('bloque_original')
+        for propuesta in pendientes:
+            fecha = semana_inicio + timedelta(days=propuesta.fecha.weekday())
+            dias_transcurridos = (fecha - propuesta.fecha).days
+            if dias_transcurridos < 0:
+                continue
+            if propuesta.bloque_original_id:
+                vigente = propuesta.bloque_original.esta_vigente(fecha)
+            else:
+                vigente = (
+                    (not propuesta.fecha_fin or fecha <= propuesta.fecha_fin)
+                    and (propuesta.frecuencia != 'UNICA' or dias_transcurridos == 0)
+                    and (propuesta.frecuencia != 'QUINCENAL' or dias_transcurridos % 14 == 0)
+                )
+            if vigente:
+                propuestas_semana.setdefault((propuesta.consultorio_id, fecha.weekday()), []).append(propuesta)
 
     grilla = []
     for consultorio in consultorios_visibles:
@@ -1271,11 +1319,24 @@ def grilla_semanal(request):
                     items_temporales.append(item)
             else:
                 items_temporales = [{'tipo': 'bloque', 'bloque': bloque} for bloque in bloques_celda]
-            if not profesionales_filtro:
-                items_temporales.extend(pendientes_residencia.get((consultorio.pk, fecha_celda), []))
+            pendientes_celda = propuestas_semana.get((consultorio.pk, dia.value), [])
+            propuestas_con_cruce = []
+            for propuesta in pendientes_celda:
+                hay_cruce = any(
+                    b.hora_inicio < propuesta.fin and b.hora_fin > propuesta.inicio
+                    and (b.pk, fecha_celda) not in excepciones
+                    for b in indice_ocupacion.get((consultorio.pk, dia.value), [])
+                ) or any(
+                    otra.pk != propuesta.pk and otra.inicio < propuesta.fin and otra.fin > propuesta.inicio
+                    for otra in pendientes_celda
+                )
+                items_temporales.append({'tipo': 'propuesta', 'propuesta': propuesta, 'hay_cruce': hay_cruce})
+                if hay_cruce:
+                    propuestas_con_cruce.append(propuesta)
             dias_fila.append({
                 'fecha_iso': fecha_celda.isoformat(),
                 'propuestas_vigentes': fecha_celda >= hoy,
+                'propuestas_con_cruce': propuestas_con_cruce,
                 'items_temporales': items_temporales,
                 'dia': dia,
                 'dia_value': dia.value,
@@ -1287,6 +1348,7 @@ def grilla_semanal(request):
         grilla.append({
             'consultorio': consultorio,
             'sala_color': colores_por_sala[consultorio.pk],
+            'tiene_cruces_pendientes': any(d['propuestas_con_cruce'] for d in dias_fila),
             'dias': dias_fila,
         })
 
@@ -1361,6 +1423,9 @@ def grilla_semanal(request):
         'url_limpiar_filtro': f"{reverse('consultorios:grilla_semanal')}?{params_limpiar_filtro.urlencode()}",
         'puede_gestionar_bloques': usuario_puede_gestionar_bloques(request.user),
         'bloque_enfocado': bloque_enfocado,
+        'bloque_foco_visible': any(
+            bloque.is_focus for fila in grilla for dia in fila['dias'] for bloque in dia['bloques']
+        ),
         'bloque_origen_migrado': bloque_origen_migrado,
         'bloques_blandos_pausados': list(BloqueHorario.objects.filter(pk__in=pausados_ids).select_related('consultorio').order_by('hora_inicio')) if pausados_ids else [],
     }
@@ -1394,6 +1459,11 @@ def cancelar_ocurrencia_feriado(request, pk):
         if request.method == 'POST':
             if request.POST.get('confirmar') != 'si':
                 messages.error(request, 'Confirmá explícitamente la cancelación.')
+            elif FranjaResidencia.objects.filter(
+                reserva_aprobada=bloque, fecha=fecha, propuesta_aprobada__isnull=False,
+                estado='CONFIRMADA',
+            ).exists():
+                messages.error(request, 'La ocurrencia tiene un residente confirmado; revisá la tarea EGeS antes de cancelarla.')
             elif not ya_cancelado:
                 ExcepcionBloque.objects.get_or_create(bloque=bloque, fecha=fecha, defaults={'creada_por': request.user})
                 messages.success(request, 'Ocurrencia cancelada en Consultorios. EGeS y pacientes no fueron modificados.')
@@ -1473,9 +1543,17 @@ def asignacion_rapida_bloques(request):
                 nuevo_usuario = usuarios_permitidos[usuario_id]
 
             if bloque.profesional_asignado_temporal_id != (nuevo_usuario.id if nuevo_usuario else None):
-                bloque.profesional_asignado_temporal = nuevo_usuario
-                bloque.save(update_fields=['profesional_asignado_temporal', 'fecha_modificacion'])
-                actualizados += 1
+                with transaction.atomic():
+                    bloque = BloqueHorario.objects.select_for_update().get(pk=bloque.pk)
+                    if FranjaResidencia.objects.filter(
+                        reserva_aprobada=bloque, propuesta_aprobada__isnull=False,
+                        fecha__gte=timezone.localdate(), estado__in=('RESERVADA', 'CONFIRMADA'),
+                    ).exists():
+                        messages.error(request, f'El bloque #{bloque.pk} tiene ocurrencias planificadas y no se cambió.')
+                        continue
+                    bloque.profesional_asignado_temporal = nuevo_usuario
+                    bloque.save(update_fields=['profesional_asignado_temporal', 'fecha_modificacion'])
+                    actualizados += 1
 
         if actualizados:
             messages.success(request, f'Se actualizaron {actualizados} asignaciones de bloques genericos.')
@@ -1820,7 +1898,7 @@ def _ausencias_mismo_reporte(ausencia):
     )
 
 
-def _profesional_ocupado(fecha, inicio, fin, interno=None, externo=None):
+def _profesional_ocupado(fecha, inicio, fin, interno=None, externo=None, excluir_franja_id=None):
     if interno:
         titular = Q(profesional_interno=interno) | Q(profesional_asignado_temporal=interno)
         cobertura = Q(reemplazo_interno=interno) | Q(residente_asignado=interno)
@@ -1832,9 +1910,13 @@ def _profesional_ocupado(fecha, inicio, fin, interno=None, externo=None):
     return (
         any(b.esta_vigente(fecha) for b in BloqueHorario.objects.activos().filter(
             titular, dia_semana=fecha.weekday(), hora_inicio__lt=fin, hora_fin__gt=inicio))
+        or (interno is not None and FranjaResidencia.objects.filter(
+            propuesta_aprobada__isnull=False, residente_nominal=interno, estado='CONFIRMADA',
+            fecha=fecha, inicio__lt=fin, fin__gt=inicio,
+        ).exclude(pk=excluir_franja_id).exists())
         or AusenciaCobertura.objects.filter(
             Q(profesional_ausente_interno=interno) if interno else Q(profesional_ausente_externo=externo),
-            fecha_ausencia=fecha,
+            fecha_ausencia=fecha, archivado_prueba_en__isnull=True,
         ).exclude(estado=EstadoAusenciaCobertura.CANCELADA).exists()
         or AusenciaCobertura.objects.filter(
             cobertura, fecha_ausencia=fecha, estado=EstadoAusenciaCobertura.CONFIRMADA,
@@ -1989,7 +2071,7 @@ def reutilizar_franja_ausencia(request, ausencia_pk):
         if interno and interno.rol == 'medico_residente':
             # No usar las reglas de cobertura de la práctica original: verificar licencias y guardias para el nuevo uso.
             if not residente_disponible_para_reutilizacion(interno, fecha, b.hora_inicio, b.hora_fin):
-                messages.error(request, 'El residente tiene una ausencia, rotación o guardia que impide asignarlo.')
+                messages.error(request, 'El residente tiene una ausencia o guardia que impide asignarlo.')
                 return redirect(destino)
         nueva = SolicitudAgendaExtra.objects.create(
             solicitante=request.user, consultorio=sala, profesional_interno=interno, profesional_externo=externo,
@@ -2535,6 +2617,21 @@ def _es_jefe_servicio(user):
     return es_jefatura_consultorios(user)
 
 
+def _enlaces_grilla_residencia(tareas):
+    franjas = FranjaResidencia.objects.filter(
+        tarea_eges_id__in=[t.pk for t in tareas],
+        propuesta_aprobada__isnull=False, reserva_aprobada__isnull=False,
+    ).values('tarea_eges_id', 'reserva_aprobada_id', 'consultorio_id', 'fecha')
+    return {
+        f['tarea_eges_id']: (
+            f"{reverse('consultorios:grilla_semanal')}?"
+            f"{urlencode({'fecha': f['fecha'].isoformat(), 'consultorio': f['consultorio_id'], 'focus_bloque': f['reserva_aprobada_id']})}"
+            f"#bloque-{f['reserva_aprobada_id']}"
+        )
+        for f in franjas
+    }
+
+
 @login_required
 def bandeja_eges(request):
     """
@@ -2582,13 +2679,23 @@ def bandeja_eges(request):
             url_grilla_registrada = (
                 f"{reverse('consultorios:grilla_semanal')}?fecha={fecha.isoformat()}{ancla}"
             )
+        url_grilla_registrada = _enlaces_grilla_residencia([ultima_tarea]).get(
+            ultima_tarea.pk, url_grilla_registrada,
+        )
 
     lista = list(tareas)
+    suspendidas = list(TareaAgendaEGES.objects.filter(
+        estado=EstadoTareaEGES.SUSPENDIDA, archivado_prueba_en__isnull=True,
+    ).select_related('consultorio', 'profesional_interno').order_by('fecha_afectada', 'hora_inicio', 'pk'))
+    enlaces = _enlaces_grilla_residencia(lista)
+    for tarea in lista:
+        tarea.url_grilla_ocurrencia = enlaces.get(tarea.pk, '')
     return render(request, 'consultorios/bandeja_eges.html', {
         'ultima_tarea': ultima_tarea,
         'eges_tarea_enfocada': enfocada,
         'url_grilla_registrada': url_grilla_registrada,
         'tareas': lista,
+        'tareas_suspendidas': suspendidas,
         'total_pendientes': len(lista),
         'secciones': _secciones_pendientes(lista, lambda t: t.fecha_afectada or t.fecha_desde, foco=enfocada),
     })
@@ -2609,11 +2716,18 @@ def marcar_tarea_ejecutada(request, pk):
         if tarea.archivado_prueba_en:
             messages.warning(request, 'La tarea está archivada como prueba.')
             return redirect('consultorios:bandeja_eges')
+        if tarea.estado == EstadoTareaEGES.SUSPENDIDA:
+            messages.warning(request, 'La tarea está suspendida por ausencia. Revisá la cobertura antes de continuar.')
+            return redirect('consultorios:bandeja_eges')
         if tarea.estado != EstadoTareaEGES.PENDIENTE:
             messages.warning(request, 'Esta tarea ya fue ejecutada anteriormente.')
             return redirect('consultorios:bandeja_eges')
         if request.POST.get('accion_vista') != tarea.accion:
             messages.warning(request, 'La instrucción cambió. Revisá la acción actual antes de marcarla como ejecutada.')
+            return redirect('consultorios:bandeja_eges')
+        if (FranjaResidencia.objects.filter(propuesta_aprobada__isnull=False, tarea_eges=tarea).exists()
+                and request.POST.get('profesional_visto') != str(tarea.profesional_interno_id or '')):
+            messages.warning(request, 'El residente cambió. Revisá la tarea actual antes de confirmarla.')
             return redirect('consultorios:bandeja_eges')
 
         notas = request.POST.get('notas_ejecucion', '').strip()
@@ -2640,9 +2754,13 @@ def historial_eges(request):
         .order_by('-fecha_ejecucion')
     )
 
+    lista = list(tareas)
+    enlaces = _enlaces_grilla_residencia(lista)
+    for tarea in lista:
+        tarea.url_grilla_ocurrencia = enlaces.get(tarea.pk, '')
     return render(request, 'consultorios/historial_eges.html', {
-        'tareas': tareas,
-        'total': tareas.count(),
+        'tareas': lista,
+        'total': len(lista),
         'archivadas_prueba': TareaAgendaEGES.objects.filter(archivado_prueba_en__isnull=False)
             .select_related('consultorio', 'profesional_interno', 'profesional_externo', 'archivado_prueba_por')
             .order_by('-archivado_prueba_en', '-pk'),

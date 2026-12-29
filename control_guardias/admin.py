@@ -56,6 +56,10 @@ class AusenciaResidenteAdmin(admin.ModelAdmin):
     list_filter = ('motivo', 'estado')
     search_fields = ('residente__first_name', 'residente__last_name')
 
+    def save_model(self, request, obj, form, change):
+        obj._actor_ausencia = request.user
+        super().save_model(request, obj, form, change)
+
     def get_residente(self, obj):
         return obj.residente.get_full_name()
     get_residente.short_description = 'Residente'

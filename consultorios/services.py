@@ -19,7 +19,7 @@ from django.db import transaction
 from django.db.models import Count, Q
 from django.utils import timezone
 from django.urls import reverse
-from control_guardias.models import AsignacionGuardia, AusenciaResidente, RotacionExterna
+from control_guardias.models import AsignacionGuardia, AusenciaResidente
 from equipos.models import AreaServicio
 
 from consultorios.models import (
@@ -120,6 +120,14 @@ def previsualizar_ausencia_profesional(tipo, profesional_id, desde, hasta):
 
 
 def bloque_es_blando(bloque: BloqueHorario) -> bool:
+    if bloque.prioridad_residencia:
+        es_residente = bloque.tipo_titular in TIPOS_TITULAR_BLANDO | {'RESIDENTE'} or (
+            bloque.tipo_titular == 'NOMINAL'
+            and getattr(bloque.profesional_interno, 'rol', None) == 'medico_residente'
+        )
+        if not es_residente:
+            return False
+        return bloque.prioridad_residencia == 'BLANDO'
     return bloque.tipo_titular in TIPOS_TITULAR_BLANDO
 
 
@@ -389,8 +397,9 @@ def _equipamiento_confiable(consultorio, asignaciones_vigentes):
 def residente_disponible_para_reutilizacion(residente, fecha, hora_inicio, hora_fin):
     if residente.estado_residencia != 'ACTIVO':
         return False
-    if (AusenciaResidente.objects.filter(residente=residente, fecha_inicio__lte=fecha, fecha_fin__gte=fecha).exists()
-        or RotacionExterna.objects.filter(residente=residente, activo=True, fecha_inicio__lte=fecha, fecha_fin__gte=fecha).exists()):
+    if AusenciaResidente.objects.filter(
+        residente=residente, fecha_inicio__lte=fecha, fecha_fin__gte=fecha, cancelada=False,
+    ).exists():
         return False
     inicio, fin = datetime.combine(fecha, hora_inicio), datetime.combine(fecha, hora_fin)
     for guardia in AsignacionGuardia.objects.filter(
@@ -736,6 +745,13 @@ def eventos_agenda_consultorio(consultorio, fecha_inicio, fecha_fin, profesional
         .order_by('dia_semana', 'hora_inicio')
     )
 
+    nominales = {
+        (f.reserva_aprobada_id, f.fecha): f for f in FranjaResidencia.objects.filter(
+            consultorio=consultorio, fecha__range=(fecha_inicio, fecha_fin),
+            propuesta_aprobada__isnull=False, estado='CONFIRMADA', residente_nominal__isnull=False,
+        ).select_related('residente_nominal')
+    }
+    usuario_id = None
     if profesional_filtro.startswith('usuario:'):
         try:
             usuario_id = int(profesional_filtro.split(':', 1)[1])
@@ -744,6 +760,8 @@ def eventos_agenda_consultorio(consultorio, fecha_inicio, fecha_fin, profesional
         bloques = bloques.filter(
             Q(profesional_interno_id=usuario_id)
             | Q(profesional_asignado_temporal_id=usuario_id)
+            | Q(pk__in=[f.reserva_aprobada_id for f in nominales.values()
+                        if f.residente_nominal_id == usuario_id])
         )
     elif profesional_filtro.startswith('externo:'):
         try:
@@ -766,11 +784,20 @@ def eventos_agenda_consultorio(consultorio, fecha_inicio, fecha_fin, profesional
         for bloque in bloques:
             if bloque.dia_semana != fecha.weekday() or not bloque.esta_vigente(fecha):
                 continue
+            asignacion = nominales.get((bloque.pk, fecha))
+            if usuario_id is not None and usuario_id not in (
+                bloque.profesional_interno_id, bloque.profesional_asignado_temporal_id,
+                asignacion.residente_nominal_id if asignacion else None,
+            ):
+                continue
             es_blando = bloque_es_blando(bloque)
             color, borde = color_profesional_bloque(bloque)
             cancelado = (bloque.pk, fecha) in excepciones
             ausencia = None if cancelado else ausencias.get((bloque.pk, fecha))
             nombre = bloque.nombre_profesional()
+            if asignacion:
+                residente = asignacion.residente_nominal
+                nombre = f'{bloque.get_tipo_titular_display()}: {residente.get_full_name() or residente.username}'
             etiqueta = 'Cancelado' if cancelado else ausencia['etiqueta'] if ausencia else ''
             if cancelado:
                 color, borde = '#6b7280', '#374151'
@@ -903,13 +930,10 @@ def sugerir_cobertura(bloque: BloqueHorario, fecha=None, *, limite=3) -> dict:
     fecha_ref = fecha_evaluacion
     no_disponibles = {bloque.profesional_interno_id, bloque.profesional_asignado_temporal_id} - {None}
     no_disponibles.update(AusenciaResidente.objects.filter(
-        fecha_inicio__lte=fecha_ref, fecha_fin__gte=fecha_ref,
-    ).values_list('residente_id', flat=True))
-    no_disponibles.update(RotacionExterna.objects.filter(
-        activo=True, fecha_inicio__lte=fecha_ref, fecha_fin__gte=fecha_ref,
+        fecha_inicio__lte=fecha_ref, fecha_fin__gte=fecha_ref, cancelada=False,
     ).values_list('residente_id', flat=True))
     no_disponibles.update(AusenciaCobertura.objects.filter(
-        fecha_ausencia=fecha_ref,
+        fecha_ausencia=fecha_ref, archivado_prueba_en__isnull=True,
         estado__in=(EstadoAusenciaCobertura.REPORTADA, EstadoAusenciaCobertura.PROPUESTA,
                     EstadoAusenciaCobertura.CONFIRMADA),
         profesional_ausente_interno_id__isnull=False,
@@ -920,6 +944,10 @@ def sugerir_cobertura(bloque: BloqueHorario, fecha=None, *, limite=3) -> dict:
         bloque__hora_inicio__lt=bloque.hora_fin, bloque__hora_fin__gt=bloque.hora_inicio,
         residente_asignado_id__isnull=False,
     ).values_list('residente_asignado_id', flat=True))
+    no_disponibles.update(FranjaResidencia.objects.filter(
+        propuesta_aprobada__isnull=False, estado='CONFIRMADA', fecha=fecha_ref,
+        inicio__lt=bloque.hora_fin, fin__gt=bloque.hora_inicio,
+    ).values_list('residente_nominal_id', flat=True))
 
     dia_previo = fecha_ref - timedelta(days=1)
     guardias = AsignacionGuardia.objects.filter(
@@ -1013,12 +1041,7 @@ def sugerir_cobertura(bloque: BloqueHorario, fecha=None, *, limite=3) -> dict:
 
 
 def _es_bloque_blando(bloque: BloqueHorario) -> bool:
-    return bloque.tipo_titular in {
-        'R1',
-        'R2',
-        'R3',
-        'R4',
-    }
+    return bloque_es_blando(bloque)
 
 
 def evaluar_migracion_agenda(
@@ -1178,6 +1201,15 @@ def aplicar_migracion_agenda(
         ).exists()
 
     with transaction.atomic():
+        ids_afectados = [bloque_origen.pk, *(b.pk for b in evaluacion['bloques_blandos'])]
+        list(BloqueHorario.objects.select_for_update().filter(pk__in=ids_afectados).order_by('pk'))
+        if FranjaResidencia.objects.filter(
+            reserva_aprobada_id__in=ids_afectados, propuesta_aprobada__isnull=False,
+            fecha__gte=max(fecha_destino, hoy), estado__in=('RESERVADA', 'CONFIRMADA'),
+        ).exists():
+            raise ConsultoriosError(
+                'Hay ocurrencias de residencia planificadas en los bloques afectados. Revisalas antes de migrar.'
+            )
         blandos_pausados = []
         blandos_diferidos = []
         for bloque_blando in evaluacion['bloques_blandos']:
@@ -1240,6 +1272,7 @@ def aplicar_migracion_agenda(
             tipo_lista=bloque_origen.tipo_lista,
             permite_cobertura_residente=bloque_origen.permite_cobertura_residente,
             prioridad_cobertura=bloque_origen.prioridad_cobertura,
+            prioridad_residencia=bloque_origen.prioridad_residencia,
             competencia_requerida=bloque_origen.competencia_requerida,
             estado=EstadoBloque.ACTIVO,
             frecuencia=bloque_origen.frecuencia,

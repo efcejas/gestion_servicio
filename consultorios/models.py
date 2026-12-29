@@ -279,6 +279,7 @@ class TipoLista(models.TextChoices):
 class TipoTitularBloque(models.TextChoices):
     """Define si el bloque es nominal o un slot genérico operativo."""
     NOMINAL = 'NOMINAL', 'Nominal (profesional fijo)'
+    RESIDENTE_GENERICO = 'RESIDENTE', 'Residente sin año definido'
     RESIDENTE_R1 = 'R1', 'Residente R1'
     RESIDENTE_R2 = 'R2', 'Residente R2'
     RESIDENTE_R3 = 'R3', 'Residente R3'
@@ -429,6 +430,14 @@ class BloqueHorario(models.Model):
         help_text="Prioridad operativa de cobertura (1=alta, 5=baja)"
     )
 
+    prioridad_residencia = models.CharField(
+        max_length=6,
+        choices=[('BLANDO', 'Blando'), ('DURO', 'Duro')],
+        null=True,
+        blank=True,
+        help_text="Decisión de Jefatura; vacío conserva el criterio anterior.",
+    )
+
     competencia_requerida = models.CharField(
         max_length=120,
         blank=True,
@@ -483,6 +492,21 @@ class BloqueHorario(models.Model):
     
     def clean(self):
         """Validaciones del modelo"""
+        if self.pk and FranjaResidencia.objects.filter(
+            reserva_aprobada_id=self.pk, propuesta_aprobada__isnull=False,
+            fecha__gte=timezone.localdate(), estado__in=('RESERVADA', 'CONFIRMADA'),
+        ).exists():
+            campos = (
+                'consultorio_id', 'tipo_titular', 'profesional_interno_id', 'profesional_externo_id',
+                'profesional_asignado_temporal_id', 'equipo_id', 'dia_semana', 'hora_inicio', 'hora_fin',
+                'fecha_inicio_vigencia', 'fecha_fin_vigencia', 'frecuencia', 'fecha_referencia_recurrencia',
+                'tipo_actividad', 'tipo_lista', 'permite_cobertura_residente', 'prioridad_residencia', 'estado',
+            )
+            anterior = BloqueHorario.objects.filter(pk=self.pk).values(*campos).first()
+            if anterior and any(anterior[campo] != getattr(self, campo) for campo in campos):
+                raise ValidationError(
+                    'La reserva tiene ocurrencias de residencia planificadas. Revisá esas asignaciones antes de modificarla.'
+                )
         if self.tipo_titular == TipoTitularBloque.NOMINAL:
             # Validar que haya al menos un profesional asignado
             if not self.profesional_interno and not self.profesional_externo:
@@ -505,6 +529,7 @@ class BloqueHorario(models.Model):
             if self.profesional_asignado_temporal:
                 rol_asignado = getattr(self.profesional_asignado_temporal, 'rol', None)
                 if self.tipo_titular in (
+                    TipoTitularBloque.RESIDENTE_GENERICO,
                     TipoTitularBloque.RESIDENTE_R1,
                     TipoTitularBloque.RESIDENTE_R2,
                     TipoTitularBloque.RESIDENTE_R3,
@@ -576,7 +601,9 @@ class BloqueHorario(models.Model):
                 consultorio_id=self.consultorio_id, estado__in=('OFRECIDA', 'RESERVADA'),
                 fecha__gte=self.fecha_inicio_vigencia, inicio__lt=self.hora_fin,
                 fin__gt=self.hora_inicio, publicacion__plazo__gte=timezone.localdate(),
-            ).exclude(pk=getattr(self, '_franja_residencia_confirmada', None))
+            ).exclude(pk=getattr(self, '_franja_residencia_confirmada', None)).exclude(
+                propuesta_aprobada__isnull=False, reserva_aprobada_id=self.pk,
+            )
             if self.fecha_fin_vigencia:
                 ofertas = ofertas.filter(fecha__lte=self.fecha_fin_vigencia)
             if any(fecha.weekday() == self.dia_semana and self.esta_vigente(fecha)
@@ -824,6 +851,10 @@ class AusenciaCobertura(ArchivoOperativoMixin):
     def __str__(self):
         return f"{self.bloque.consultorio.nombre} - {self.fecha_ausencia} - {self.get_estado_display()}"
 
+    def save(self, *args, **kwargs):
+        from .ausencias_sync import guardar_ausencia_cobertura
+        return guardar_ausencia_cobertura(self, super().save, *args, **kwargs)
+
     def clean(self):
         """Validaciones operativas del circuito de ausencias."""
         # Validar rango de fechas cuando se indica fecha_fin.
@@ -935,6 +966,7 @@ class OrigenTareaEGES(models.TextChoices):
 class EstadoTareaEGES(models.TextChoices):
     PENDIENTE = 'PENDIENTE', 'Pendiente'
     EJECUTADO = 'EJECUTADO', 'Ejecutado en EGES'
+    SUSPENDIDA = 'SUSPENDIDA', 'Suspendida por ausencia'
 
 
 class TareaAgendaEGES(ArchivoOperativoMixin):

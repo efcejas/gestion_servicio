@@ -1,3 +1,4 @@
+import logging
 from datetime import date, timedelta
 
 from django import forms
@@ -5,7 +6,7 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import transaction
+from django.db import IntegrityError, OperationalError, transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -13,23 +14,24 @@ from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
 
 from .models import (
-    AusenciaCobertura, BloqueHorario, Consultorio, EstadoAusenciaCobertura, EstadoBloque,
+    AusenciaCobertura, BloqueHorario, Consultorio, EstadoAusenciaCobertura,
     EstadoSolicitudExtra, ExcepcionBloque, FrecuenciaBloque, SolicitudAgendaExtra, TipoActividad, TipoLista,
 )
-from .permisos import GRUPO_ADMIN_CONSULTORIOS, GRUPO_REFERENTE_CONSULTORIOS, es_administracion_consultorios, es_referente_consultorios, puede_operar_coberturas
-from .residencia_models import FranjaResidencia, PublicacionResidencia
+from .permisos import GRUPO_ADMIN_CONSULTORIOS, GRUPO_REFERENTE_CONSULTORIOS, es_referente_consultorios, puede_operar_coberturas
+from .residencia_models import FranjaResidencia, PropuestaBloqueResidencia, PublicacionResidencia
 from .residencia_mail import notificar_consultorios
 from .services import (BloqueNoCubreError, SinResidentesDisponiblesError, equipo_para_reutilizacion,
                        ocurrencia_gestionable, residente_disponible_para_reutilizacion, sugerir_cobertura)
 
 User = get_user_model()
+logger = logging.getLogger(__name__)
 INDEX = 'consultorios:residencia'
 DATE = forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d')
 TIME = forms.TimeInput(attrs={'type': 'time'}, format='%H:%M')
 
 
 def puede_editar_bloque_residencia(bloque):
-    return (bloque.tipo_titular in {'R1', 'R2', 'R3', 'R4'}
+    return (bloque.tipo_titular in {'RESIDENTE', 'R1', 'R2', 'R3', 'R4'}
             and not bloque.profesional_asignado_temporal_id
             and not bloque.profesional_interno_id and not bloque.profesional_externo_id)
 
@@ -95,8 +97,7 @@ def bloque_de_franja(franja, residente=None):
 
 def crear_agenda_nominal(franja, residente):
     if franja.reserva_aprobada_id:
-        # La reserva anónima no tenía una agenda EGeS que cerrar.
-        BloqueHorario.objects.filter(pk=franja.reserva_aprobada_id).update(estado=EstadoBloque.FINALIZADO)
+        raise ValidationError('La reserva aprobada debe asignarse por ocurrencia, sin finalizar el bloque.')
     bloque = bloque_de_franja(franja, residente)
     bloque._franja_residencia_confirmada = franja.pk
     bloque.full_clean()
@@ -134,13 +135,18 @@ def controlar_franja(franja):
         bloque = b
     if franja.reserva_aprobada_id:
         reserva = franja.reserva_aprobada
-        if (not puede_editar_bloque_residencia(reserva) or not reserva.esta_vigente(franja.fecha)
-                or (reserva.consultorio_id, reserva.fecha_inicio_vigencia, reserva.fecha_fin_vigencia,
-                    reserva.hora_inicio, reserva.hora_fin, reserva.tipo_actividad, reserva.tipo_titular)
-                != (franja.consultorio_id, franja.fecha, franja.fecha, franja.inicio, franja.fin,
-                    franja.practica, f'R{franja.anio}')):
+        tipo_valido = reserva.tipo_titular in ('RESIDENTE', f'R{franja.anio}')
+        if (not puede_editar_bloque_residencia(reserva) or not ocurrencia_gestionable(reserva, franja.fecha)
+                or not tipo_valido
+                or (reserva.consultorio_id, reserva.hora_inicio, reserva.hora_fin, reserva.tipo_actividad)
+                != (franja.consultorio_id, franja.inicio, franja.fin, franja.practica)):
             raise ValidationError('La reserva aprobada cambió o no corresponde a esta fecha.')
+        if not franja.propuesta_aprobada_id and (
+            reserva.fecha_inicio_vigencia != franja.fecha or reserva.fecha_fin_vigencia != franja.fecha
+        ):
+            raise ValidationError('Esta oferta anterior requiere una reserva de fecha única.')
         choques = choques.exclude(pk=reserva.pk)
+        bloque = reserva
     if any(b.esta_vigente(franja.fecha) for b in choques) or SolicitudAgendaExtra.objects.filter(
         consultorio=franja.consultorio, fecha_solicitada=franja.fecha, estado=EstadoSolicitudExtra.APROBADA,
         hora_inicio__lt=franja.fin, hora_fin__gt=franja.inicio,
@@ -212,7 +218,10 @@ def tablero(request):
             else:
                 messages.success(request, 'Tanda publicada para residencia.')
                 return redirect(INDEX)
-    qs = FranjaResidencia.objects.select_related('publicacion', 'consultorio', 'bloque__profesional_interno', 'agenda_extra__profesional_interno', 'ausencia_origen__residente_asignado')
+    qs = FranjaResidencia.objects.filter(propuesta_aprobada__isnull=True).select_related(
+        'publicacion', 'consultorio', 'bloque__profesional_interno',
+        'agenda_extra__profesional_interno', 'ausencia_origen__residente_asignado',
+    )
     if not (admin or referente):
         anio = str(request.user.anio_residencia).removeprefix('R')
         qs = qs.filter(anio=int(anio)).exclude(descartada_por=request.user) if anio in ('2', '3') else qs.none()
@@ -233,9 +242,45 @@ def tablero(request):
             f.ausencia_origen.residente_asignado if f.ausencia_origen_id and f.estado == 'CONFIRMADA'
             and (admin or referente or f.ausencia_origen.residente_asignado_id == request.user.pk) else None
         )
+    try:
+        mes = date.fromisoformat((request.GET.get('mes') or timezone.localdate().strftime('%Y-%m')) + '-01')
+    except ValueError:
+        messages.warning(request, 'El mes indicado no es válido; se muestra el mes actual.')
+        mes = timezone.localdate().replace(day=1)
+    from .residencia_plan import plan_del_mes
+    plan = plan_del_mes(mes, request.user, referente=referente, administracion=admin)
     return render(request, 'consultorios/residencia.html', {
         'form': form, 'admin_residencia': admin, 'gestiona_residencia': referente, 'franjas': franjas,
+        'mes_plan': mes, 'plan_mensual': plan,
     })
+
+
+@login_required
+@require_POST
+def plan_accion(request, pk):
+    from .residencia_plan import gestionar_ocurrencia
+    if 'prioridad' in request.POST or 'prioridad_residencia' in request.POST:
+        raise PermissionDenied
+    fecha = None
+    try:
+        fecha = forms.DateField().clean(request.POST.get('fecha'))
+        accion = request.POST.get('accion')
+        anio = forms.IntegerField(required=False).clean(request.POST.get('anio'))
+        gestionar_ocurrencia(
+            propuesta_id=pk, fecha=fecha, accion=accion, usuario=request.user,
+            anio=anio, residente_id=request.POST.get('residente'),
+        )
+    except (ValidationError, Consultorio.DoesNotExist, BloqueHorario.DoesNotExist,
+            PropuestaBloqueResidencia.DoesNotExist, IntegrityError, OperationalError) as exc:
+        if isinstance(exc, (IntegrityError, OperationalError)):
+            logger.exception('Error de concurrencia o base de datos al planificar residencia')
+        messages.error(request, ' '.join(getattr(exc, 'messages', [
+            'No se pudo actualizar la ocurrencia. Revisá la disponibilidad y volvé a intentar.',
+        ])))
+    else:
+        messages.success(request, 'Ocurrencia actualizada. Las tareas EGeS son internas y requieren gestión administrativa.')
+    mes = (fecha or timezone.localdate()).strftime('%Y-%m')
+    return redirect(f'{reverse(INDEX)}?mes={mes}')
 
 
 @login_required
@@ -247,8 +292,56 @@ def resolver(request, pk):
     if not (referente or responde):
         raise PermissionDenied
     ref = get_object_or_404(FranjaResidencia, pk=pk)
+    if ref.propuesta_aprobada_id or (
+        ref.reserva_aprobada_id and accion in ('tomar', 'confirmar', 'reservar')
+    ):
+        if accion == 'no_puedo' and responde:
+            with transaction.atomic():
+                f = FranjaResidencia.objects.select_for_update().get(pk=pk)
+                if (f.estado != 'RESERVADA' or f.publicacion.cerrada_en
+                        or f.publicacion.plazo < timezone.localdate()
+                        or not residentes(f.anio).filter(pk=request.user.pk).exists()):
+                    raise PermissionDenied
+                f.descartada_por.add(request.user)
+            messages.success(request, 'Registramos tu respuesta. La franja queda abierta para tu grupo.')
+            return redirect(INDEX)
+        from .residencia_plan import adoptar_franja_anterior, gestionar_ocurrencia
+        acciones = {'tomar': 'tomar', 'confirmar': 'asignar', 'reservar': 'distribuir'}
+        if accion not in acciones:
+            raise PermissionDenied
+        try:
+            anio = forms.IntegerField(required=False).clean(request.POST.get('anio'))
+            with transaction.atomic():
+                if not ref.propuesta_aprobada_id:
+                    if accion in ('tomar', 'confirmar'):
+                        residente_id = request.user.pk if accion == 'tomar' else request.POST.get('residente')
+                        try:
+                            get_user_model().objects.select_for_update().get(pk=residente_id)
+                        except (get_user_model().DoesNotExist, TypeError, ValueError):
+                            raise ValidationError('Elegí un residente activo del año asignado.') from None
+                    ref = adoptar_franja_anterior(ref.pk, request.user)
+                gestionar_ocurrencia(
+                    propuesta_id=ref.propuesta_aprobada_id, fecha=ref.fecha, accion=acciones[accion],
+                    usuario=request.user, anio=anio, residente_id=request.POST.get('residente'),
+                )
+        except (ValidationError, Consultorio.DoesNotExist, BloqueHorario.DoesNotExist,
+                PropuestaBloqueResidencia.DoesNotExist, FranjaResidencia.DoesNotExist,
+                IntegrityError, OperationalError) as exc:
+            if isinstance(exc, (IntegrityError, OperationalError)):
+                logger.exception('Error de concurrencia o base de datos al asignar una oferta anterior')
+            messages.error(request, ' '.join(getattr(exc, 'messages', ['La reserva ya no está disponible.'])))
+        else:
+            messages.success(request, 'Ocurrencia actualizada.')
+        return redirect(INDEX)
     try:
         with transaction.atomic():
+            residente_id = None
+            if (accion == 'confirmar' and referente) or (accion == 'tomar' and responde):
+                try:
+                    residente_id = request.user.pk if accion == 'tomar' else int(request.POST.get('residente', ''))
+                    User.objects.select_for_update().get(pk=residente_id)
+                except (User.DoesNotExist, TypeError, ValueError):
+                    raise ValidationError('Elegí un residente.') from None
             tanda = PublicacionResidencia.objects.select_for_update().get(pk=ref.publicacion_id)
             if ref.ausencia_origen_id:
                 AusenciaCobertura.objects.select_for_update().get(pk=ref.ausencia_origen_id)
@@ -286,11 +379,7 @@ def resolver(request, pk):
             elif (accion == 'confirmar' and referente) or (accion == 'tomar' and responde):
                 if f.anio not in (2, 3) or f.estado != 'RESERVADA':
                     raise ValidationError('Primero elegí el año de residencia.')
-                try:
-                    residente_id = request.user.pk if accion == 'tomar' else int(request.POST.get('residente', ''))
-                except ValueError:
-                    raise ValidationError('Elegí un residente.') from None
-                residente = get_object_or_404(residentes(f.anio).select_for_update(), pk=residente_id)
+                residente = get_object_or_404(residentes(f.anio), pk=residente_id)
                 if f.ausencia_origen_id:
                     f.ausencia_origen = AusenciaCobertura.objects.select_for_update().get(pk=f.ausencia_origen_id)
                 controlar_franja(f)

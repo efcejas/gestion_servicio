@@ -9,8 +9,10 @@ app_name = 'consultorios'
 
 urlpatterns = [
     path('residencia/', residencia.tablero, name='residencia'),
+    path('residencia/plan/<int:pk>/', residencia.plan_accion, name='residencia_plan_accion'),
     path('residencia/bloques/<int:pk>/horario/', residencia_propuestas.proponer_edicion, name='residencia_horario'),
     path('residencia/propuestas/', residencia_propuestas.propuestas, name='residencia_propuestas'),
+    path('residencia/propuestas/aprobar-masivamente/', residencia_propuestas.aprobar_masivamente, name='residencia_propuestas_aprobar_masivamente'),
     path('residencia/mis-propuestas/', residencia_propuestas.mis_propuestas, name='residencia_mis_propuestas'),
     path('residencia/propuestas/<int:pk>/activar/', residencia_propuestas.activar_propuesta, name='residencia_propuesta_activar'),
     path('residencia/propuestas/nueva/', residencia_propuestas.proponer, name='residencia_proponer'),

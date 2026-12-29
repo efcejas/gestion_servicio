@@ -244,6 +244,7 @@ class BloqueHorarioForm(forms.ModelForm):
             if profesional_asignado_temporal:
                 rol_asignado = getattr(profesional_asignado_temporal, 'rol', None)
                 if tipo_titular in (
+                    TipoTitularBloque.RESIDENTE_GENERICO,
                     TipoTitularBloque.RESIDENTE_R1,
                     TipoTitularBloque.RESIDENTE_R2,
                     TipoTitularBloque.RESIDENTE_R3,

@@ -73,11 +73,13 @@
               </td>
               <td class="px-4 py-3 text-gray-400 text-xs max-w-xs truncate">
                 {{ tarea.notas_ejecucion|default:"—" }}
-                {% with fecha=tarea.fecha_afectada|default:tarea.fecha_desde %}
+                {% if tarea.url_grilla_ocurrencia %}
+                  <a class="mt-1 block font-semibold text-teal-800 underline" href="{{ tarea.url_grilla_ocurrencia }}">Ver en grilla</a>
+                {% else %}{% with fecha=tarea.fecha_afectada|default:tarea.fecha_desde %}
                   {% if fecha %}
-                    <a class="mt-1 block font-semibold text-teal-800 underline" href="{% url 'consultorios:grilla_semanal' %}?fecha={{ fecha|date:'Y-m-d' }}">Ver en grilla</a>
+                    <a class="mt-1 block font-semibold text-teal-800 underline" href="{% url 'consultorios:grilla_semanal' %}?fecha={{ fecha|date:'Y-m-d' }}{% if tarea.consultorio_id %}&amp;consultorio={{ tarea.consultorio_id }}{% endif %}">Ver semana en grilla</a>
                   {% endif %}
-                {% endwith %}
+                {% endwith %}{% endif %}
               </td>
             </tr>
           {% endfor %}

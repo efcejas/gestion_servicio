@@ -6,6 +6,8 @@ Alcance: sistema web de gestion de diagnostico por imagenes
 ## Proposito
 
 Esta guia define los patrones visuales y de interaccion que deben compartir los modulos. No reemplaza las reglas funcionales o de permisos de cada modulo.
+Las reglas acordadas se aplican a pantallas nuevas y a los cambios dentro de su
+alcance; no requieren rediseñar de golpe las pantallas existentes.
 
 ## Principios
 
@@ -52,8 +54,27 @@ Los colores deben consumirse mediante tokens `medical-*` o variables de tema. Ev
 - Accion secundaria: fondo blanco, borde gris, texto `medical-primary`.
 - Accion de exito: usar verde solo cuando confirme una operacion exitosa.
 - Accion destructiva: usar rojo y confirmar antes de eliminar o cerrar datos sensibles.
-- Incluir icono Font Awesome cuando ya exista el patron en el modulo; mantener texto visible en acciones importantes.
 - Estados `disabled`, `focus` y carga deben ser perceptibles.
+
+### Iconos y accesibilidad
+
+- En interfaces nuevas o modificadas, preferir Font Awesome ya disponible en
+  la base de la pantalla. No usar emojis como iconos de navegación, acciones,
+  títulos o estados. No agregar otra biblioteca solo para resolver un icono.
+- Usar el mismo significado para el mismo icono dentro del módulo: por ejemplo,
+  flecha izquierda para volver, calendario para agenda y círculo de advertencia
+  para avisos. Elegir clases disponibles en la versión cargada por la pantalla.
+- Las acciones importantes conservan texto visible: el icono acompaña, no
+  reemplaza la acción ni es obligatorio en todos los botones. Un icono
+  decorativo junto al texto lleva `aria-hidden="true"`.
+- Si una acción compacta necesita mostrar solo un icono, debe ser un enlace o
+  botón semántico con nombre accesible, por ejemplo `aria-label`, foco visible
+  y un área que pueda utilizarse en móvil.
+- Se pueden conservar SVG existentes cuando formen parte de un componente o
+  patrón del módulo. No reemplazar símbolos que sean contenido proporcionado
+  por usuarios ni modificar pantallas ajenas solo para quitar emojis.
+- El estado, la prioridad y los errores deben entenderse también por texto,
+  sin depender exclusivamente del icono o el color.
 
 ## Formularios
 
@@ -134,6 +155,18 @@ Los toast globales deben complementar, no reemplazar, los mensajes persistentes 
 - No modificar `templates/includes/_nav.html` para resolver reglas de visibilidad; la autorizacion vive en backend.
 - El item activo debe ser evidente en desktop y mobile.
 - Los menus desplegables deben ser accesibles por teclado y no depender solo de hover.
+- **Volver y Cancelar:** regresar al origen del flujo cuando sea conocido y
+  seguro, conservando filtros, fecha y contexto relevantes. Si no hay origen
+  válido, usar un destino predeterminado del módulo; no depender únicamente
+  del historial del navegador.
+- Validar en el servidor cualquier destino de retorno recibido de la solicitud
+  y limitarlo a destinos internos apropiados para ese flujo. No confiar en un
+  parámetro de URL para autorizar el acceso a la pantalla de destino.
+- **Después de guardar o confirmar:** ir al siguiente paso acordado para el
+  flujo, que puede ser distinto del origen, y mostrar qué ocurrió y qué sigue.
+  Los errores deben conservar los datos ingresados cuando sea posible.
+- Distinguir cancelar una edición de eliminar datos ya guardados. Si salir
+  puede descartar cambios relevantes sin guardar, advertirlo según el flujo.
 
 ## Componentes compartidos
 
@@ -142,6 +175,25 @@ Antes de crear markup repetido, revisar:
 - `templates/components/` para avatar, botones, badges y estados.
 - `templates/layouts/base_tailwind.html` para la estructura global.
 - `static/styles/styles.css` y `static/styles/tailwind-medical.css` para tokens y utilidades existentes.
+
+Reutilizar bases y bloques Django para la estructura de pantalla; usar
+`{% include %}` para piezas visuales compartidas como campos, tarjetas o
+avisos cuando realmente mantengan el mismo comportamiento. Por ejemplo,
+[avatar de usuario](../../templates/components/user_avatar.html),
+[campo de formulario](../../templates/components/form_field.html) y
+[tarjeta de sala](../../templates/consultorios/_tarjeta_sala.html).
+
+- Revisar primero si ya existe un componente adecuado. Mantener el parcial
+  dentro del módulo si es específico; ubicarlo en `templates/components/` si
+  se comparte entre módulos.
+- Pasar explícitamente con `with` los datos que la pieza necesita; usar `only`
+  cuando sea apropiado para evitar dependencias accidentales del contexto.
+  Respetar los datos de contexto y el token CSRF cuando el componente los use.
+- Mantener autorización, validación y reglas de negocio en el backend. Reutilizar
+  markup no debe cambiar permisos, destinos, mensajes ni comportamiento.
+- Extraer cuando exista un patrón estable y reutilizable, sin crear un
+  componente genérico para cada elemento ni unificar pantallas con necesidades
+  distintas. Validar todas las pantallas afectadas por un componente compartido.
 
 ### Patrón validado para tableros del portal
 
@@ -163,7 +215,8 @@ centrados que extienden `base_tailwind.html`:
 
 Este patrón es apropiado para tableros y vistas de seguimiento. Los formularios
 y bandejas operativas pueden requerir una cabecera más compacta. Si el mismo
-markup aparece en tres o más pantallas, extraerlo a `templates/components/`.
+markup estable se comparte entre módulos, evaluar su extracción a
+`templates/components/`.
 
 ### Patrón validado para evaluaciones de residentes
 
@@ -236,6 +289,12 @@ no una paleta nueva para el resto de la aplicación.
   acciones con iconos existentes y texto visible; permitir que se apilen en
   móvil. Mantener una acción principal por decisión, con verbo concreto;
   Volver y Cancelar son secundarios.
+- Las acciones de navegación dentro de una cabecera móvil deben revisar su
+  ancho de forma conjunta. Si la cabecera reserva una fila completa para
+  «Volver» o una acción equivalente, mantener el botón a ancho completo;
+  si conviene conservar una fila compacta, aplicarlo consistentemente a todas
+  las cabeceras del módulo. No dejar acciones de la misma jerarquía con dos
+  comportamientos distintos.
 - Mostrar los errores de cada campo y el aviso general cuando corresponda.
   Conservar campos, valores, CSRF, validaciones, destinos, permisos y
   comportamiento. Revisar cada formulario y sus variantes antes de adaptarlo;
@@ -309,6 +368,8 @@ Semana, Día y Semana y verificar que la barra se adapte al ancho del contenido.
   ficticios: carga inicial, acción principal, error y estado vacío.
 - Comprobar teclado, foco, contraste, textos largos y que no se pierdan
   acciones, filtros, permisos ni mensajes de validación.
+- Revisar iconos, texto accesible, retorno al origen y destino después de
+  confirmar; conservar los componentes existentes cuando correspondan.
 - Cuando el ajuste sea local a un módulo, no rediseñar los demás para
   uniformarlos de una sola vez.
 

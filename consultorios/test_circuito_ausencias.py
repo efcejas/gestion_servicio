@@ -158,7 +158,7 @@ class CircuitoAusenciasTest(TestCase):
         self.client.force_login(self.residente)
         self.assertEqual(self.client.get(reverse('consultorios:resolver_ausencia', args=[ausencia.pk])).status_code, 403)
 
-    def test_propone_por_anio_y_excluye_rotacion_y_guardia_publicada(self):
+    def test_propone_por_anio_incluye_rotacion_y_excluye_guardia_publicada(self):
         self.bloque.tipo_titular = 'R2'
         r3 = self._residente('otro_anio', nivel='R3')
         rotante = self._residente('rota')
@@ -169,8 +169,10 @@ class CircuitoAusenciasTest(TestCase):
         )
         AsignacionGuardia.objects.create(residente=de_guardia, tipo_guardia=tipo, fecha=self.fecha, estado='PUBLICADA')
         elegibles = sugerir_cobertura(self.bloque, self.fecha, limite=None)['candidatos']
-        self.assertEqual([c['usuario'] for c in elegibles], [self.residente])
-        self.assertNotIn(r3, [c['usuario'] for c in elegibles])
+        usuarios = [c['usuario'] for c in elegibles]
+        self.assertCountEqual(usuarios, [self.residente, rotante])
+        self.assertNotIn(r3, usuarios)
+        self.assertNotIn(de_guardia, usuarios)
 
 
 class ReporteAusenciaProfesionalTest(TestCase):

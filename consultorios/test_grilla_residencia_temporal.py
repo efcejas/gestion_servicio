@@ -1,4 +1,5 @@
 from datetime import time, timedelta
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
@@ -7,7 +8,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .models import BloqueHorario, Consultorio
+from .models import TareaAgendaEGES
 from .permisos import GRUPO_REFERENTE_CONSULTORIOS
+from .residencia_models import PropuestaBloqueResidencia
 
 
 @override_settings(STORAGES={
@@ -15,6 +18,206 @@ from .permisos import GRUPO_REFERENTE_CONSULTORIOS
     'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
 })
 class GrillaResidenciaTemporalTest(TestCase):
+    def test_pendientes_son_overlay_no_ocupan_ni_exponen_solicitante(self):
+        usuarios = get_user_model()
+        ref = usuarios.objects.create_user(username='privado_ref', rol='medico_residente', anio_residencia='R4', perfil_completo=True)
+        residente = usuarios.objects.create_user(username='qa_lector', rol='medico_residente', anio_residencia='R1', perfil_completo=True)
+        sala = Consultorio.objects.create(nombre='Sala overlay')
+        fecha = timezone.localdate() + timedelta(days=3)
+        p = PropuestaBloqueResidencia.objects.create(
+            consultorio=sala, solicitada_por=ref, fecha=fecha, inicio=time(9), fin=time(13),
+            frecuencia='QUINCENAL', practica='ECO_GENERAL',
+        )
+        self.client.force_login(residente)
+        url = reverse('consultorios:grilla_semanal')
+        with patch('consultorios.views.feriados_en_periodo', return_value=([], [])):
+            r = self.client.get(url, {'fecha': fecha.isoformat(), 'libres': '1'})
+            siguiente = self.client.get(url, {'fecha': (fecha + timedelta(days=7)).isoformat()})
+            quincena = self.client.get(url, {'fecha': (fecha + timedelta(days=14)).isoformat()})
+        self.assertContains(r, 'Pendiente de aprobación')
+        self.assertNotContains(r, 'privado_ref')
+        self.assertNotContains(siguiente, 'timeline-overlay-propuesta')
+        self.assertContains(quincena, 'timeline-overlay-propuesta')
+        items = r.context['grilla'][0]['dias'][fecha.weekday()]['items_temporales']
+        self.assertEqual([(i['hora_inicio'], i['hora_fin']) for i in items if i['tipo'] == 'libre'],
+                         [(time(8), time(20))])
+        self.assertEqual(BloqueHorario.objects.count(), 0)
+        self.assertFalse(TareaAgendaEGES.objects.exists())
+        p.estado = 'DEVUELTA'
+        p.save(update_fields=['estado'])
+        with patch('consultorios.views.feriados_en_periodo', return_value=([], [])):
+            devuelta = self.client.get(url, {'fecha': fecha.isoformat()})
+        self.assertNotContains(devuelta, 'timeline-overlay-propuesta')
+
+    def test_pendiente_con_solapamiento_advierte_sin_ocultar_ocupacion(self):
+        usuarios = get_user_model()
+        jefe = usuarios.objects.create_superuser(username='overlay_jefe', password=None, perfil_completo=True)
+        ref = usuarios.objects.create_user(username='overlay_ref', perfil_completo=True)
+        sala = Consultorio.objects.create(nombre='Sala conflicto overlay')
+        fecha = timezone.localdate() + timedelta(days=3)
+        bloque = BloqueHorario.objects.create(
+            consultorio=sala, dia_semana=fecha.weekday(), fecha_inicio_vigencia=fecha,
+            hora_inicio=time(10), hora_fin=time(12), tipo_titular='R2',
+        )
+        tareas_antes = TareaAgendaEGES.objects.count()
+        PropuestaBloqueResidencia.objects.create(
+            consultorio=sala, solicitada_por=ref, fecha=fecha, inicio=time(11), fin=time(13),
+            frecuencia='UNICA', practica='ECO_GENERAL',
+        )
+        self.client.force_login(jefe)
+        with patch('consultorios.views.feriados_en_periodo', return_value=([], [])):
+            r = self.client.get(reverse('consultorios:grilla_semanal'), {'fecha': fecha, 'libres': '1'})
+        items = r.context['grilla'][0]['dias'][fecha.weekday()]['items_temporales']
+        self.assertTrue(next(i for i in items if i['tipo'] == 'propuesta')['hay_cruce'])
+        self.assertEqual(next(i for i in items if i['tipo'] == 'bloque')['bloque'].pk, bloque.pk)
+        self.assertContains(r, 'Avisos de propuestas pendientes')
+        self.assertContains(r, '11:00–13:00 · Pendiente de aprobación. Hay un solapamiento')
+        self.assertEqual(len(r.context['grilla'][0]['dias'][fecha.weekday()]['propuestas_con_cruce']), 1)
+        self.assertIn('--slot-w:100.000000%', next(i for i in items if i['tipo'] == 'bloque')['timeline_css'])
+        self.assertNotContains(r, 'timeline-overlay-propuesta')
+        self.assertEqual(TareaAgendaEGES.objects.count(), tareas_antes)
+
+    def test_propuestas_solapadas_entre_si_se_agrupan_sin_datos_personales(self):
+        usuarios = get_user_model()
+        autora = usuarios.objects.create_user(username='autora_confidencial', perfil_completo=True)
+        lector = usuarios.objects.create_user(
+            username='lector_grilla', rol='medico_residente', anio_residencia='R1', perfil_completo=True,
+        )
+        sala = Consultorio.objects.create(nombre='Sala cruces')
+        fecha = timezone.localdate() + timedelta(days=3)
+        for inicio, fin in ((time(9), time(10)), (time(9, 30), time(11))):
+            PropuestaBloqueResidencia.objects.create(
+                consultorio=sala, solicitada_por=autora, fecha=fecha, inicio=inicio, fin=fin,
+                frecuencia='UNICA', practica='ECO_GENERAL',
+            )
+        self.client.force_login(lector)
+        with patch('consultorios.views.feriados_en_periodo', return_value=([], [])):
+            respuesta = self.client.get(reverse('consultorios:grilla_semanal'), {'fecha': fecha.isoformat()})
+        celda = respuesta.context['grilla'][0]['dias'][fecha.weekday()]
+        self.assertEqual(len(celda['propuestas_con_cruce']), 2)
+        self.assertContains(respuesta, '09:00–10:00 · Pendiente de aprobación')
+        self.assertContains(respuesta, '09:30–11:00 · Pendiente de aprobación')
+        self.assertNotContains(respuesta, 'autora_confidencial')
+        self.assertNotContains(respuesta, 'timeline-overlay-propuesta')
+        self.assertFalse(BloqueHorario.objects.exists())
+        self.assertFalse(TareaAgendaEGES.objects.exists())
+
+    def test_pendientes_en_hueco_y_con_cruce_conservan_geometria_base(self):
+        usuarios = get_user_model()
+        jefe = usuarios.objects.create_superuser(username='geometria_jefe', password=None, perfil_completo=True)
+        sala = Consultorio.objects.create(nombre='Sala geometría')
+        fecha = timezone.localdate() + timedelta(days=3)
+        BloqueHorario.objects.create(
+            consultorio=sala, dia_semana=fecha.weekday(), fecha_inicio_vigencia=fecha,
+            hora_inicio=time(10), hora_fin=time(12), tipo_titular='R2',
+        )
+        tareas_antes = TareaAgendaEGES.objects.count()
+        self.client.force_login(jefe)
+        url = reverse('consultorios:grilla_semanal')
+        with patch('consultorios.views.feriados_en_periodo', return_value=([], [])):
+            antes = self.client.get(url, {'fecha': fecha.isoformat(), 'libres': '1'})
+            for inicio, fin in ((time(8, 30), time(9, 30)), (time(9, 35), time(9, 40)),
+                                (time(10, 15), time(10, 20))):
+                PropuestaBloqueResidencia.objects.create(
+                    consultorio=sala, solicitada_por=jefe, fecha=fecha, inicio=inicio, fin=fin,
+                    frecuencia='UNICA', practica='ECO_GENERAL',
+                )
+            despues = self.client.get(url, {'fecha': fecha.isoformat(), 'libres': '1'})
+        antes_items = antes.context['grilla'][0]['dias'][fecha.weekday()]['items_temporales']
+        despues_items = despues.context['grilla'][0]['dias'][fecha.weekday()]['items_temporales']
+        self.assertEqual(
+            [i['timeline_css'] for i in antes_items],
+            [i['timeline_css'] for i in despues_items if i['tipo'] != 'propuesta'],
+        )
+        self.assertEqual(antes.context['timeline'], despues.context['timeline'])
+        propuestas = [i for i in despues_items if i['tipo'] == 'propuesta']
+        self.assertEqual(sum(bool(i['hay_cruce']) for i in propuestas), 1)
+        self.assertEqual(despues.content.count(b'timeline-overlay-propuesta'), 2)
+        for item in propuestas:
+            if not item['hay_cruce']:
+                self.assertIn('--slot-x:0.000000%;--slot-w:100.000000%', item['timeline_css'])
+        self.assertContains(despues, f'{fecha.isoformat()} · 10:15–10:20 · Pendiente de aprobación')
+        self.assertContains(despues, f'{fecha.isoformat()} · 09:35–09:40 · Pendiente de aprobación. Franja breve')
+        self.assertEqual(TareaAgendaEGES.objects.count(), tareas_antes)
+
+    def test_pendiente_fuera_de_eje_se_informa_sin_extender_la_grilla(self):
+        usuario = get_user_model().objects.create_superuser(username='fuera_eje', password=None)
+        sala = Consultorio.objects.create(nombre='Sala eje')
+        fecha = timezone.localdate() + timedelta(days=3)
+        PropuestaBloqueResidencia.objects.create(
+            consultorio=sala, solicitada_por=usuario, fecha=fecha, inicio=time(7, 30), fin=time(8, 30),
+            frecuencia='UNICA', practica='ECO_GENERAL',
+        )
+        self.client.force_login(usuario)
+        with patch('consultorios.views.feriados_en_periodo', return_value=([], [])):
+            respuesta = self.client.get(reverse('consultorios:grilla_semanal'), {'fecha': fecha.isoformat()})
+        self.assertContains(respuesta, f'{fecha.isoformat()} · 07:30–08:30 · Pendiente de aprobación. Fuera del eje horario visible')
+        self.assertNotContains(respuesta, 'timeline-overlay-propuesta')
+        self.assertEqual(respuesta.context['timeline']['marcas'][0]['label'], '08:00')
+
+    def test_pendiente_que_cubre_hueco_conserva_acceso_a_seleccion(self):
+        usuario = get_user_model().objects.create_superuser(username='hueco_cubierto', password=None)
+        sala = Consultorio.objects.create(nombre='Sala hueco cubierto')
+        fecha = timezone.localdate() + timedelta(days=3)
+        BloqueHorario.objects.create(
+            consultorio=sala, dia_semana=fecha.weekday(), fecha_inicio_vigencia=fecha,
+            hora_inicio=time(10), hora_fin=time(12), tipo_titular='R2',
+        )
+        PropuestaBloqueResidencia.objects.create(
+            consultorio=sala, solicitada_por=usuario, fecha=fecha, inicio=time(8), fin=time(10),
+            frecuencia='UNICA', practica='ECO_GENERAL',
+        )
+        self.client.force_login(usuario)
+        with patch('consultorios.views.feriados_en_periodo', return_value=([], [])):
+            respuesta = self.client.get(reverse('consultorios:grilla_semanal'), {
+                'fecha': fecha.isoformat(), 'libres': '1',
+            })
+        self.assertContains(respuesta, 'data-abrir-hueco')
+        self.assertContains(respuesta, (
+            f"{reverse('consultorios:residencia_proponer')}?sala={sala.pk}&amp;"
+            f"fecha={fecha.isoformat()}&amp;inicio=08:00&amp;fin=10:00"
+        ))
+        items = respuesta.context['grilla'][0]['dias'][fecha.weekday()]['items_temporales']
+        self.assertTrue(next(i for i in items if i['tipo'] == 'propuesta')['tiene_hueco'])
+
+    def test_accion_de_propuesta_en_franja_libre_reutiliza_formulario_y_respeta_roles(self):
+        usuarios = get_user_model()
+        referente = usuarios.objects.create_user(
+            username='ref_menu_qa', rol='medico_residente', anio_residencia='R4', perfil_completo=True,
+        )
+        referente.groups.add(Group.objects.get(name=GRUPO_REFERENTE_CONSULTORIOS))
+        residente = usuarios.objects.create_user(
+            username='r2_menu_qa', rol='medico_residente', anio_residencia='R2', perfil_completo=True,
+        )
+        jefe = usuarios.objects.create_superuser(username='jefe_menu_qa', password=None, perfil_completo=True)
+        sala = Consultorio.objects.create(nombre='Sala menú QA')
+        fecha = timezone.localdate() + timedelta(days=5)
+        url = reverse('consultorios:grilla_semanal')
+        self.client.force_login(referente)
+        with patch('consultorios.views.feriados_en_periodo', return_value=([], [])):
+            respuesta = self.client.get(url, {'fecha': fecha.isoformat(), 'residentes': '1'})
+        enlace = (
+            f"{reverse('consultorios:residencia_proponer')}?sala={sala.pk}&amp;"
+            f"fecha={fecha.isoformat()}&amp;inicio=08:00&amp;fin=20:00"
+        )
+        self.assertContains(respuesta, 'Proponer para residencia')
+        self.assertContains(respuesta, enlace)
+        formulario = self.client.get(reverse('consultorios:residencia_proponer'), {
+            'sala': sala.pk, 'fecha': fecha.isoformat(), 'inicio': '08:00', 'fin': '20:00',
+        })
+        self.assertEqual(formulario.context['form'].initial, {
+            'consultorio': str(sala.pk), 'fecha': fecha.isoformat(), 'inicio': '08:00', 'fin': '20:00',
+        })
+        for usuario in (residente, jefe):
+            self.client.force_login(usuario)
+            with patch('consultorios.views.feriados_en_periodo', return_value=([], [])):
+                respuesta = self.client.get(url, {'fecha': fecha.isoformat(), 'libres': '1'})
+            if usuario == jefe:
+                self.assertContains(respuesta, 'Proponer para residencia')
+                self.assertContains(respuesta, 'Crear bloque aquí')
+            else:
+                self.assertNotContains(respuesta, 'Proponer para residencia')
+
     def test_franjas_libres_no_ignoran_una_agenda_oculta(self):
         usuarios = get_user_model()
         referente = usuarios.objects.create_user(

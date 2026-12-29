@@ -26,12 +26,96 @@
       </div>
       <div class="flex flex-wrap gap-2">
         {% if admin_residencia %}
-          <a href="#publicar-franjas" class="inline-flex items-center gap-2 rounded-lg border border-white/30 bg-white/20 px-4 py-2 text-sm font-semibold text-white hover:bg-white/30"><i class="fas fa-plus" aria-hidden="true"></i> Publicar franjas</a>
+          <a href="#publicar-franjas" class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-white/30 bg-white/20 px-4 py-2 text-sm font-semibold text-white hover:bg-white/30 sm:w-auto"><i class="fas fa-plus" aria-hidden="true"></i> Publicar franjas</a>
         {% endif %}
-        <a href="{% url 'consultorios:grilla_semanal' %}" class="inline-flex items-center gap-2 rounded-lg border border-white/30 bg-white/20 px-4 py-2 text-sm font-semibold text-white hover:bg-white/30"><i class="fas fa-calendar-alt" aria-hidden="true"></i> Grilla semanal</a>
+        <a href="{% url 'consultorios:grilla_semanal' %}" class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-white/30 bg-white/20 px-4 py-2 text-sm font-semibold text-white hover:bg-white/30 sm:w-auto"><i class="fas fa-calendar-alt" aria-hidden="true"></i> Grilla semanal</a>
       </div>
     </div>
   </header>
+
+  <section class="rounded-xl border border-gray-200 bg-white shadow-sm" aria-labelledby="plan-mensual">
+    <div class="flex flex-wrap items-end justify-between gap-3 border-b border-gray-100 px-4 py-4 sm:px-5">
+      <div>
+        <h2 id="plan-mensual" class="text-lg font-semibold text-gray-900">Reservas aprobadas por fecha</h2>
+        <p class="mt-1 text-sm text-gray-600">Cada nombre corresponde solo a esa fecha; la reserva recurrente conserva su horario y prioridad.</p>
+      </div>
+      <form method="get" class="residencia-campos flex items-end gap-2">
+        <label class="text-sm font-semibold text-gray-800">Mes
+          <input type="month" name="mes" value="{{ mes_plan|date:'Y-m' }}">
+        </label>
+        <button class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50">Ver mes</button>
+      </form>
+    </div>
+    <div class="divide-y divide-gray-100">
+      {% for fila in plan_mensual %}
+        <article class="space-y-3 px-4 py-4 sm:px-5">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 class="font-semibold text-gray-900">{{ fila.bloque.consultorio }}</h3>
+              <p class="text-sm text-gray-700">{{ fila.fecha|date:"d/m/Y" }} · {{ fila.bloque.hora_inicio|time:"H:i" }} a {{ fila.bloque.hora_fin|time:"H:i" }}</p>
+              <p class="text-xs text-gray-600">{{ fila.bloque.get_tipo_actividad_display }} · {{ fila.bloque.get_prioridad_residencia_display }} · {% if fila.anio %}R{{ fila.anio }}{% else %}Sin año asignado{% endif %}</p>
+            </div>
+            <span class="rounded-full px-3 py-1 text-xs font-semibold {% if fila.franja.estado == 'SIN_COBERTURA' %}bg-amber-100 text-amber-900{% else %}bg-teal-100 text-teal-800{% endif %}">
+              {% if fila.franja.estado == 'SIN_COBERTURA' %}Pendiente de cobertura{% elif fila.franja.residente_nominal_id %}Asignado: {{ fila.franja.residente_nominal.get_full_name|default:fila.franja.residente_nominal.username }}{% else %}Por asignar{% endif %}
+            </span>
+          </div>
+          <a class="text-sm font-semibold text-teal-800 underline" href="{% url 'consultorios:grilla_semanal' %}?fecha={{ fila.fecha|date:'Y-m-d' }}&amp;consultorio={{ fila.bloque.consultorio_id }}&amp;focus_bloque={{ fila.bloque.pk }}#bloque-{{ fila.bloque.pk }}">Ver en grilla</a>
+          {% if not fila.vigente %}
+            <p class="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">La reserva cambió, fue cancelada o tiene una ausencia. Revisá esta ocurrencia antes de operarla.</p>
+          {% elif fila.editable and gestiona_residencia %}
+            {% if not fila.anio %}
+              <form method="post" action="{% url 'consultorios:residencia_plan_accion' fila.propuesta.pk %}" class="residencia-campos flex flex-wrap items-end gap-2">
+                {% csrf_token %}
+                <input type="hidden" name="fecha" value="{{ fila.fecha|date:'Y-m-d' }}">
+                <label class="text-sm font-semibold text-gray-800">Distribuir al año
+                  <select name="anio" required><option value="">Elegí el año</option><option value="1">R1</option><option value="2">R2</option><option value="3">R3</option><option value="4">R4</option></select>
+                </label>
+                <button name="accion" value="distribuir" class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50">Distribuir</button>
+              </form>
+            {% else %}
+              <form method="post" action="{% url 'consultorios:residencia_plan_accion' fila.propuesta.pk %}" class="residencia-campos flex flex-wrap items-end gap-2">
+                {% csrf_token %}
+                <input type="hidden" name="fecha" value="{{ fila.fecha|date:'Y-m-d' }}">
+                <label class="text-sm font-semibold text-gray-800">Residente R{{ fila.anio }}
+                  <select name="residente" required>
+                    <option value="">Elegí un residente</option>
+                    {% for r in fila.candidatos %}<option value="{{ r.pk }}"{% if fila.franja.estado != 'SIN_COBERTURA' and fila.franja.residente_nominal_id == r.pk %} selected{% endif %}>{{ r.get_full_name|default:r.username }}</option>{% endfor %}
+                  </select>
+                </label>
+                <button name="accion" value="asignar" class="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800">{% if fila.franja.estado == 'SIN_COBERTURA' %}Asignar cobertura{% elif fila.franja.residente_nominal_id %}Cambiar nombre{% else %}Confirmar nombre{% endif %}</button>
+              </form>
+              {% if not fila.propuesta.anio and fila.franja and not fila.franja.residente_nominal_id %}
+                <form method="post" action="{% url 'consultorios:residencia_plan_accion' fila.propuesta.pk %}" class="residencia-campos flex flex-wrap items-end gap-2">
+                  {% csrf_token %}
+                  <input type="hidden" name="fecha" value="{{ fila.fecha|date:'Y-m-d' }}">
+                  <label class="text-sm font-semibold text-gray-800">Cambiar año
+                    <select name="anio" required><option value="1"{% if fila.anio == 1 %} selected{% endif %}>R1</option><option value="2"{% if fila.anio == 2 %} selected{% endif %}>R2</option><option value="3"{% if fila.anio == 3 %} selected{% endif %}>R3</option><option value="4"{% if fila.anio == 4 %} selected{% endif %}>R4</option></select>
+                  </label>
+                  <button name="accion" value="distribuir" class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50">Actualizar año</button>
+                </form>
+              {% endif %}
+            {% endif %}
+          {% elif fila.puede_tomar %}
+            <form method="post" action="{% url 'consultorios:residencia_plan_accion' fila.propuesta.pk %}">
+              {% csrf_token %}
+              <input type="hidden" name="fecha" value="{{ fila.fecha|date:'Y-m-d' }}">
+              <button name="accion" value="tomar" class="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800">Tomar esta fecha</button>
+            </form>
+          {% endif %}
+          {% if fila.franja.historial and gestiona_residencia %}
+            <details class="text-sm text-gray-600">
+              <summary class="cursor-pointer font-semibold">Historial de la ocurrencia</summary>
+              <ul class="mt-2 space-y-1">
+                {% for evento in fila.franja.historial %}<li>{{ evento.fecha|slice:":10" }} · {{ evento.usuario }} · {{ evento.accion }}{% if evento.anio %} · R{{ evento.anio }}{% endif %}{% if evento.residente %} · {{ evento.residente }}{% endif %}</li>{% endfor %}
+              </ul>
+            </details>
+          {% endif %}
+        </article>
+      {% empty %}
+        <p class="p-5 text-sm text-gray-600">No hay reservas aprobadas para mostrar en este mes.</p>
+      {% endfor %}
+    </div>
+  </section>
 
   {% if admin_residencia %}
     <section id="publicar-franjas" class="rounded-xl border border-gray-200 bg-white shadow-sm" aria-labelledby="publicar-residencia">
@@ -51,16 +135,16 @@
             {{ form.non_field_errors }}{{ form.ausencia_origen.errors }}
           </div>
         {% endif %}
-        <fieldset>
-          <legend class="mb-3 text-sm font-semibold text-gray-900"><i class="fas fa-clipboard-list mr-1 text-teal-700" aria-hidden="true"></i> Tanda y práctica</legend>
+        <fieldset class="rounded-xl border border-gray-200 bg-gray-50 p-4">
+          <legend class="px-1 text-sm font-semibold text-gray-900"><i class="fas fa-clipboard-list mr-2 text-teal-700" aria-hidden="true"></i>Tanda y práctica</legend>
           <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {% include 'consultorios/_campo_buscar_franjas.html' with campo=form.titulo %}
             {% include 'consultorios/_campo_buscar_franjas.html' with campo=form.consultorio %}
             {% include 'consultorios/_campo_buscar_franjas.html' with campo=form.practica %}
           </div>
         </fieldset>
-        <fieldset class="border-t border-gray-100 pt-4">
-          <legend class="pr-2 text-sm font-semibold text-gray-900"><i class="fas fa-clock mr-1 text-teal-700" aria-hidden="true"></i> Fechas y horario</legend>
+        <fieldset class="rounded-xl border border-gray-200 bg-gray-50 p-4">
+          <legend class="px-1 text-sm font-semibold text-gray-900"><i class="fas fa-clock mr-2 text-teal-700" aria-hidden="true"></i>Fechas y horario</legend>
           <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {% include 'consultorios/_campo_buscar_franjas.html' with campo=form.fecha %}
             {% include 'consultorios/_campo_buscar_franjas.html' with campo=form.ultima %}
@@ -113,7 +197,7 @@
               {% if f.bloque or f.agenda_extra or f.cobertura_nominal %}
                 <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
                   <p><strong>Asignado a:</strong> {% if f.bloque %}{{ f.bloque.nombre_profesional }}{% elif f.agenda_extra %}{{ f.agenda_extra.profesional_interno.get_full_name|default:f.agenda_extra.profesional_interno.username }}{% else %}{{ f.cobertura_nominal.get_full_name|default:f.cobertura_nominal.username }}{% endif %}</p>
-                  <a class="font-semibold underline" href="{% url 'consultorios:grilla_semanal' %}?fecha={{ f.fecha|date:'Y-m-d' }}{% if f.bloque %}#bloque-{{ f.bloque_id }}{% elif f.cobertura_nominal %}#bloque-{{ f.ausencia_origen.bloque_id }}{% endif %}">Ver en grilla</a>
+                  <a class="font-semibold underline" href="{% url 'consultorios:grilla_semanal' %}?fecha={{ f.fecha|date:'Y-m-d' }}&amp;consultorio={{ f.consultorio_id }}{% if f.bloque %}&amp;focus_bloque={{ f.bloque_id }}#bloque-{{ f.bloque_id }}{% elif f.cobertura_nominal %}&amp;focus_bloque={{ f.ausencia_origen.bloque_id }}#bloque-{{ f.ausencia_origen.bloque_id }}{% endif %}">{% if f.agenda_extra %}Ver semana en grilla{% else %}Ver en grilla{% endif %}</a>
                 </div>
               {% endif %}
               {% if f.puede_tomar %}

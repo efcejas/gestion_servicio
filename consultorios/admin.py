@@ -387,6 +387,10 @@ class AusenciaCoberturaAdmin(admin.ModelAdmin):
     ]
     readonly_fields = ['fecha_creacion', 'fecha_modificacion']
 
+    def save_model(self, request, obj, form, change):
+        obj._actor_ausencia = request.user
+        super().save_model(request, obj, form, change)
+
     fieldsets = (
         ('Evento', {
             'fields': ('bloque', 'fecha_ausencia', 'estado', 'motivo', 'detalle_motivo')
@@ -433,6 +437,23 @@ class TareaAgendaEGESAdmin(admin.ModelAdmin):
         'notas',
     ]
     readonly_fields = ['fecha_creacion', 'fecha_ejecucion', 'ejecutado_por']
+
+    def get_object(self, request, object_id, from_field=None):
+        obj = super().get_object(request, object_id, from_field)
+        if obj is not None and request.method == 'POST':
+            return self.get_queryset(request).select_for_update().get(pk=obj.pk)
+        return obj
+
+    def get_readonly_fields(self, request, obj=None):
+        fields = super().get_readonly_fields(request, obj)
+        if obj:
+            from .residencia_models import FranjaResidencia
+            if FranjaResidencia.objects.filter(propuesta_aprobada__isnull=False, tarea_eges=obj).exists():
+                return [*fields, 'accion', 'origen', 'consultorio', 'notas',
+                        'profesional_interno', 'profesional_externo', 'fecha_afectada',
+                        'fecha_desde', 'fecha_hasta', 'hora_inicio', 'hora_fin',
+                        'estado', 'notas_ejecucion', 'creado_por']
+        return fields
 
     fieldsets = (
         ('Tarea', {

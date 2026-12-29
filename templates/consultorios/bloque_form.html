@@ -13,7 +13,7 @@
         <p class="mt-1 text-emerald-100">Configuración operativa de lista, cobertura y disponibilidad.</p>
       </div>
         <a href="{{ next_url }}"
-           class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white/20 hover:bg-white/30 text-white text-sm font-medium border border-white/30 transition">
+           class="inline-flex w-full items-center justify-center gap-2 px-4 py-2 rounded-lg bg-white/20 hover:bg-white/30 text-white text-sm font-medium border border-white/30 transition sm:w-auto">
           <i class="fas fa-arrow-left" aria-hidden="true"></i> Volver
         </a>
     </div>
@@ -64,19 +64,9 @@
 
         <div class="{% if object %}space-y-7{% else %}space-y-4{% endif %}">
         <!-- Sección: Horario y lugar -->
-        {% if object %}
-        <div class="bg-white border border-gray-100 rounded-xl shadow-sm mb-6">
-          <div class="px-6 py-4 border-b border-gray-100 flex items-center gap-2">
-            <div class="p-2 bg-blue-100 rounded-lg text-blue-600">
-              <i class="fas fa-clock text-sm" aria-hidden="true"></i>
-            </div>
-            <h2 class="text-sm font-semibold text-gray-800">Horario y vigencia</h2>
-          </div>
-        {% else %}
         <fieldset class="rounded-lg border border-gray-200 bg-gray-50 p-4">
           <legend class="px-1 text-sm font-semibold text-gray-900"><i class="fas fa-clock mr-2 text-blue-600" aria-hidden="true"></i>Horario y vigencia</legend>
-        {% endif %}
-          <div class="{% if object %}p-6 grid grid-cols-2 gap-4{% else %}grid grid-cols-1 gap-4 sm:grid-cols-2{% endif %}">
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label class="block text-sm font-semibold text-gray-700 mb-1">Día de semana</label>
               {{ form.dia_semana }}
@@ -130,22 +120,12 @@
               {% if form.consultorio.errors %}<p class="text-xs text-red-600 mt-1">{{ form.consultorio.errors.0 }}</p>{% endif %}
             </div>
           </div>
-        {% if object %}</div>{% else %}</fieldset>{% endif %}
+        </fieldset>
 
         <!-- Sección: Profesional y equipo -->
-        {% if object %}
-        <div class="bg-white border border-gray-100 rounded-xl shadow-sm mb-6">
-          <div class="px-6 py-4 border-b border-gray-100 flex items-center gap-2">
-            <div class="p-2 bg-purple-100 rounded-lg text-purple-600">
-              <i class="fas fa-user-md text-sm" aria-hidden="true"></i>
-            </div>
-            <h2 class="text-sm font-semibold text-gray-800">Profesional y equipo</h2>
-          </div>
-        {% else %}
         <fieldset class="rounded-lg border border-gray-200 bg-gray-50 p-4">
           <legend class="px-1 text-sm font-semibold text-gray-900"><i class="fas fa-user-md mr-2 text-purple-600" aria-hidden="true"></i>Profesional y equipo</legend>
-        {% endif %}
-          <div class="{% if object %}p-6 grid grid-cols-2 gap-4{% else %}grid grid-cols-1 gap-4 sm:grid-cols-2{% endif %}">
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label class="block text-sm font-semibold text-gray-700 mb-1">Tipo de titular</label>
               {{ form.tipo_titular }}
@@ -181,22 +161,12 @@
               {% if form.estado.errors %}<p class="text-xs text-red-600 mt-1">{{ form.estado.errors.0 }}</p>{% endif %}
             </div>
           </div>
-        {% if object %}</div>{% else %}</fieldset>{% endif %}
+        </fieldset>
 
         <!-- Sección: Tipo de actividad y lista -->
-        {% if object %}
-        <div class="bg-white border border-gray-100 rounded-xl shadow-sm mb-6">
-          <div class="px-6 py-4 border-b border-gray-100 flex items-center gap-2">
-            <div class="p-2 bg-teal-100 rounded-lg text-teal-600">
-              <i class="fas fa-list-ul text-sm" aria-hidden="true"></i>
-            </div>
-            <h2 class="text-sm font-semibold text-gray-800">Actividad y lista</h2>
-          </div>
-        {% else %}
         <fieldset class="rounded-lg border border-gray-200 bg-gray-50 p-4">
           <legend class="px-1 text-sm font-semibold text-gray-900"><i class="fas fa-list-ul mr-2 text-teal-600" aria-hidden="true"></i>Actividad y lista</legend>
-        {% endif %}
-          <div class="{% if object %}p-6 grid grid-cols-2 gap-4{% else %}grid grid-cols-1 gap-4 sm:grid-cols-2{% endif %}">
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label class="block text-sm font-semibold text-gray-700 mb-1">Tipo de actividad</label>
               {{ form.tipo_actividad }}
@@ -214,22 +184,12 @@
               {{ form.competencia_requerida }}
             </div>
           </div>
-        {% if object %}</div>{% else %}</fieldset>{% endif %}
+        </fieldset>
 
         <!-- Sección: Cobertura y vigencia -->
-        {% if object %}
-        <div class="bg-white border border-gray-100 rounded-xl shadow-sm mb-6">
-          <div class="px-6 py-4 border-b border-gray-100 flex items-center gap-2">
-            <div class="p-2 bg-amber-100 rounded-lg text-amber-600">
-              <i class="fas fa-shield-alt text-sm" aria-hidden="true"></i>
-            </div>
-            <h2 class="text-sm font-semibold text-gray-800">Cobertura y vigencia</h2>
-          </div>
-        {% else %}
         <fieldset class="rounded-lg border border-gray-200 bg-gray-50 p-4">
           <legend class="px-1 text-sm font-semibold text-gray-900"><i class="fas fa-shield-alt mr-2 text-amber-600" aria-hidden="true"></i>Cobertura y vigencia</legend>
-        {% endif %}
-          <div class="{% if object %}p-6 grid grid-cols-2 gap-4{% else %}grid grid-cols-1 gap-4 sm:grid-cols-2{% endif %}">
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div class="{% if object %}col-span-2{% else %}sm:col-span-2{% endif %}">
               <label class="inline-flex items-center gap-2 text-sm font-semibold text-gray-700 cursor-pointer">
                 {{ form.permite_cobertura_residente }}
@@ -237,25 +197,15 @@
               </label>
             </div>
           </div>
-        {% if object %}</div>{% else %}</fieldset>{% endif %}
+        </fieldset>
 
         <!-- Sección: Observaciones -->
-        {% if object %}
-        <div class="bg-white border border-gray-100 rounded-xl shadow-sm mb-6">
-          <div class="px-6 py-4 border-b border-gray-100 flex items-center gap-2">
-            <div class="p-2 bg-gray-100 rounded-lg text-gray-500">
-              <i class="fas fa-sticky-note text-sm" aria-hidden="true"></i>
-            </div>
-            <h2 class="text-sm font-semibold text-gray-800">Observaciones</h2>
-          </div>
-        {% else %}
         <fieldset class="rounded-lg border border-gray-200 bg-gray-50 p-4">
           <legend class="px-1 text-sm font-semibold text-gray-900"><i class="fas fa-sticky-note mr-2 text-gray-500" aria-hidden="true"></i>Observaciones</legend>
-        {% endif %}
-          <div{% if object %} class="p-6"{% endif %}>
+          <div>
             {{ form.observaciones }}
           </div>
-        {% if object %}</div>{% else %}</fieldset>{% endif %}
+        </fieldset>
 
         <!-- Acciones -->
         <div class="flex {% if not object %}flex-wrap {% endif %}items-center gap-3 pt-3">
