@@ -27,7 +27,7 @@
         <h1 class="mt-1 text-3xl font-bold">{% if bloque %}Proponer cambio de horario{% else %}Proponer bloque de residencia{% endif %}</h1>
         <p class="mt-1 text-sm text-emerald-100">{% if bloque %}{{ bloque.consultorio }} · {{ bloque.get_dia_semana_display }} · {{ bloque.get_tipo_titular_display }}{% else %}Completá los datos de la franja que querés proponer.{% endif %}</p>
       </div>
-      <a class="inline-flex items-center gap-2 rounded-lg border border-white/30 bg-white/20 px-4 py-2 text-sm font-semibold text-white hover:bg-white/30"
+      <a class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-white/30 bg-white/20 px-4 py-2 text-sm font-semibold text-white hover:bg-white/30 sm:w-auto"
          href="{% url 'consultorios:grilla_semanal' %}">
         <i class="fas fa-arrow-left" aria-hidden="true"></i> Volver a la grilla
       </a>
@@ -62,41 +62,43 @@
     {% endif %}
   </aside>
 
-  <form class="residencia-propuesta-campos w-full min-w-0 space-y-4" method="post">
+  <form class="residencia-propuesta-campos w-full min-w-0 rounded-xl border border-gray-200 bg-white p-5 shadow-sm" method="post">
     {% csrf_token %}
     {% for campo in form.hidden_fields %}{{ campo }}{% endfor %}
-    <section class="rounded-xl border border-gray-100 bg-white shadow-sm" aria-labelledby="propuesta-horario">
-      <div class="flex items-center gap-2 border-b border-gray-100 px-5 py-4">
-        <span class="rounded-lg bg-blue-100 p-2 text-blue-700"><i class="fas fa-clock text-sm" aria-hidden="true"></i></span>
-        <h2 id="propuesta-horario" class="text-sm font-semibold text-gray-800">Horario y fecha</h2>
-      </div>
-      <div class="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3">
+    <div class="space-y-4">
+    <fieldset class="rounded-xl border border-gray-200 bg-gray-50 p-4" aria-labelledby="propuesta-horario">
+      <legend id="propuesta-horario" class="px-1 text-sm font-semibold text-gray-900">
+        <i class="fas fa-clock mr-2 text-blue-600" aria-hidden="true"></i>Horario y fecha
+      </legend>
+      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {% for campo in form.visible_fields %}
-          {% if campo.name == 'fecha' or campo.name == 'inicio' or campo.name == 'fin' %}
+          {% if campo.name == 'fecha' or campo.name == 'inicio' or campo.name == 'fin' or campo.name == 'frecuencia' or campo.name == 'fecha_fin' %}
             {% include 'consultorios/_campo_buscar_franjas.html' %}
           {% endif %}
         {% endfor %}
       </div>
-    </section>
+    </fieldset>
     {% if form.consultorio or form.anio or form.practica %}
-      <section class="rounded-xl border border-gray-100 bg-white shadow-sm" aria-labelledby="propuesta-destino">
-        <div class="flex items-center gap-2 border-b border-gray-100 px-5 py-4">
-          <span class="rounded-lg bg-violet-100 p-2 text-violet-700"><i class="fas fa-door-open text-sm" aria-hidden="true"></i></span>
-          <h2 id="propuesta-destino" class="text-sm font-semibold text-gray-800">Consultorio y residencia</h2>
-        </div>
-        <div class="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3">
+      <fieldset class="rounded-xl border border-gray-200 bg-gray-50 p-4" aria-labelledby="propuesta-destino">
+        <legend id="propuesta-destino" class="px-1 text-sm font-semibold text-gray-900">
+          <i class="fas fa-door-open mr-2 text-violet-600" aria-hidden="true"></i>Consultorio y residencia
+        </legend>
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {% for campo in form.visible_fields %}
-            {% if campo.name != 'fecha' and campo.name != 'inicio' and campo.name != 'fin' %}
+            {% if campo.name != 'fecha' and campo.name != 'inicio' and campo.name != 'fin' and campo.name != 'frecuencia' and campo.name != 'fecha_fin' %}
               {% include 'consultorios/_campo_buscar_franjas.html' %}
             {% endif %}
           {% endfor %}
         </div>
-      </section>
+      </fieldset>
     {% endif %}
     <div class="flex flex-wrap items-center gap-3 border-t border-gray-200 pt-4">
-      <button class="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800" type="submit">Enviar para aprobación</button>
-      <a class="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
-         href="{% url 'consultorios:grilla_semanal' %}">Cancelar</a>
+      <button class="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800" type="submit">
+        <i class="fas fa-paper-plane" aria-hidden="true"></i> Enviar para aprobación
+      </button>
+      <a class="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+         href="{% url 'consultorios:grilla_semanal' %}"><i class="fas fa-arrow-left" aria-hidden="true"></i> Cancelar</a>
+    </div>
     </div>
   </form>
 </div>

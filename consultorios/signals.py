@@ -201,6 +201,8 @@ def ausencia_post_save(sender, instance, created, **kwargs):
     """
     bloque = instance.bloque
 
+    if created and (instance.estado == EstadoAusenciaCobertura.CANCELADA or instance.archivado_prueba_en):
+        return
     if created:
         # Ausencia recién reportada sin cobertura aún
         _crear_tarea(
@@ -224,6 +226,28 @@ def ausencia_post_save(sender, instance, created, **kwargs):
 
     estado_anterior = previo['estado']
     estado_nuevo = instance.estado
+
+    if (estado_anterior == EstadoAusenciaCobertura.CANCELADA
+            and estado_nuevo in (EstadoAusenciaCobertura.REPORTADA, EstadoAusenciaCobertura.PROPUESTA,
+                                 EstadoAusenciaCobertura.SIN_COBERTURA)
+            and not instance.archivado_prueba_en):
+        pendiente = TareaAgendaEGES.objects.filter(
+            accion=AccionEGES.DESHABILITAR, origen=OrigenTareaEGES.AUSENCIA_SIN_COBERTURA,
+            estado=EstadoTareaEGES.PENDIENTE, archivado_prueba_en__isnull=True,
+            consultorio=bloque.consultorio, fecha_afectada=instance.fecha_ausencia,
+            hora_inicio=bloque.hora_inicio, hora_fin=bloque.hora_fin,
+            profesional_interno=instance.profesional_ausente_interno or bloque.profesional_interno,
+            profesional_externo=instance.profesional_ausente_externo or bloque.profesional_externo,
+        ).exists()
+        if not pendiente:
+            _crear_tarea(
+                accion=AccionEGES.DESHABILITAR,
+                origen=OrigenTareaEGES.AUSENCIA_SIN_COBERTURA,
+                bloque=bloque, fecha_afectada=instance.fecha_ausencia,
+                notas='Ausencia reactivada. Revisar la agenda en EGeS hasta confirmar cobertura.',
+                profesional_interno=instance.profesional_ausente_interno,
+                profesional_externo=instance.profesional_ausente_externo,
+            )
 
     # Cobertura confirmada
     if (

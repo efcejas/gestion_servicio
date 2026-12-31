@@ -15,6 +15,8 @@
         <p class="mt-1 text-cyan-100">
           {% if total_pendientes %}
             {{ total_pendientes }} tarea{{ total_pendientes|pluralize }} pendiente{{ total_pendientes|pluralize }} de ejecución
+          {% elif tareas_suspendidas %}
+            Sin tareas ejecutables; hay tareas suspendidas para revisar.
           {% else %}
             Sin tareas pendientes — todo al día
           {% endif %}
@@ -39,13 +41,28 @@
     </div>
   {% endif %}
 
-  {% if not tareas %}
+  {% if tareas_suspendidas %}
+    <section class="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4" aria-labelledby="tareas-suspendidas">
+      <h2 id="tareas-suspendidas" class="font-semibold text-amber-900">Tareas suspendidas por ausencia</h2>
+      <ul class="mt-2 space-y-3 text-sm text-amber-950">
+        {% for tarea in tareas_suspendidas %}
+          <li>
+            <strong>{{ tarea.consultorio }} · {{ tarea.fecha_afectada|date:"d/m/Y" }} · {{ tarea.hora_inicio|time:"H:i" }}–{{ tarea.hora_fin|time:"H:i" }}</strong>
+            <span> · {{ tarea.nombre_profesional }}</span>
+            <p>{{ tarea.notas }}</p>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+
+  {% if not tareas and not tareas_suspendidas %}
     <div class="bg-white border border-gray-100 rounded-xl shadow-sm p-12 text-center">
       <i class="fa-solid fa-circle-check text-5xl text-green-400 mb-4"></i>
       <p class="text-xl font-semibold text-gray-700">Sin tareas pendientes</p>
       <p class="text-gray-400 mt-1">No hay tareas que requieran una acción en esta bandeja.</p>
     </div>
-  {% else %}
+  {% elif tareas %}
     {% include 'consultorios/_archivo_prueba_lote.html' with tipo_archivo='eges' %}
     {% for seccion in secciones %}
       {% if seccion.plegada %}
@@ -58,7 +75,7 @@
     <div class="space-y-3 mt-2">
       {% for tarea in seccion.items %}
         <div id="tarea-{{ tarea.pk }}" class="bg-white border border-gray-100 rounded-xl shadow-sm p-5{% if tarea.pk == eges_tarea_enfocada %} eges-tarea-enfocada{% endif %}">
-          <div class="flex items-start justify-between gap-4">
+          <div class="flex flex-wrap items-start justify-between gap-4 sm:flex-nowrap">
 
             <!-- Ícono de acción -->
             <div class="flex-shrink-0 mt-1">
@@ -121,6 +138,9 @@
               {% if tarea.notas %}
                 <p class="text-gray-400 text-xs mt-1 italic">{{ tarea.notas_para_bandeja }}</p>
               {% endif %}
+              {% if tarea.url_grilla_ocurrencia %}
+                <a class="mt-1 inline-block text-sm font-semibold text-teal-800 underline" href="{{ tarea.url_grilla_ocurrencia }}">Ver en grilla</a>
+              {% endif %}
 
               <p class="text-gray-400 text-xs mt-1">
                 Generada {{ tarea.fecha_creacion|date:"d/m/Y H:i" }}
@@ -129,10 +149,10 @@
             </div>
 
             <!-- Botón ejecutar -->
-            <div class="flex-shrink-0">
+            <div class="w-full flex-shrink-0 sm:w-auto">
               <button type="button"
-                      onclick="abrirModalEjecucion({{ tarea.pk }}, '{{ tarea.get_accion_display|escapejs }}', '{{ tarea.accion|escapejs }}')"
-                      class="inline-flex items-center gap-2 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white text-sm font-medium rounded-lg transition">
+                      onclick="abrirModalEjecucion({{ tarea.pk }}, '{{ tarea.get_accion_display|escapejs }}', '{{ tarea.accion|escapejs }}', '{{ tarea.profesional_interno_id|default_if_none:'' }}')"
+                      class="inline-flex w-full items-center justify-center gap-2 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white text-sm font-medium rounded-lg transition sm:w-auto">
                 <i class="fa-solid fa-check"></i> Ya lo hice en EGeS
               </button>
               {% include 'consultorios/_archivo_prueba_casilla.html' with objeto=tarea %}
@@ -159,6 +179,7 @@
 
       <form id="formEjecucion" method="post" action="">
         <input type="hidden" name="accion_vista" id="accionVista">
+        <input type="hidden" name="profesional_visto" id="profesionalVista">
         {% csrf_token %}
         <div class="mb-4">
           <label class="block text-sm font-medium text-gray-700 mb-1">
@@ -184,8 +205,9 @@
 </div>
 
 <script>
-  function abrirModalEjecucion(pk, accion, codigoAccion) {
+  function abrirModalEjecucion(pk, accion, codigoAccion, profesional) {
     document.getElementById('accionVista').value = codigoAccion;
+    document.getElementById('profesionalVista').value = profesional;
     document.getElementById('modalAccionLabel').textContent = accion;
     document.getElementById('formEjecucion').action = `/consultorios/eges/${pk}/ejecutada/`;
     document.getElementById('modalEjecucion').classList.remove('hidden');

@@ -93,8 +93,8 @@
                             {% endif %}
                         </div>
                         <div class="flex gap-2">
-                            {% if bloque.puede_editar_en_grilla %}
-                                <a href="{% url 'consultorios:bloque_crear' %}?consultorio={{ consultorio.pk }}&dia_semana={{ dia.dia_value }}"
+                            {% if puede_gestionar_bloques %}
+                                <a href="{% url 'consultorios:bloque_crear' %}?consultorio={{ consultorio.pk }}&amp;dia_semana={{ dia.dia_value }}&amp;next={{ request.get_full_path|urlencode }}"
                                      class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
                                     <i class="fas fa-plus"></i> Bloque
                                 </a>

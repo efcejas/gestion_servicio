@@ -1,20 +1,45 @@
 {% extends 'consultorios/base_consultorios.html' %}
 {% block modulo_title %}Editar horario de residencia{% endblock %}
 {% block modulo_content %}
-<div class="mx-auto max-w-3xl space-y-4">
-  <header class="rounded-xl bg-gradient-to-r from-teal-600 to-teal-800 p-5 text-white shadow-lg">
-    <h1 class="text-2xl font-bold">Editar horario de residencia</h1>
-    <p>{{ bloque.consultorio }} · {{ bloque.get_dia_semana_display }} · {{ bloque.get_tipo_titular_display }}</p>
-  </header>
-  <form class="space-y-4 rounded-xl border bg-white p-5" method="post">
-    {% csrf_token %}
-    {{ form.non_field_errors }}
-    <p>El cambio se aplica desde la fecha elegida a las próximas ocurrencias. Lo anterior queda igual.</p>
-    <div class="grid gap-3 sm:grid-cols-3">
-      {% for campo in form %}{% include 'consultorios/_campo_buscar_franjas.html' %}{% endfor %}
+<div class="w-full min-w-0 space-y-5">
+  <header class="rounded-xl bg-gradient-to-r from-teal-600 to-teal-800 p-5 text-white shadow-lg sm:p-6">
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <p class="text-sm font-semibold text-teal-100">Consultorios · Residencia</p>
+        <h1 class="mt-1 text-2xl font-bold sm:text-3xl"><i class="fas fa-clock mr-2" aria-hidden="true"></i>Editar horario de residencia</h1>
+        <p class="mt-2 text-sm text-teal-100">{{ bloque.consultorio }} · {{ bloque.get_dia_semana_display }} · {{ bloque.get_tipo_titular_display }}</p>
+      </div>
+      <a class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-white/30 bg-white/20 px-4 py-2 text-sm font-semibold text-white hover:bg-white/30 sm:w-auto"
+         href="{% url 'consultorios:grilla_semanal' %}">
+        <i class="fas fa-arrow-left" aria-hidden="true"></i> Volver a la grilla
+      </a>
     </div>
-    <button class="rounded-lg bg-teal-700 px-4 py-2 font-semibold text-white" type="submit">Guardar horario</button>
-    <a class="ml-3 text-teal-800 underline" href="{% url 'consultorios:grilla_semanal' %}">Volver a la grilla</a>
+  </header>
+  <form class="w-full min-w-0 space-y-5 rounded-xl border border-gray-200 bg-white p-5 shadow-sm" method="post">
+    {% csrf_token %}
+    {% if form.non_field_errors %}
+      <div class="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800" role="alert">
+        {{ form.non_field_errors }}
+      </div>
+    {% endif %}
+    <fieldset class="rounded-xl border border-gray-200 bg-gray-50 p-4">
+      <legend class="px-1 text-sm font-semibold text-gray-900">
+        <i class="fas fa-calendar-alt mr-2 text-teal-700" aria-hidden="true"></i>Fecha y horario
+      </legend>
+      <p class="mb-4 text-sm text-gray-600">El cambio se aplica desde la fecha elegida a las próximas ocurrencias. Lo anterior queda igual.</p>
+      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {% for campo in form.visible_fields %}{% include 'consultorios/_campo_buscar_franjas.html' %}{% endfor %}
+      </div>
+    </fieldset>
+    <div class="flex flex-wrap justify-end gap-3 border-t border-gray-200 pt-4">
+      <button class="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800" type="submit">
+        <i class="fas fa-save" aria-hidden="true"></i>Guardar horario
+      </button>
+      <a class="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+         href="{% url 'consultorios:grilla_semanal' %}">
+        <i class="fas fa-times" aria-hidden="true"></i>Cancelar
+      </a>
+    </div>
   </form>
 </div>
 {% endblock %}

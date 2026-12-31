@@ -209,6 +209,7 @@ class AusenciaResidente(models.Model):
         related_name='ausencias'
     )
     estado = models.CharField(max_length=20, choices=ESTADO_CHOICES, default='PENDIENTE')
+    cancelada = models.BooleanField(default=False)
     reportada_en = models.DateTimeField(auto_now_add=True)
     resuelta_por = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -228,6 +229,10 @@ class AusenciaResidente(models.Model):
             f"{self.residente.get_full_name()} - "
             f"{self.get_motivo_display()} ({self.fecha_inicio} → {self.fecha_fin})"
         )
+
+    def save(self, *args, **kwargs):
+        from consultorios.ausencias_sync import guardar_ausencia_guardias
+        return guardar_ausencia_guardias(self, super().save, *args, **kwargs)
 
     @property
     def documentos_respaldo(self):

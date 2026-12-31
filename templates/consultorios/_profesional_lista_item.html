@@ -1,0 +1,35 @@
+<article class="rounded-xl border border-gray-100 bg-white p-4 shadow-sm">
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0">
+      <h3 class="font-semibold text-gray-900">{{ nombre }}</h3>
+      <p class="mt-1 text-sm text-gray-600">
+        {% if tipo == 'interno' %}{{ persona.get_rol_display }}{% else %}{{ persona.get_categoria_display }}{% if persona.especialidad %} · {{ persona.especialidad }}{% endif %}{% endif %}
+      </p>
+      {% if tipo == 'externo' and persona.matricula %}<p class="mt-1 text-sm text-gray-600">Matrícula: {{ persona.matricula }}</p>{% endif %}
+      <p class="mt-1 text-sm text-gray-600">Bloques nominales: {{ persona.bloques_activos }} activos · {{ persona.total_bloques }} en total</p>
+      {% if tipo == 'interno' and persona.bloques_temporales_activos %}
+        <p class="mt-1 text-sm text-gray-600">Asignaciones temporales activas: {{ persona.bloques_temporales_activos }}</p>
+      {% endif %}
+    </div>
+    {% if activo %}
+      <span class="rounded-full bg-emerald-100 px-2 py-1 text-xs font-semibold text-emerald-800">Activo</span>
+    {% else %}
+      <span class="rounded-full bg-gray-100 px-2 py-1 text-xs font-semibold text-gray-700">Inactivo</span>
+    {% endif %}
+  </div>
+  <div class="mt-4 flex flex-wrap gap-3 border-t border-gray-100 pt-3 text-sm font-semibold">
+    {% if persona.bloques_filtrables or persona.bloques_temporales_activos %}
+      <a class="text-violet-700 hover:underline" aria-label="Ver en grilla a {{ nombre }}" href="{% url 'consultorios:grilla_semanal' %}?profesional={% if tipo == 'interno' %}usuario{% else %}externo{% endif %}%3A{{ persona.pk }}">Ver en grilla</a>
+    {% else %}
+      <span class="font-normal text-gray-600">Sin bloques activos para filtrar en grilla</span>
+    {% endif %}
+    {% if puede_gestionar and activo %}
+      <a class="text-amber-700 hover:underline"
+         aria-label="Reportar ausencia de {{ nombre }}"
+         href="{% url 'consultorios:reportar_ausencia_profesional' %}?profesional={{ tipo }}%3A{{ persona.pk }}&amp;next={{ retorno|urlencode }}">Reportar ausencia</a>
+    {% endif %}
+    {% if puede_gestionar and tipo == 'externo' %}
+      <a class="text-blue-700 hover:underline" aria-label="Ver ficha de {{ nombre }}" href="{% url 'consultorios:profesional_editar' persona.pk %}?next={{ retorno|urlencode }}">Ficha</a>
+    {% endif %}
+  </div>
+</article>

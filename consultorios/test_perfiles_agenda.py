@@ -1,4 +1,5 @@
 from datetime import time, timedelta
+import re
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -53,6 +54,36 @@ class AlcanceAgendaConsultoriosTest(TestCase):
 
     def url(self, nombre, *args):
         return reverse('consultorios:' + nombre, args=args)
+
+    def test_orden_de_navegacion_para_jefatura_y_superusuario(self):
+        superusuario = get_user_model().objects.create_superuser(
+            username='navegacion_super_qa', password=None, perfil_completo=True,
+        )
+        orden = [
+            'dashboard', 'grilla_semanal', 'residencia', 'residencia_propuestas', 'residencia_mis_propuestas',
+            'lista', 'ausencias_pendientes', 'ausencias_historial', 'agendas_descubiertas',
+            'profesionales_lista', 'bloque_crear', 'asignacion_rapida_bloques',
+            'bandeja_eges', 'historial_eges', 'solicitudes_extra_lista',
+        ]
+        for usuario in (self.jefatura, superusuario):
+            with self.subTest(usuario=usuario.username):
+                self.client.force_login(usuario)
+                respuesta = self.client.get(self.url('grilla_semanal'), {'fecha': self.fecha})
+                self.assertEqual(respuesta.status_code, 200)
+                nav = respuesta.content.decode().split('id="consultorios-subnav-scroll"', 1)[1].split('</div>', 1)[0]
+                self.assertEqual(
+                    [url.split('?', 1)[0] for url in re.findall(r'href="([^"]+)"', nav)],
+                    [self.url(nombre) for nombre in orden],
+                )
+
+        self.client.force_login(self.referente)
+        respuesta = self.client.get(self.url('grilla_semanal'), {'fecha': self.fecha})
+        nav = respuesta.content.decode().split('id="consultorios-subnav-scroll"', 1)[1].split('</div>', 1)[0]
+        self.assertEqual(re.findall(r'href="([^"]+)"', nav), [
+            self.url(nombre) for nombre in (
+                'residencia', 'residencia_mis_propuestas', 'dashboard', 'grilla_semanal', 'lista',
+            )
+        ])
 
     def test_lectura_incluye_quien_ocupa_y_no_permita_cambios(self):
         for usuario in (self.planta, self.residente, self.consulta, self.otro_jefe):
@@ -110,3 +141,20 @@ class AlcanceAgendaConsultoriosTest(TestCase):
         self.client.force_login(self.jefatura)
         self.assertEqual(self.client.get(self.url('residencia_propuestas')).status_code, 200)
         self.assertEqual(self.client.get(self.url('bloque_editar', self.generico.pk)).status_code, 200)
+
+    def test_revocar_grupo_retira_capacidad_de_referente(self):
+        grupo = Group.objects.get(name=GRUPO_REFERENTE_CONSULTORIOS)
+        self.client.force_login(self.referente)
+        self.assertEqual(self.client.get(self.url('residencia_proponer')).status_code, 200)
+        self.referente.groups.remove(grupo)
+        self.client.force_login(self.referente)
+        self.assertEqual(self.client.get(self.url('residencia_proponer')).status_code, 403)
+        for accion in ('distribuir', 'asignar'):
+            respuesta = self.client.post(self.url('residencia_plan_accion', 999), {
+                'fecha': self.fecha.isoformat(), 'accion': accion, 'anio': 4,
+                'residente': self.referente.pk,
+            })
+            self.assertEqual(respuesta.status_code, 403)
+        self.assertEqual(self.client.get(self.url('residencia_propuestas')).status_code, 403)
+        self.assertEqual(self.client.post(self.url('residencia_propuesta_resolver', 999),
+                                          {'accion': 'aprobar', 'prioridad': 'BLANDO'}).status_code, 403)

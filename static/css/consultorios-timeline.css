@@ -1,4 +1,10 @@
 
+/* El mismo contenedor desplaza la cabecera y las columnas en ambos ejes. */
+.grilla-scroll { max-height:calc(100vh - 2rem); max-height:calc(100dvh - 2rem); }
+.grilla-scroll thead { position:sticky; top:var(--grilla-cabecera-top, 0px); z-index:20; }
+.grilla-dia-etiqueta { position:sticky; left:9rem; right:0; width:max-content; max-width:100%; margin-inline:auto; }
+.grilla-dia-corto { display:none; }
+
 /* Una escala común para todos los días de la grilla. */
 .timeline-horas { display:none; }
 .timeline-lista { display:grid; gap:.3rem; }
@@ -25,15 +31,35 @@
 .timeline-activa .timeline-acciones { position:absolute; left:0; top:100%; min-width:13rem; max-width:16rem; padding:.55rem; background:#fff; border:1px solid #cbd5e1; border-radius:.5rem; box-shadow:0 8px 20px #1e293b35; }
 .timeline-activa td:nth-last-child(-n+2) .timeline-acciones { left:auto; right:0; }
 
-.timeline-activa .timeline-sala { padding-left:3rem; }
+.timeline-activa .timeline-sala { padding-left:2.6rem; padding-right:.3rem; }
 .timeline-activa .timeline-sala .timeline-horas { position:absolute; top:.65rem; left:.55rem; margin-top:0; }
 .timeline-activa .timeline-marca:first-child { transform:none; }
 .timeline-activa .timeline-marca:last-child { transform:translateY(-100%); }
 
 .timeline-propuesta { background:#fffbeb; color:#92400e; border:1px dashed #d97706; }
+.timeline-activa .timeline-cruces { position:relative; display:inline-block; height:auto; z-index:2; }
+.timeline-aviso-cruce { display:grid; place-items:center; width:1.5rem; height:1.5rem; cursor:pointer; color:#92400e; font-size:.8rem; list-style:none; }
+.timeline-aviso-cruce::-webkit-details-marker { display:none; }
+.timeline-aviso-cruce:focus-visible { outline:2px solid #6d28d9; }
+.timeline-activa .timeline-overlay-propuesta { padding:0; min-width:0; container-type:inline-size; z-index:2; }
+.timeline-activa .timeline-overlay-propuesta .timeline-propuesta {
+ min-width:0; min-height:0; padding:.2rem .35rem; border:0;
+ outline:1px dashed #d97706; outline-offset:-1px;
+}
+.timeline-activa .timeline-overlay-propuesta .timeline-propuesta:focus-visible { outline:2px solid #6d28d9; outline-offset:-2px; }
+.timeline-activa .timeline-overlay-propuesta .timeline-propuesta { overflow:hidden; }
+.timeline-activa .timeline-slot-corto.timeline-overlay-propuesta .timeline-hora { display:none; }
+.timeline-activa .timeline-slot-minimo .timeline-propuesta > * { visibility:hidden; }
+.timeline-propuesta-texto { min-width:0; line-height:1.1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.timeline-propuesta-corta { display:none; }
+@container (max-width:145px) {
+ .timeline-propuesta-larga { display:none; }
+ .timeline-propuesta-corta { display:inline; }
+}
 
 /* El color de sala acompaña al nombre, sin alterar colores de profesionales ni bloques. */
-.timeline-sala-nombre { display:inline-flex; align-items:flex-start; gap:.4rem; overflow-wrap:anywhere; }
+.timeline-sala-nombre { display:inline-flex; align-items:flex-start; gap:.4rem; max-width:100%; }
+.timeline-sala-nombre > span:not(.timeline-sala-punto) { min-width:0; overflow-wrap:break-word; }
 .timeline-sala-nombre > .timeline-sala-punto { margin-top:.22rem; }
 .timeline-sala-punto { display:inline-block; flex:none; width:.55rem; height:.55rem; border-radius:50%; background:var(--sala-color,#64748b); }
 .timeline-sala-color-0 { --sala-color:#147b76; }
@@ -90,3 +116,14 @@
 .timeline-accion:hover, .timeline-accion:focus-visible { background:#eff6ff; }
 .timeline-accion-aviso { color:#9a3412; }
 .timeline-accion-riesgo { color:#b91c1c; }
+.timeline-seleccion { display:grid; gap:.35rem; padding:.35rem .5rem; color:#334155; font-size:.75rem; }
+.timeline-seleccion label { display:grid; gap:.15rem; }
+.timeline-seleccion input { width:100%; border:1px solid #cbd5e1; border-radius:.3rem; padding:.25rem; }
+.timeline-seleccion [data-hueco-error] { color:#b91c1c; }
+.timeline-seleccion-preview { position:absolute; inset-inline:2px; border:2px solid #047857; background:#10b98155; pointer-events:none; z-index:4; }
+
+@media (max-width:639px) {
+ .grilla-dia-largo { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+ .grilla-dia-corto { display:inline; }
+ .grilla-dia-etiqueta[data-recortada] { opacity:0; }
+}

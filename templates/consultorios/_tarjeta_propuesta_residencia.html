@@ -4,11 +4,14 @@
       <p class="text-xs font-semibold uppercase tracking-wide text-emerald-800">
         {% if p.bloque_original_id %}Cambio de horario{% else %}Bloque nuevo{% endif %}
       </p>
-      <h3 id="propuesta-{{ p.pk }}" class="mt-1 text-lg font-bold text-slate-900">{{ p.consultorio }} · {{ p.get_anio_display }}</h3>
+      <h3 id="propuesta-{{ p.pk }}" class="mt-1 text-lg font-bold text-slate-900">{{ p.consultorio }} · {{ p.get_anio_display|default:"Residencia sin año definido" }}</h3>
       <p class="mt-1 text-sm text-slate-600">
         {% if p.bloque_original_id %}Desde {% endif %}{{ p.fecha|date:"d/m/Y" }}
         · {% if p.practica == 'ECO_GENERAL' %}Ecografía general{% elif p.practica == 'ECO_DOPPLER' %}Doppler{% else %}{{ p.practica }}{% endif %}
       </p>
+      {% if not p.bloque_original_id %}
+        <p class="mt-1 text-sm text-slate-600">{{ p.get_frecuencia_display }}{% if p.fecha_fin %} · hasta {{ p.fecha_fin|date:"d/m/Y" }}{% elif p.frecuencia != 'UNICA' %} · sin fecha de fin{% endif %}</p>
+      {% endif %}
       {% if puede_revisar %}
         <p class="mt-1 text-xs text-slate-600">Solicitó {{ p.solicitada_por.get_full_name|default:p.solicitada_por.username }} el {{ p.creada_en|date:"d/m/Y" }}</p>
       {% endif %}
@@ -28,6 +31,9 @@
   </header>
 
   <div class="space-y-4 px-4 py-4 sm:px-5">
+    {% if p.estado == 'APROBADA' and p.bloque_aprobado_id %}
+      <a class="inline-block text-sm font-semibold text-emerald-800 underline" href="{% url 'consultorios:grilla_semanal' %}?fecha={{ p.fecha|date:'Y-m-d' }}&amp;consultorio={{ p.consultorio_id }}&amp;focus_bloque={{ p.bloque_aprobado_id }}#bloque-{{ p.bloque_aprobado_id }}">Ver en grilla</a>
+    {% endif %}
     <dl class="grid gap-3 sm:grid-cols-2">
       {% if p.bloque_original_id %}
         <div class="rounded-lg border border-slate-200 bg-slate-50 p-3">
@@ -49,10 +55,31 @@
     {% if p.comentario %}
       <p class="rounded-lg bg-slate-50 p-3 text-sm text-slate-800"><strong>Comentario de Jefatura:</strong> {{ p.comentario }}</p>
     {% endif %}
+    {% if p.historial %}
+      <details class="text-sm text-slate-700">
+        <summary class="cursor-pointer font-semibold">Historial de la propuesta</summary>
+        <ul class="mt-2 space-y-1">
+          {% for evento in p.historial %}
+            <li>{{ evento.accion }} · {{ evento.usuario }} · {{ evento.fecha }}{% if evento.prioridad %} · {{ evento.prioridad }}{% endif %}{% if evento.comentario %} · {{ evento.comentario }}{% endif %}</li>
+          {% endfor %}
+        </ul>
+      </details>
+    {% endif %}
 
     {% if puede_revisar and p.estado == 'PENDIENTE' %}
+      <label class="inline-flex items-center gap-2 text-sm font-semibold text-slate-800">
+        <input type="checkbox" name="propuestas" value="{{ p.pk }}" form="aprobar-masiva"> Seleccionar para aprobación masiva
+      </label>
       <form class="space-y-3 border-t border-gray-100 pt-4" method="post" action="{% url 'consultorios:residencia_propuesta_resolver' p.pk %}">
         {% csrf_token %}
+        <div>
+          <label class="block text-sm font-semibold text-slate-800" for="prioridad-{{ p.pk }}">Prioridad al aprobar</label>
+          <select id="prioridad-{{ p.pk }}" name="prioridad" class="mt-1 rounded-lg border border-slate-300 px-3 py-2 text-sm">
+            <option value="">Elegir prioridad</option>
+            <option value="BLANDO">Blando · reubicable</option>
+            <option value="DURO">Duro · protegido</option>
+          </select>
+        </div>
         <div>
           <label class="block text-sm font-semibold text-slate-800" for="comentario-{{ p.pk }}">Comentario</label>
           <textarea class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" id="comentario-{{ p.pk }}" name="comentario"

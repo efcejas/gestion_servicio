@@ -28,7 +28,7 @@ COORDINACION_LECTURA = frozenset({
 REFERENCIA = frozenset({
     'residencia', 'residencia_resolver', 'residencia_cerrar', 'residencia_horario',
     'residencia_mis_propuestas', 'residencia_proponer', 'residencia_propuesta_editar',
-    'residencia_propuesta_activar',
+    'residencia_propuesta_activar', 'residencia_plan_accion',
 })
 ROLES_RESIDENCIA = {'medico_residente', 'jefe_residentes', 'instructor_residentes'}
 
@@ -59,7 +59,7 @@ def es_coordinacion_consultorios(user):
 def es_referente_consultorios(user):
     rol = getattr(user, 'rol', None)
     es_r4 = str(getattr(user, 'anio_residencia', '')).upper() in {'4', 'R4'}
-    return (not es_administracion_consultorios(user)
+    return es_jefatura_consultorios(user) or (not es_administracion_consultorios(user)
             and (rol in {'jefe_residentes', 'instructor_residentes'} or
                  (rol == 'medico_residente' and es_r4 and user.es_residente_activo()))
             and GRUPO_REFERENTE_CONSULTORIOS in _grupos_consultorios(user))
@@ -118,7 +118,8 @@ class AlcanceConsultoriosMiddleware:
         lectura = request.method in {'GET', 'HEAD', 'OPTIONS'}
         en_consultorios = ruta.namespace == 'consultorios'
         nombre = ruta.url_name
-        if en_consultorios and nombre in {'residencia_propuestas', 'residencia_propuesta_resolver'}:
+        if en_consultorios and nombre in {'residencia_propuestas', 'residencia_propuesta_resolver',
+                                          'residencia_propuestas_aprobar_masivamente'}:
             raise PermissionDenied
         if espera_acceso_consultorios(user) or es_administracion_consultorios(user):
             if ruta.view_name in CUENTA_PROPIA:
@@ -147,6 +148,6 @@ class AlcanceConsultoriosMiddleware:
         ):
             return None
         if (getattr(user, 'rol', None) == 'medico_residente' and user.es_residente_activo()
-                and nombre == 'residencia_resolver' and request.method == 'POST'):
+                and nombre in {'residencia_resolver', 'residencia_plan_accion'} and request.method == 'POST'):
             return None  # Respuesta a su propia invitación; la vista verifica el propietario.
         raise PermissionDenied

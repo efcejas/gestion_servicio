@@ -6,6 +6,8 @@ Alcance: sistema web de gestion de diagnostico por imagenes
 ## Proposito
 
 Esta guia define los patrones visuales y de interaccion que deben compartir los modulos. No reemplaza las reglas funcionales o de permisos de cada modulo.
+Las reglas acordadas se aplican a pantallas nuevas y a los cambios dentro de su
+alcance; no requieren rediseñar de golpe las pantallas existentes.
 
 ## Principios
 
@@ -52,8 +54,27 @@ Los colores deben consumirse mediante tokens `medical-*` o variables de tema. Ev
 - Accion secundaria: fondo blanco, borde gris, texto `medical-primary`.
 - Accion de exito: usar verde solo cuando confirme una operacion exitosa.
 - Accion destructiva: usar rojo y confirmar antes de eliminar o cerrar datos sensibles.
-- Incluir icono Font Awesome cuando ya exista el patron en el modulo; mantener texto visible en acciones importantes.
 - Estados `disabled`, `focus` y carga deben ser perceptibles.
+
+### Iconos y accesibilidad
+
+- En interfaces nuevas o modificadas, preferir Font Awesome ya disponible en
+  la base de la pantalla. No usar emojis como iconos de navegación, acciones,
+  títulos o estados. No agregar otra biblioteca solo para resolver un icono.
+- Usar el mismo significado para el mismo icono dentro del módulo: por ejemplo,
+  flecha izquierda para volver, calendario para agenda y círculo de advertencia
+  para avisos. Elegir clases disponibles en la versión cargada por la pantalla.
+- Las acciones importantes conservan texto visible: el icono acompaña, no
+  reemplaza la acción ni es obligatorio en todos los botones. Un icono
+  decorativo junto al texto lleva `aria-hidden="true"`.
+- Si una acción compacta necesita mostrar solo un icono, debe ser un enlace o
+  botón semántico con nombre accesible, por ejemplo `aria-label`, foco visible
+  y un área que pueda utilizarse en móvil.
+- Se pueden conservar SVG existentes cuando formen parte de un componente o
+  patrón del módulo. No reemplazar símbolos que sean contenido proporcionado
+  por usuarios ni modificar pantallas ajenas solo para quitar emojis.
+- El estado, la prioridad y los errores deben entenderse también por texto,
+  sin depender exclusivamente del icono o el color.
 
 ## Formularios
 
@@ -134,6 +155,18 @@ Los toast globales deben complementar, no reemplazar, los mensajes persistentes 
 - No modificar `templates/includes/_nav.html` para resolver reglas de visibilidad; la autorizacion vive en backend.
 - El item activo debe ser evidente en desktop y mobile.
 - Los menus desplegables deben ser accesibles por teclado y no depender solo de hover.
+- **Volver y Cancelar:** regresar al origen del flujo cuando sea conocido y
+  seguro, conservando filtros, fecha y contexto relevantes. Si no hay origen
+  válido, usar un destino predeterminado del módulo; no depender únicamente
+  del historial del navegador.
+- Validar en el servidor cualquier destino de retorno recibido de la solicitud
+  y limitarlo a destinos internos apropiados para ese flujo. No confiar en un
+  parámetro de URL para autorizar el acceso a la pantalla de destino.
+- **Después de guardar o confirmar:** ir al siguiente paso acordado para el
+  flujo, que puede ser distinto del origen, y mostrar qué ocurrió y qué sigue.
+  Los errores deben conservar los datos ingresados cuando sea posible.
+- Distinguir cancelar una edición de eliminar datos ya guardados. Si salir
+  puede descartar cambios relevantes sin guardar, advertirlo según el flujo.
 
 ## Componentes compartidos
 
@@ -142,6 +175,25 @@ Antes de crear markup repetido, revisar:
 - `templates/components/` para avatar, botones, badges y estados.
 - `templates/layouts/base_tailwind.html` para la estructura global.
 - `static/styles/styles.css` y `static/styles/tailwind-medical.css` para tokens y utilidades existentes.
+
+Reutilizar bases y bloques Django para la estructura de pantalla; usar
+`{% include %}` para piezas visuales compartidas como campos, tarjetas o
+avisos cuando realmente mantengan el mismo comportamiento. Por ejemplo,
+[avatar de usuario](../../templates/components/user_avatar.html),
+[campo de formulario](../../templates/components/form_field.html) y
+[tarjeta de sala](../../templates/consultorios/_tarjeta_sala.html).
+
+- Revisar primero si ya existe un componente adecuado. Mantener el parcial
+  dentro del módulo si es específico; ubicarlo en `templates/components/` si
+  se comparte entre módulos.
+- Pasar explícitamente con `with` los datos que la pieza necesita; usar `only`
+  cuando sea apropiado para evitar dependencias accidentales del contexto.
+  Respetar los datos de contexto y el token CSRF cuando el componente los use.
+- Mantener autorización, validación y reglas de negocio en el backend. Reutilizar
+  markup no debe cambiar permisos, destinos, mensajes ni comportamiento.
+- Extraer cuando exista un patrón estable y reutilizable, sin crear un
+  componente genérico para cada elemento ni unificar pantallas con necesidades
+  distintas. Validar todas las pantallas afectadas por un componente compartido.
 
 ### Patrón validado para tableros del portal
 
@@ -163,7 +215,8 @@ centrados que extienden `base_tailwind.html`:
 
 Este patrón es apropiado para tableros y vistas de seguimiento. Los formularios
 y bandejas operativas pueden requerir una cabecera más compacta. Si el mismo
-markup aparece en tres o más pantallas, extraerlo a `templates/components/`.
+markup estable se comparte entre módulos, evaluar su extracción a
+`templates/components/`.
 
 ### Patrón validado para evaluaciones de residentes
 
@@ -199,13 +252,14 @@ Este patrón se validó inicialmente en la bandeja docente y en
 
 Esta es la referencia operativa del módulo. Conserva la identidad institucional
 de la aplicación: la cabecera esmeralda se usa en formularios y bandejas de
-Consultorios; la grilla mantiene su cabecera violeta. Son acentos del módulo,
+Consultorios; el reporte de ausencias conserva la cabecera ámbar y la grilla
+mantiene su cabecera violeta. Son acentos del módulo,
 no una paleta nueva para el resto de la aplicación.
 
 | Si se agrega o corrige… | Comparar primero con… |
 | --- | --- |
 | Navegación y estructura | [Base de Consultorios](../../templates/consultorios/base_consultorios.html). |
-| Formulario operativo | [Nuevo bloque](../../templates/consultorios/bloque_form.html) y [Propuesta de residencia](../../templates/consultorios/residencia_propuesta_form.html). |
+| Formulario operativo | [Nuevo Profesional Externo](../../templates/consultorios/profesional_form.html) y alta de [Nuevo bloque](../../templates/consultorios/bloque_form.html). |
 | Tarjetas de salas | [Tarjeta compartida](../../templates/consultorios/_tarjeta_sala.html), usada por el resumen y el listado. |
 | Agenda semanal | [Grilla](../../templates/consultorios/grilla_semanal.html) y [estilos del eje horario](../../static/css/consultorios-timeline.css). |
 | Bandeja y revisión | [Bandeja de propuestas](../../templates/consultorios/residencia_propuestas.html) y [tarjeta de propuesta](../../templates/consultorios/_tarjeta_propuesta_residencia.html). |
@@ -215,16 +269,53 @@ no una paleta nueva para el resto de la aplicación.
   breve. El contenido operativo va fuera de la cabecera, en tarjetas blancas
   con borde suave, esquinas redondeadas y una jerarquía clara. La misma tarjeta
   debe conservar su aspecto aunque aparezca en otro listado.
-- **Formularios:** agrupar campos por tema, como horario y vigencia, consultorio
-  y práctica. Usar una columna en móvil y una grilla corta en escritorio.
-  Mostrar los errores de cada campo y el aviso general cuando corresponda.
-  Una acción principal por decisión, con verbo concreto; Volver y Cancelar son
-  secundarios. No usar un cambio visual para modificar el comportamiento del
-  formulario, el orden de aprobación ni los permisos.
+- **Títulos y ayudas:** cuando aporten claridad, acompañar los títulos de
+  tarjetas con un icono sobre fondo suave y los ítems de ayuda con iconos
+  pequeños junto al texto, como en la [ficha de profesional](../../templates/consultorios/profesional_form.html).
+  Agrupar avisos relacionados en una tarjeta informativa discreta. En listados
+  de tarjetas, alinear títulos y bajadas de sección con el texto interior de
+  las tarjetas, también en móvil; ver [Profesionales](../../templates/consultorios/profesionales_lista.html).
+  Aplicar estos patrones en cambios nuevos, reutilizando componentes existentes
+  cuando corresponda, sin agregar iconos ni contenedores innecesarios.
+- **Formularios:** en los formularios completos del circuito de Consultorios,
+  usar una tarjeta principal blanca con subtarjetas que agrupen los campos por
+  tema, como horario y vigencia, consultorio y práctica. Tomar como referencia
+  Nuevo Profesional Externo y el alta de Nuevo bloque.
+- **Títulos de subtarjetas:** ubicar el título y un icono existente sobre el
+  borde superior, usando `fieldset` y `legend` para identificar accesiblemente
+  los grupos de campos. El icono decorativo lleva `aria-hidden="true"` y
+  acompaña al texto, no lo reemplaza.
+- Usar una columna en móvil y una grilla corta en escritorio. Combinar las
+  acciones con iconos existentes y texto visible; permitir que se apilen en
+  móvil. Mantener una acción principal por decisión, con verbo concreto;
+  Volver y Cancelar son secundarios.
+- Las acciones de navegación dentro de una cabecera móvil deben revisar su
+  ancho de forma conjunta. Si la cabecera reserva una fila completa para
+  «Volver» o una acción equivalente, mantener el botón a ancho completo;
+  si conviene conservar una fila compacta, aplicarlo consistentemente a todas
+  las cabeceras del módulo. No dejar acciones de la misma jerarquía con dos
+  comportamientos distintos.
+- Mostrar los errores de cada campo y el aviso general cuando corresponda.
+  Conservar campos, valores, CSRF, validaciones, destinos, permisos y
+  comportamiento. Revisar cada formulario y sus variantes antes de adaptarlo;
+  los filtros y acciones breves no requieren subtarjetas innecesarias.
 - **Grilla:** posición y altura de un bloque según inicio y duración en un eje
   horario común. El filtro por consultorio se conserva al navegar de semana.
+  Separar navegación semanal y filtros en controles legibles que se apilen en
+  móvil. Los desplegables flotan sobre el contenido sin desplazarlo y deben
+  permitir acceder a las acciones también en móvil. El control de huecos va
+  junto a la grilla, separado de los filtros: son espacios de agenda, no
+  disponibilidad garantizada de sala o equipo. Explicar cuándo los filtros
+  impiden mostrarlos.
+  Mantener los estados operativos visibles y agrupar las referencias de lectura
+  y acciones en «Cómo leer la grilla», sin presentarlas como botones. Los iconos
+  de acciones deben coincidir con los del menú emergente del bloque.
   La sala se distingue con un acento sutil, separado del color del profesional
   y de los estados. Un filtro no convierte una agenda oculta en disponibilidad.
+  Los días y fechas permanecen visibles al bajar y se desplazan horizontalmente
+  con sus columnas, sin reducir el ancho de las tarjetas. En móvil se abrevian
+  los días, conservando el nombre completo para lectores de pantalla; los
+  nombres de sala se ajustan preferentemente entre palabras.
 - **Bandejas:** pendientes primero; historial aparte. Cuando se revisa un
   cambio, comparar el horario vigente con el propuesto lado a lado en
   escritorio y apilado en móvil. El color acompaña etiquetas explícitas como
@@ -239,14 +330,16 @@ solo las acciones autorizadas; si no hay acciones, no aparece.
 
 En la [grilla semanal](../../templates/consultorios/grilla_semanal.html) y la
 [agenda de FullCalendar](../../templates/consultorios/agenda_semanal.html), el
-domingo debe poder verse completo sin bajar hasta la última sala.
+domingo debe poder verse completo sin bajar hasta la última sala. La barra
+horizontal superior no es un requisito de la grilla semanal.
 
-- Usar arriba una barra de desplazamiento **nativa**, igual a la inferior.
+- En la agenda de FullCalendar, usar arriba una barra de desplazamiento
+  **nativa**, igual a la inferior.
   Mantenerla fija durante el desplazamiento vertical dentro de la grilla.
   El navegador y el sistema controlan su aspecto y visibilidad al pasar el puntero.
   Se descartó el deslizador violeta de tipo `range` con botones laterales.
-- Sincronizar ambas barras en los dos sentidos. Si todo el contenido entra,
-  ocultar la superior. Mantener fijos los horarios y, en la grilla, el consultorio.
+- En la agenda, sincronizar ambas barras en los dos sentidos. Si todo el contenido
+  entra, ocultar la superior. Mantener fijos los horarios y, en la grilla, el consultorio.
   Las sombras laterales indican dónde queda contenido fuera de vista.
 - Reutilizar la [plantilla compartida](../../templates/consultorios/_desplazamiento_semana.html),
   sus [estilos](../../static/css/consultorios-scroll.css) y la
@@ -275,6 +368,8 @@ Semana, Día y Semana y verificar que la barra se adapte al ancho del contenido.
   ficticios: carga inicial, acción principal, error y estado vacío.
 - Comprobar teclado, foco, contraste, textos largos y que no se pierdan
   acciones, filtros, permisos ni mensajes de validación.
+- Revisar iconos, texto accesible, retorno al origen y destino después de
+  confirmar; conservar los componentes existentes cuando correspondan.
 - Cuando el ajuste sea local a un módulo, no rediseñar los demás para
   uniformarlos de una sola vez.
 

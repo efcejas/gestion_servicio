@@ -24,6 +24,18 @@ class FranjaResidencia(models.Model):
     bloque = models.OneToOneField('consultorios.BloqueHorario', null=True, blank=True, on_delete=models.PROTECT)
     reserva_aprobada = models.ForeignKey('consultorios.BloqueHorario', null=True, blank=True,
                                        on_delete=models.PROTECT, related_name='+')
+    propuesta_aprobada = models.ForeignKey(
+        'consultorios.PropuestaBloqueResidencia', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='ocurrencias',
+    )
+    prioridad_aprobada = models.CharField(max_length=6, blank=True)
+    residente_nominal = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name='+',
+    )
+    tarea_eges = models.ForeignKey(
+        'consultorios.TareaAgendaEGES', null=True, blank=True, on_delete=models.PROTECT, related_name='+',
+    )
+    historial = models.JSONField(default=list, blank=True)
     estado = models.CharField(max_length=16, default='OFRECIDA', choices=[
         ('OFRECIDA', 'Ofrecida'), ('RESERVADA', 'Reservada por año'),
         ('CONFIRMADA', 'Confirmada con nombre'), ('SIN_COBERTURA', 'Sin cubrir'),
@@ -42,6 +54,15 @@ class FranjaResidencia(models.Model):
         constraints = [
             models.CheckConstraint(condition=models.Q(fin__gt=models.F('inicio')), name='residencia_franja_horas_validas'),
             models.CheckConstraint(condition=models.Q(anio__range=(1, 4)), name='residencia_franja_anio_valido'),
+            models.UniqueConstraint(
+                fields=('reserva_aprobada', 'fecha'),
+                condition=models.Q(propuesta_aprobada__isnull=False),
+                name='res_ocurrencia_reserva_fecha',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(propuesta_aprobada__isnull=True) | models.Q(reserva_aprobada__isnull=False),
+                name='res_ocurrencia_tiene_reserva',
+            ),
         ]
 
 class PropuestaBloqueResidencia(models.Model):
@@ -56,7 +77,12 @@ class PropuestaBloqueResidencia(models.Model):
     fecha = models.DateField()
     inicio = models.TimeField()
     fin = models.TimeField()
-    anio = models.PositiveSmallIntegerField(choices=[(i, f'R{i}') for i in range(1, 5)])
+    anio = models.PositiveSmallIntegerField(choices=[(i, f'R{i}') for i in range(1, 5)], null=True, blank=True)
+    fecha_fin = models.DateField(null=True, blank=True)
+    frecuencia = models.CharField(max_length=20, default='UNICA', choices=[
+        ('UNICA', 'Una fecha'), ('SEMANAL', 'Semanal'), ('QUINCENAL', 'Quincenal'),
+    ])
+    historial = models.JSONField(default=list, blank=True)
     practica = models.CharField(max_length=20)
     original = models.JSONField(default=dict, blank=True)
     estado = models.CharField(max_length=12, default='PENDIENTE', choices=ESTADOS)
@@ -70,5 +96,5 @@ class PropuestaBloqueResidencia(models.Model):
         ordering = ('-creada_en', '-pk')
         constraints = [
             models.CheckConstraint(condition=models.Q(fin__gt=models.F('inicio')), name='res_propuesta_horas_validas'),
-            models.CheckConstraint(condition=models.Q(anio__range=(1, 4)), name='res_propuesta_anio_valido'),
+            models.CheckConstraint(condition=models.Q(anio__isnull=True) | models.Q(anio__range=(1, 4)), name='res_propuesta_anio_valido'),
         ]
