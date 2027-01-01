@@ -10,7 +10,8 @@
 }
 .co-resumen { background: linear-gradient(110deg, #008579, #005c55); }
 .co-semana { background: linear-gradient(110deg, #7142ce, #502398); }
-.co-cabecera h1 { font-size: clamp(19px, 3cqi, 24px); line-height: 1.2; font-weight: 700; margin: 0; }
+.co-cabecera h1 { font-size: clamp(19px, 3cqi, 24px); line-height: 1.2; font-weight: 700; margin: 0; display: flex; align-items: baseline; gap: .4em; }
+.co-cabecera h1 > i { color: white; flex: none; font-size: .94em; }
 .co-cabecera p { font-size: 14px; line-height: 1.35; margin: 3px 0 0; color: #ffffffed; }
 .co-fila, .co-acciones { display: flex; align-items: center; gap: 8px; }
 .co-fila { justify-content: space-between; gap: 14px; }

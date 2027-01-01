@@ -8,12 +8,12 @@
   <div class="co-cabecera mb-6 bg-gradient-to-r from-gray-600 to-gray-800 rounded-xl shadow-lg p-6 text-white">
     <div class="co-fila">
       <div>
-        <h1 class="text-3xl font-bold"><i class="fa-solid fa-clock-rotate-left mr-2"></i>Historial EGES</h1>
+        <h1 class="text-3xl font-bold"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Historial EGES</h1>
         <p class="mt-1 text-gray-300">{{ total }} tarea{{ total|pluralize }} ejecutada{{ total|pluralize }}</p>
       </div>
       <a href="{% url 'consultorios:bandeja_eges' %}"
          class="inline-flex items-center gap-2 px-4 py-2 bg-white/20 hover:bg-white/30 text-white rounded-lg text-sm font-medium transition">
-        <i class="fa-solid fa-list-check"></i> Ir a bandeja
+        <i class="fa-solid fa-inbox"></i> Ir a bandeja
       </a>
     </div>
   </div>

@@ -8,7 +8,7 @@
     <div class="co-fila">
       <div>
         <p class="text-sm font-semibold text-emerald-100">Consultorios</p>
-        <h1 class="mt-1 text-3xl font-bold">Profesionales{% if not puede_gestionar %} sin cuenta{% endif %}</h1>
+        <h1 class="mt-1 text-3xl font-bold"><i class="fa-solid fa-user-doctor" aria-hidden="true"></i> Profesionales{% if not puede_gestionar %} sin cuenta{% endif %}</h1>
         <p class="mt-1 text-sm text-emerald-100">{% if puede_gestionar %}Consultá profesionales con cuenta y fichas sin cuenta en el sistema.{% else %}Consultá las fichas de profesionales sin cuenta en el sistema.{% endif %}</p>
       </div>
       {% if puede_gestionar %}

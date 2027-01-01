@@ -5,9 +5,7 @@
 <div class="space-y-5">
   <header class="co-cabecera rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-800 p-5 text-white shadow-lg sm:p-6">
     <p class="mb-1 text-sm font-semibold text-emerald-100">Consultorios · Residencia</p>
-    <h1 class="text-3xl font-bold">
-      {% if puede_revisar %}Aprobaciones de residencia{% else %}Mis propuestas de residencia{% endif %}
-    </h1>
+    <h1 class="text-3xl font-bold"><i class="fa-solid fa-{% if puede_revisar %}clipboard-check{% else %}file-pen{% endif %}" aria-hidden="true"></i> {% if puede_revisar %}Aprobaciones de residencia{% else %}Mis propuestas de residencia{% endif %}</h1>
     <p class="mt-2 max-w-2xl text-sm text-emerald-100">
       {% if puede_revisar %}
         Revisá los bloques nuevos y los cambios de horario. La agenda vigente no cambia hasta que apruebes.
