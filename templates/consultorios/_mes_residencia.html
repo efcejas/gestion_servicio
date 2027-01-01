@@ -1,20 +1,37 @@
+{% load static i18n %}
+{% language "es" %}
 <div class="co-plan">
-  {% include 'consultorios/_titulo_segmento.html' with id='plan-mensual' titulo='Reservas aprobadas por fecha' icono='calendar-check' cantidad=plan_mensual|length only %}
+  <div class="co-plan-titulo">
+    {% include 'consultorios/_titulo_segmento.html' with id='plan-mensual' titulo='Reservas aprobadas por fecha' icono='calendar-check' cantidad=plan_mensual|length only %}
+    <details class="co-info">
+      <summary aria-label="Información sobre las reservas"><i class="fas fa-circle-info" aria-hidden="true"></i></summary>
+      <p>La asignación vale solo para esa fecha. La reserva recurrente conserva su horario y prioridad.</p>
+    </details>
+  </div>
   <nav class="co-mes" aria-label="Mes de las reservas">
     {% if mes_anterior %}<a href="?mes={{ mes_anterior|date:'Y-m' }}" aria-label="Mes anterior" title="Mes anterior"><i class="fas fa-chevron-left" aria-hidden="true"></i></a>{% endif %}
-    <details>
+    <details class="co-elegir-mes" data-mes="{{ mes_plan|date:'Y-m' }}">
       <summary title="Elegir otro mes">
-        <i class="far fa-calendar" aria-hidden="true"></i>
         {{ mes_plan|date:"F Y"|capfirst }}
         <i class="fas fa-chevron-down" aria-hidden="true"></i>
       </summary>
-      <form method="get">
-        <input type="month" aria-label="Ir al mes" name="mes" value="{{ mes_plan|date:'Y-m' }}" required>
-        <button type="submit">Ir</button>
-      </form>
+      <div class="co-calendario">
+        <div class="co-anio">
+          <button type="button" aria-label="Año anterior" data-paso="-1" hidden><i class="fas fa-chevron-left" aria-hidden="true"></i></button>
+          <strong aria-live="polite">{{ mes_plan|date:"Y" }}</strong>
+          <button type="button" aria-label="Año siguiente" data-paso="1" hidden><i class="fas fa-chevron-right" aria-hidden="true"></i></button>
+        </div>
+        <div class="co-meses">
+          {% for mes in meses_plan %}
+            <a href="?mes={{ mes|date:'Y-m' }}" data-nombre="{{ mes|date:'F'|capfirst }}"
+               aria-label="{{ mes|date:'F Y'|capfirst }}"{% if mes == mes_plan %} aria-current="date"{% endif %}>{{ mes|date:"F"|slice:":3"|capfirst }}</a>
+          {% endfor %}
+        </div>
+      </div>
     </details>
     {% if mes_siguiente %}<a href="?mes={{ mes_siguiente|date:'Y-m' }}" aria-label="Mes siguiente" title="Mes siguiente"><i class="fas fa-chevron-right" aria-hidden="true"></i></a>{% endif %}
-    {% if mes_plan != mes_actual %}<a href="?mes={{ mes_actual|date:'Y-m' }}" class="co-actual" aria-label="Volver al mes actual" title="Mes actual"><i class="fas fa-calendar-day" aria-hidden="true"></i><span>Mes actual</span></a>{% endif %}
+    {% if mes_plan != mes_actual %}<a href="?mes={{ mes_actual|date:'Y-m' }}" class="co-actual" aria-label="Volver al mes actual" title="Mes actual"><i class="fas fa-undo" aria-hidden="true"></i></a>{% endif %}
   </nav>
-  <p>La asignación vale solo para esa fecha. La reserva recurrente conserva su horario y prioridad.</p>
 </div>
+{% endlanguage %}
+<script src="{% static 'consultorios/js/mes-residencia.js' %}" defer></script>

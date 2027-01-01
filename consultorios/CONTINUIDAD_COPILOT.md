@@ -11,7 +11,10 @@ Al redactar este registro todavía no se había realizado commit, push ni despli
   automática del grupo con la tarea enfocada. Los contadores indican filas
   mostradas, salvo el total de pendientes calculado por la vista.
 - En Residencia, `_mes_residencia.html` usa GET con `mes=AAAA-MM`. Las flechas
-  cambian un mes por vez. Al desplegar el mes se puede saltar a otro período.
+  cambian un mes por vez. El panel muestra los doce meses en español.
+  Elegir un mes navega directamente. Las flechas internas cambian solo el año
+  del selector. Escape cierra el panel y devuelve el foco al control.
+  La vista genera los doce enlaces iniciales aun sin JavaScript.
   El acceso al mes actual aparece solo al consultar otro período.
 - Revisar diciembre/enero, febrero bisiesto, meses vacíos y acceso sin permisos
   de edición. La navegación deja intactos los formularios POST y las reservas.

@@ -151,14 +151,14 @@ details:not([open]) > summary.co-seccion { border-bottom: 0; margin-bottom: 0; p
   border-bottom: 1px solid #d7e2ed;
 }
 .co-plan .co-seccion { margin: 0; padding: 0; border: 0; }
-.co-plan p { grid-column: 1 / -1; color: #475569; font-size: 14px; }
+.co-plan-titulo { display: flex; align-items: center; gap: 4px; position: relative; }
 .co-vacio { padding: 12px 4px 0; }
-.co-mes { display: flex; align-items: center; gap: 5px; position: relative; flex-wrap: wrap; }
-.co-mes :is(a, summary, button, input) {
+.co-mes { display: flex; align-items: center; gap: 5px; position: relative; }
+.co-mes :is(a, summary, button), .co-info summary {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 7px;
   min-height: 40px;
   min-width: 40px;
   border: 1px solid #cfdfdf;
@@ -170,25 +170,44 @@ details:not([open]) > summary.co-seccion { border-bottom: 0; margin-bottom: 0; p
   font-weight: 600;
   cursor: pointer;
 }
-.co-mes summary { list-style: none; text-transform: capitalize; }
-.co-mes :is(a,summary,button):hover, .co-mes .co-actual { background: #e5f8f4; }
-.co-mes :focus-visible, summary.co-seccion:focus-visible { outline: 2px solid #087d77; outline-offset: 2px; }
-.co-mes:has(details[open]) { padding-bottom: 52px; }
-.co-mes form { display: flex; gap: 6px; position: absolute; inset: auto 0 0; }
-.co-mes input { flex: 1; width: 0; }
-.co-mes button { background: #08766d; color: white; }
-.co-mes button:hover { color: #075e58; }
+.co-info summary { color: #557186; border: none; padding: 4px; min-width: 30px; }
+.co-mes summary { list-style: none; min-width: 172px; }
+.co-mes details[open] .fa-chevron-down { transform: rotate(180deg); }
+.co-plan :is(a,summary,button):hover, .co-plan details[open] summary { background: #e5f8f4; }
+.co-plan :focus-visible, summary.co-seccion:focus-visible { outline: 2px solid #087d77; outline-offset: 2px; }
+.co-calendario, .co-info p {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #cddfde;
+  border-radius: 12px;
+  background: white;
+  box-shadow: 0 7px 22px #19344921;
+  color: #13243b;
+}
+.co-info p { left: 0; max-width: 390px; font-size: 14px; }
+.co-anio { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.co-anio strong { margin: auto; }
+.co-anio button[hidden] { display: none; }
+.co-anio button:disabled { opacity: .4; cursor: default; }
+.co-meses { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.co-calendario :is(a,button) { color: #33495e; border: none; }
+.co-meses a[aria-current] { background: #08766d; color: white; }
 @container (max-width: 750px) {
   .co-plan { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .co-mes { display: grid; grid-template-columns: 44px minmax(0,1fr) 44px; }
-  .co-mes :is(a,summary,button,input) { min-height: 44px; padding: 4px; font-size: 13px; gap: 4px; }
-  .co-plan p { font-size: 13px; }
-
-  .co-mes:has(.co-actual) { grid-template-columns: 44px minmax(0,1fr) 44px auto; }
+  .co-elegir-mes { flex: 1; }
+  .co-mes :is(a,summary,button) { min-height: 44px; min-width: 44px; padding: 4px; font-size: 13px; gap: 4px; }
+  .co-calendario { max-width: 360px; }
+  .co-plan .co-seccion { gap: 7px; }
+  .co-plan .co-seccion h2 { font-size: 16px; display: flex; align-items: center; gap: 4px; }
+  .co-plan .co-seccion h2 span { flex: none; padding: 3px 6px; font-size: 13px; }
+  .co-plan .co-seccion > i { font-size: 17px; }
 }
-@container (max-width: 400px) {
-  .co-mes .co-actual { min-width: 44px; }
-  .co-mes .co-actual span { display: none; }
+@container (max-width: 320px) {
+  .co-mes summary { font-size: 12px; padding: 2px; gap: 2px; }
 }
 @media (max-width: 639px) {
   .co-seccion h2 { font-size: 17px; }
