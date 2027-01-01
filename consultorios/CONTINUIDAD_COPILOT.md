@@ -4,6 +4,18 @@ Registro de la revisión visual al 22/12/2026. Alcance: Consultorios; preservar
 los cambios locales existentes y no adelantar formularios de otros módulos.
 Al redactar este registro todavía no se había realizado commit, push ni despliegue.
 
+## Segmentos internos y navegación mensual
+
+- Usar `_titulo_segmento.html` dentro de `co-panel`. El parámetro `plegable`
+  genera un summary para los grupos que ya son desplegables. Mantener la apertura
+  automática del grupo con la tarea enfocada. Los contadores indican filas
+  mostradas, salvo el total de pendientes calculado por la vista.
+- En Residencia, `_mes_residencia.html` usa GET con `mes=AAAA-MM`. Las flechas
+  cambian un mes por vez. Al desplegar el mes se puede saltar a otro período.
+  El acceso al mes actual aparece solo al consultar otro período.
+- Revisar diciembre/enero, febrero bisiesto, meses vacíos y acceso sin permisos
+  de edición. La navegación deja intactos los formularios POST y las reservas.
+
 ## Encabezados y controles de la grilla — 31/12/2026
 
 - La base del módulo carga `static/consultorios/css/cabeceras.css`. Para nuevas

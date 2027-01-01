@@ -131,3 +131,66 @@
   .co-nota { order: 2; }
   .co-controles .grilla-profesionales-panel { position: static; margin-top: 6px; }
 }
+
+/* Títulos de sección y selector de reservas */
+.co-seccion h2 { min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
+.co-seccion h2 span { display: inline-block; vertical-align: middle; }
+summary.co-seccion { cursor: pointer; list-style: none; min-height: 44px; }
+summary.co-seccion::-webkit-details-marker, .co-mes summary::-webkit-details-marker { display: none; }
+summary.co-seccion > i:last-child { margin-left: auto; font-size: 14px; }
+details[open] > summary.co-seccion > i:last-child { transform: rotate(180deg); }
+details:not([open]) > summary.co-seccion { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; }
+.co-seccion:has(#tareas-suspendidas) :is(h2,i) { color: #854205; }
+.co-reservas { container-type: inline-size; }
+.co-plan {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+  align-items: center;
+  padding: 0 4px 10px;
+  border-bottom: 1px solid #d7e2ed;
+}
+.co-plan .co-seccion { margin: 0; padding: 0; border: 0; }
+.co-plan p { grid-column: 1 / -1; color: #475569; font-size: 14px; }
+.co-vacio { padding: 12px 4px 0; }
+.co-mes { display: flex; align-items: center; gap: 5px; position: relative; flex-wrap: wrap; }
+.co-mes :is(a, summary, button, input) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  min-width: 40px;
+  border: 1px solid #cfdfdf;
+  border-radius: 8px;
+  padding: 5px 10px;
+  color: #075e58;
+  background: white;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.co-mes summary { list-style: none; text-transform: capitalize; }
+.co-mes :is(a,summary,button):hover, .co-mes .co-actual { background: #e5f8f4; }
+.co-mes :focus-visible, summary.co-seccion:focus-visible { outline: 2px solid #087d77; outline-offset: 2px; }
+.co-mes:has(details[open]) { padding-bottom: 52px; }
+.co-mes form { display: flex; gap: 6px; position: absolute; inset: auto 0 0; }
+.co-mes input { flex: 1; width: 0; }
+.co-mes button { background: #08766d; color: white; }
+.co-mes button:hover { color: #075e58; }
+@container (max-width: 750px) {
+  .co-plan { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .co-mes { display: grid; grid-template-columns: 44px minmax(0,1fr) 44px; }
+  .co-mes :is(a,summary,button,input) { min-height: 44px; padding: 4px; font-size: 13px; gap: 4px; }
+  .co-plan p { font-size: 13px; }
+
+  .co-mes:has(.co-actual) { grid-template-columns: 44px minmax(0,1fr) 44px auto; }
+}
+@container (max-width: 400px) {
+  .co-mes .co-actual { min-width: 44px; }
+  .co-mes .co-actual span { display: none; }
+}
+@media (max-width: 639px) {
+  .co-seccion h2 { font-size: 17px; }
+  .co-seccion > i { font-size: 19px; }
+}

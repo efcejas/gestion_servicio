@@ -89,7 +89,7 @@
 </div>
 {% if archivadas_prueba %}
 <section class="my-6 bg-white rounded-xl border border-gray-200 p-4">
-  <h2 class="font-semibold mb-3">Archivadas como prueba ({{ archivadas_prueba|length }})</h2>
+  {% include 'consultorios/_titulo_segmento.html' with icono="archive" titulo="Archivadas como prueba" cantidad=archivadas_prueba|length only %}
   <ul class="divide-y divide-gray-200">
     {% for tarea in archivadas_prueba %}
       <li class="py-2 flex flex-wrap items-center justify-between gap-3">

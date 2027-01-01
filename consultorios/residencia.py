@@ -252,6 +252,9 @@ def tablero(request):
     return render(request, 'consultorios/residencia.html', {
         'form': form, 'admin_residencia': admin, 'gestiona_residencia': referente, 'franjas': franjas,
         'mes_plan': mes, 'plan_mensual': plan,
+        'mes_actual': timezone.localdate().replace(day=1),
+        'mes_anterior': (mes - timedelta(days=1)).replace(day=1) if mes > date.min else None,
+        'mes_siguiente': (mes + timedelta(days=31)).replace(day=1) if mes < date(9999, 12, 1) else None,
     })
 
 

@@ -21,11 +21,10 @@
     <span aria-hidden="true">←</span> Volver a la grilla
   </a>
 
-  <section aria-labelledby="propuestas-pendientes">
-    <div class="mb-3 flex flex-wrap items-center gap-2">
-      <h2 id="propuestas-pendientes" class="text-lg font-bold text-slate-900">Pendientes de aprobación</h2>
-      {% if pendientes %}<span class="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900">{% if cantidad_pendientes != None %}{{ cantidad_pendientes }}{% else %}{{ pendientes|length }}{% endif %}</span>{% endif %}
-    </div>
+  <section class="co-panel" aria-labelledby="propuestas-pendientes">
+    {% with total=pendientes|length %}
+      {% include 'consultorios/_titulo_segmento.html' with icono="clipboard-check" titulo="Pendientes de aprobación" cantidad=cantidad_pendientes|default_if_none:total id="propuestas-pendientes" only %}
+    {% endwith %}
     {% if puede_revisar and pendientes %}
       <form id="aprobar-masiva" class="mb-3 flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4" method="post" action="{% url 'consultorios:residencia_propuestas_aprobar_masivamente' %}">
         {% csrf_token %}
@@ -54,15 +53,15 @@
 
   {% if otras %}
     {% if puede_revisar %}
-      <details class="rounded-xl border border-slate-200 bg-slate-50 p-4">
-        <summary class="cursor-pointer text-base font-semibold text-slate-800">Historial de decisiones <span class="ml-1 text-sm font-normal text-slate-600">({{ otras|length }})</span></summary>
+      <details class="co-panel">
+        {% include 'consultorios/_titulo_segmento.html' with icono="history" titulo="Historial de decisiones" cantidad=otras|length plegable=True only %}
         <div class="mt-4 space-y-3">
           {% for p in otras %}{% include 'consultorios/_tarjeta_propuesta_residencia.html' %}{% endfor %}
         </div>
       </details>
     {% else %}
-      <section aria-labelledby="propuestas-resueltas">
-        <h2 id="propuestas-resueltas" class="mb-3 text-lg font-bold text-slate-900">Propuestas resueltas</h2>
+      <section class="co-panel" aria-labelledby="propuestas-resueltas">
+        {% include 'consultorios/_titulo_segmento.html' with icono="check-circle" titulo="Propuestas resueltas" cantidad=otras|length id="propuestas-resueltas" only %}
         <div class="space-y-3">
           {% for p in otras %}{% include 'consultorios/_tarjeta_propuesta_residencia.html' %}{% endfor %}
         </div>

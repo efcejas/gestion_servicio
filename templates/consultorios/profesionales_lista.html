@@ -60,9 +60,9 @@
       </ul>
     </aside>
     {% if puede_gestionar %}
-      <section class="space-y-3" aria-labelledby="profesionales-con-cuenta">
-        <div class="px-4">
-          <h2 id="profesionales-con-cuenta" class="text-lg font-bold text-gray-900">Con cuenta en el sistema <span class="text-sm font-normal text-gray-600">({{ internos|length }})</span></h2>
+      <section class="co-panel space-y-3" aria-labelledby="profesionales-con-cuenta">
+        {% include 'consultorios/_titulo_segmento.html' with icono="user-check" titulo="Con cuenta en el sistema" cantidad=internos|length id="profesionales-con-cuenta" only %}
+        <div>
           <p class="text-sm text-gray-600">Usuarios con los roles incluidos en el circuito: staff, residencia, jefatura e instructores, con o sin bloques asignados.</p>
         </div>
         {% for interno in internos %}
@@ -73,9 +73,9 @@
       </section>
     {% endif %}
 
-    <section class="space-y-3" aria-labelledby="profesionales-sin-cuenta">
-      <div class="px-4">
-        <h2 id="profesionales-sin-cuenta" class="text-lg font-bold text-gray-900">Sin cuenta en el sistema <span class="text-sm font-normal text-gray-600">({{ profesionales|length }})</span></h2>
+    <section class="co-panel space-y-3" aria-labelledby="profesionales-sin-cuenta">
+      {% include 'consultorios/_titulo_segmento.html' with icono="address-card" titulo="Sin cuenta en el sistema" cantidad=profesionales|length id="profesionales-sin-cuenta" only %}
+        <div>
         <p class="text-sm text-gray-600">Fichas de Consultorios, con o sin bloques asignados.</p>
       </div>
       {% for profesional in profesionales %}

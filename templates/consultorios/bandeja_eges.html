@@ -42,7 +42,7 @@
 
   {% if tareas_suspendidas %}
     <section class="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4" aria-labelledby="tareas-suspendidas">
-      <h2 id="tareas-suspendidas" class="font-semibold text-amber-900">Tareas suspendidas por ausencia</h2>
+      {% include 'consultorios/_titulo_segmento.html' with icono="pause-circle" titulo="Tareas suspendidas por ausencia" cantidad=tareas_suspendidas|length id="tareas-suspendidas" only %}
       <ul class="mt-2 space-y-3 text-sm text-amber-950">
         {% for tarea in tareas_suspendidas %}
           <li>
@@ -65,11 +65,11 @@
     {% include 'consultorios/_archivo_prueba_lote.html' with tipo_archivo='eges' %}
     {% for seccion in secciones %}
       {% if seccion.plegada %}
-        <details class="mb-5 rounded-xl border border-gray-200 p-3" {% if seccion.abierta %}open{% endif %}>
-          <summary class="cursor-pointer font-semibold text-gray-700">{{ seccion.titulo }} ({{ seccion.items|length }})</summary>
+        <details class="mb-5 co-panel" {% if seccion.abierta %}open{% endif %}>
+          {% include 'consultorios/_titulo_segmento.html' with icono="history" titulo=seccion.titulo cantidad=seccion.items|length plegable=True only %}
       {% else %}
-        <section class="mb-5" aria-label="{{ seccion.titulo }}">
-          <h2 class="mb-2 font-semibold text-gray-700">{{ seccion.titulo }} ({{ seccion.items|length }})</h2>
+        <section class="mb-5 co-panel" aria-label="{{ seccion.titulo }}">
+          {% include 'consultorios/_titulo_segmento.html' with icono="inbox" titulo=seccion.titulo cantidad=seccion.items|length only %}
       {% endif %}
     <div class="space-y-3 mt-2">
       {% for tarea in seccion.items %}

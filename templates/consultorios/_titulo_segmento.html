@@ -1,0 +1,7 @@
+{% if plegable %}<summary class="co-seccion">{% else %}<header class="co-seccion">{% endif %}
+  <i class="fas fa-{{ icono }}" aria-hidden="true"></i>
+  <h2{% if id %} id="{{ id }}"{% endif %}>
+    {{ titulo }}{% if cantidad != None %} <span>{{ cantidad }}</span>{% endif %}
+  </h2>
+  {% if plegable %}<i class="fas fa-chevron-down" aria-hidden="true"></i>{% endif %}
+{% if plegable %}</summary>{% else %}</header>{% endif %}

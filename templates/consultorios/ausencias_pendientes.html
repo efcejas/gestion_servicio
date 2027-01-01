@@ -32,11 +32,11 @@
     {% include 'consultorios/_archivo_prueba_lote.html' with tipo_archivo='ausencia' %}
     {% for seccion in secciones %}
       {% if seccion.plegada %}
-        <details class="mb-5 rounded-xl border border-gray-200 p-3" {% if seccion.abierta %}open{% endif %}>
-          <summary class="cursor-pointer font-semibold text-gray-700">{{ seccion.titulo }} ({{ seccion.items|length }})</summary>
+        <details class="mb-5 co-panel" {% if seccion.abierta %}open{% endif %}>
+          {% include 'consultorios/_titulo_segmento.html' with icono="history" titulo=seccion.titulo cantidad=seccion.items|length plegable=True only %}
       {% else %}
-        <section class="mb-5" aria-label="{{ seccion.titulo }}">
-          <h2 class="mb-2 font-semibold text-gray-700">{{ seccion.titulo }} ({{ seccion.items|length }})</h2>
+        <section class="mb-5 co-panel" aria-label="{{ seccion.titulo }}">
+          {% include 'consultorios/_titulo_segmento.html' with icono="user-clock" titulo=seccion.titulo cantidad=seccion.items|length only %}
       {% endif %}
     <div class="space-y-3 mt-2">
       {% for aus in seccion.items %}
