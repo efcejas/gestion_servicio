@@ -4,6 +4,22 @@ Registro de la revisión visual al 22/12/2026. Alcance: Consultorios; preservar
 los cambios locales existentes y no adelantar formularios de otros módulos.
 Al redactar este registro todavía no se había realizado commit, push ni despliegue.
 
+## Tarjetas del Resumen de consultorios — 31/12/2026
+
+- `templates/consultorios/dashboard.html` carga `static/consultorios/css/resumen.css`.
+  La grilla usa cuatro columnas desde 1060 px de ancho disponible, dos desde
+  550 px y una por debajo de ese valor.
+- `templates/consultorios/_tarjeta_sala_resumen.html` muestra el nombre completo,
+  la ubicación si existe, el estado del equipo, las ocupaciones actuales y el
+  próximo bloque del día. Conserva los enlaces Agenda y Hoy con la fecha del resumen.
+- Mantener los avisos de equipo aunque haya profesionales agendados. La fuente
+  sigue siendo `obtener_disponibilidad_en_vivo()`. No se modificó la lógica de
+  disponibilidad ni la tarjeta compartida de otras pantallas.
+- Prueba aislada con Django y Chromium a 320, 390, 620, 900, 1150 y 1280 px con
+  datos ficticios. Se revisaron nombres largos, superposiciones, ausencias,
+  reemplazos, reservas, equipos y grilla vacía. Queda la prueba de la página
+  completa con los recursos estáticos del entorno de destino.
+
 ## Ausencias simultáneas y cobertura — 29/12/2026
 
 - En la planificación por ocurrencia, la asignación nominal y el alta o cambio
