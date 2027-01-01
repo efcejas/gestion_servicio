@@ -1,0 +1,94 @@
+.salas-resumen { container-type: inline-size; }
+.salas-grid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+@container (min-width: 550px) {
+  .salas-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (min-width: 1060px) {
+  .salas-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.sala-card {
+  display: flex;
+  flex-direction: column;
+  background: white;
+  color: #102039;
+  border: 1px solid #d3dfea;
+  border-radius: 15px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.sala-card header, .sala-actual, .sala-proxima, .sala-card footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sala-card header {
+  background: linear-gradient(110deg, #eaf5ff, #dffcfb);
+  border-radius: 14px 14px 0 0;
+  padding: 13px;
+}
+.sala-card h3, .sala-card strong { margin: 0; font-size: 16px; font-weight: 700; line-height: 1.25; }
+.sala-card header > i, .sala-actual > i {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  background: #d6ebff;
+  color: #095ed7;
+  font-size: 18px;
+  border-radius: 9px;
+}
+.sala-actual {
+  --tono: #095aca;
+  --fondo: #0966ef;
+  padding: 15px 13px;
+  flex: 1;
+  min-height: 104px;
+}
+.sala-actual > i {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--fondo);
+  color: var(--tinta, var(--tono));
+  font-size: 26px;
+}
+.sala-medico { --tinta: white; }
+.sala-libre { --tono: #08783d; --fondo: #ccf6df; }
+.sala-aviso { --tono: #924509; --fondo: #ffedc1; }
+.sala-error { --tono: #b42318; --fondo: #fee4e2; }
+.sala-cerrada { --tono: #475569; --fondo: #e8edf4; }
+.sala-relevo { --tono: #6935b7; --fondo: #eee4ff; }
+.sala-actual b { display: block; color: var(--tono); }
+.sala-actual b::before {
+  content: ""; display: inline-block; width: 8px; height: 8px;
+  background: currentColor; border-radius: 50%; margin-right: 6px;
+}
+.sala-card small { display: block; color: #526175; font-size: 13px; }
+.sala-turno { margin-top: 3px; }
+.sala-turno + .sala-turno { border-top: 1px solid #dde5ed; padding-top: 6px; }
+.sala-proxima {
+  background: #f1f5f9;
+  margin: 0 10px;
+  padding: 10px;
+  min-height: 64px;
+  border-radius: 10px;
+  color: #4b5b70;
+  font-size: 13px;
+}
+.sala-proxima > i { font-size: 16px; }
+.sala-proxima b { display: block; color: #263752; font-size: 14px; }
+.sala-proxima time { margin-left: auto; white-space: nowrap; }
+.sala-card footer { justify-content: flex-end; padding: 14px 12px; flex-wrap: wrap; }
+.sala-card a {
+  text-decoration: none;
+  padding: 9px 15px;
+  border-radius: 8px;
+  font-weight: 600;
+  background: #0063e8;
+  color: white;
+}
+.sala-card a:first-child { background: #eee7ff; color: #5923ba; }
+.sala-card a:hover { filter: brightness(.94); }
+.sala-card a:focus-visible { outline: 3px solid #334155; outline-offset: 2px; }
