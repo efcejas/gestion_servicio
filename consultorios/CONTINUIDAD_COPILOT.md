@@ -4,6 +4,23 @@ Registro de la revisión visual al 22/12/2026. Alcance: Consultorios; preservar
 los cambios locales existentes y no adelantar formularios de otros módulos.
 Al redactar este registro todavía no se había realizado commit, push ni despliegue.
 
+## Organización de agendas de residencia
+
+- En Residencia, la referente y Jefatura acceden a Agenda fija, Fecha puntual
+  y Coberturas extraordinarias. Los demás residentes conservan su perfil.
+- Agenda fija exige año y frecuencia semanal o quincenal. La aprobación de
+  Jefatura se realiza una vez por propuesta. El plan mensual muestra las fechas
+  vigentes y permite asignar o cambiar el nombre por fecha. La fecha final es
+  opcional. Para modificar el horario se conserva el circuito de propuestas.
+- Fecha puntual fuerza una sola fecha en el servidor. Ambos accesos usan
+  la vista de propuestas existente. La entrada desde la grilla sigue disponible.
+- Las ofertas extraordinarias admiten R1 a R4. Solo pueden tomar la oferta los
+  residentes activos del año elegido que cumplan las condiciones de la franja.
+  La referente puede confirmar por nombre. El cierre deja las franjas sin
+  nombre sin cubrir y avisa a Administración.
+- Pruebas focales en consultorios.test_agendas_referente. Validar también
+  en el entorno completo las guardias, equipos, avisos y tareas de EGeS.
+
 ## Segmentos internos y navegación mensual
 
 - Usar `_titulo_segmento.html` dentro de `co-panel`. El parámetro `plegable`

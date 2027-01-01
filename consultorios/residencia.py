@@ -26,6 +26,7 @@ from .services import (BloqueNoCubreError, SinResidentesDisponiblesError, equipo
 User = get_user_model()
 logger = logging.getLogger(__name__)
 INDEX = 'consultorios:residencia'
+ANIOS_COBERTURA = (1, 2, 3, 4)
 DATE = forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d')
 TIME = forms.TimeInput(attrs={'type': 'time'}, format='%H:%M')
 
@@ -224,11 +225,11 @@ def tablero(request):
     )
     if not (admin or referente):
         anio = str(request.user.anio_residencia).removeprefix('R')
-        qs = qs.filter(anio=int(anio)).exclude(descartada_por=request.user) if anio in ('2', '3') else qs.none()
+        qs = qs.filter(anio=int(anio)).exclude(descartada_por=request.user) if anio in map(str, ANIOS_COBERTURA) else qs.none()
     franjas = list(qs.order_by('-publicacion_id', 'fecha', 'inicio')[:250])
     candidatos = {}
     if referente:
-        for anio in {f.anio for f in franjas if f.anio in (2, 3)}:
+        for anio in {f.anio for f in franjas if f.anio in ANIOS_COBERTURA}:
             candidatos[anio] = list(residentes(anio).order_by('last_name', 'first_name', 'username'))
     for f in franjas:
         if not (admin or referente) and f.bloque_id and f.bloque.profesional_interno_id != request.user.pk:
@@ -251,6 +252,7 @@ def tablero(request):
     plan = plan_del_mes(mes, request.user, referente=referente, administracion=admin)
     return render(request, 'consultorios/residencia.html', {
         'form': form, 'admin_residencia': admin, 'gestiona_residencia': referente, 'franjas': franjas,
+        'anios_cobertura': ANIOS_COBERTURA,
         'mes_plan': mes, 'plan_mensual': plan,
         'mes_actual': timezone.localdate().replace(day=1),
         'meses_plan': [mes.replace(month=i) for i in range(1, 13)],
@@ -353,7 +355,7 @@ def resolver(request, pk):
             f = FranjaResidencia.objects.select_for_update().get(pk=pk)
             if tanda.cerrada_en or f.estado not in ('OFRECIDA', 'RESERVADA'):
                 raise ValidationError('La franja ya fue resuelta o la tanda está cerrada.')
-            if responde and not referente and (f.anio not in (2, 3) or f.estado != 'RESERVADA'
+            if responde and not referente and (f.anio not in ANIOS_COBERTURA or f.estado != 'RESERVADA'
                     or not residentes(f.anio).filter(pk=request.user.pk).exists()):
                 raise PermissionDenied
             if accion != 'declinar' and (f.fecha < timezone.localdate() or tanda.plazo < timezone.localdate()):
@@ -366,9 +368,9 @@ def resolver(request, pk):
                 try:
                     anio = int(request.POST.get('anio', ''))
                 except ValueError:
-                    raise ValidationError('Elegí R2 o R3.') from None
-                if anio not in (2, 3):
-                    raise ValidationError('Por ahora solo se pueden ofrecer franjas a R2 y R3.')
+                    raise ValidationError('Elegí un año disponible.') from None
+                if anio not in ANIOS_COBERTURA:
+                    raise ValidationError('El año elegido no está habilitado para coberturas.')
                 if f.estado != 'RESERVADA' or f.anio != anio:
                     f.descartada_por.clear()
                     f.anio = anio
@@ -381,7 +383,7 @@ def resolver(request, pk):
             elif accion == 'declinar' and referente:
                 f.estado = 'SIN_COBERTURA'
             elif (accion == 'confirmar' and referente) or (accion == 'tomar' and responde):
-                if f.anio not in (2, 3) or f.estado != 'RESERVADA':
+                if f.anio not in ANIOS_COBERTURA or f.estado != 'RESERVADA':
                     raise ValidationError('Primero elegí el año de residencia.')
                 residente = get_object_or_404(residentes(f.anio), pk=residente_id)
                 if f.ausencia_origen_id:
@@ -426,7 +428,7 @@ def resolver(request, pk):
         messages.error(request, ' '.join(getattr(exc, 'messages', ['El consultorio ya no está activo.'])))
     else:
         messages.success(request, 'Franja actualizada. Solo las asignaciones con nombre pasan a EGeS.')
-    return redirect(INDEX)
+    return redirect(f'{reverse(INDEX)}#franja-{pk}')
 
 
 @login_required

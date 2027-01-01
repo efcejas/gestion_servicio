@@ -16,7 +16,7 @@ from .models import (
 )
 from .permisos import es_referente_consultorios, puede_aprobar_propuesta_residencia
 from .residencia import (
-    DATE, HorarioResidenciaForm,
+    ANIOS_COBERTURA, DATE, HorarioResidenciaForm,
     puede_editar_bloque_residencia, residentes,
 )
 from .residencia_mail import notificar_consultorios
@@ -224,9 +224,25 @@ def proponer(request):
     inicial = dict(consultorio=request.GET.get('sala'), fecha=request.GET.get('fecha'),
                    inicio=request.GET.get('inicio'), fin=request.GET.get('fin'))
     form = NuevaPropuestaForm(request.POST if request.method == 'POST' else None, initial=inicial)
+    modo = request.GET.get('modo')
+    if modo == 'fija':
+        form.fields['frecuencia'].choices = [('SEMANAL', 'Semanal'), ('QUINCENAL', 'Quincenal')]
+        form.fields['frecuencia'].initial = 'SEMANAL'
+        form.fields['frecuencia'].required = True
+        form.fields['anio'].required = True
+        form.fields['anio'].choices = [('', 'Elegí el año')] + [(i, f'R{i}') for i in range(1, 5)]
+        form.fields['fecha_fin'].label = 'Vigencia hasta (opcional)'
+    elif modo == 'puntual':
+        form.fields['fecha'].label = 'Fecha'
+        form.fields['frecuencia'].disabled = True
+        form.fields['frecuencia'].widget = forms.HiddenInput()
+        form.fields['fecha_fin'].disabled = True
+        form.fields['fecha_fin'].widget = forms.HiddenInput()
+    else:
+        modo = None
     if guardar_propuesta(request, form):
         return redirect(MI_COLA)
-    return render(request, 'consultorios/residencia_propuesta_form.html', {'form': form})
+    return render(request, 'consultorios/residencia_propuesta_form.html', {'form': form, 'modo': modo})
 
 
 @login_required
@@ -292,7 +308,7 @@ def _ver_propuestas(request, *, revision):
     otras = list(qs.exclude(estado='PENDIENTE')[:60])
     for p in otras:
         b = p.bloque_aprobado
-        if not (revision or p.estado != 'APROBADA' or p.anio not in (2, 3)
+        if not (revision or p.estado != 'APROBADA' or p.anio not in ANIOS_COBERTURA
                 or not b or p.fecha < timezone.localdate()
                 or b.fecha_inicio_vigencia != p.fecha or b.fecha_fin_vigencia != p.fecha
                 or not b.esta_vigente(p.fecha) or not puede_editar_bloque_residencia(b)):
@@ -400,7 +416,7 @@ def activar_propuesta(request, pk):
         with transaction.atomic():
             p = get_object_or_404(PropuestaBloqueResidencia.objects.select_for_update(),
                                   pk=pk, solicitada_por=request.user, estado='APROBADA')
-            if p.anio not in (2, 3) or not p.bloque_aprobado_id or p.fecha < timezone.localdate():
+            if p.anio not in ANIOS_COBERTURA or not p.bloque_aprobado_id or p.fecha < timezone.localdate():
                 raise ValidationError('Esta franja aprobada no se puede asignar ni ofrecer.')
             Consultorio.objects.activos().select_for_update().get(pk=p.consultorio_id)
             b = get_object_or_404(BloqueHorario.objects.activos().select_for_update(), pk=p.bloque_aprobado_id)

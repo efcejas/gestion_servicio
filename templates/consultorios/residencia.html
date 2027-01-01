@@ -13,6 +13,17 @@
       outline:2px solid #0f766e; outline-offset:2px;
     }
     #publicar-franjas { scroll-margin-top: 5rem; }
+    .residencia-accesos { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+    .residencia-accesos a { background:white; border:1px solid #d4e4e1; border-radius:12px;
+      padding:12px; display:flex; align-items:center; gap:10px; color:#065f46; font-weight:650; }
+    .residencia-accesos i { background:#d8f6ed; padding:10px; border-radius:9px; }
+    .residencia-accesos a:hover { border-color:#047857; background:#f0fdfa; }
+    .residencia-accesos small { display:block; font-size:13px; font-weight:400; color:#475569; }
+    .residencia-campos label { min-width:0; max-width:100%; }
+    @media (max-width:760px) {
+      .residencia-accesos { grid-template-columns:1fr; gap:5px; }
+      .residencia-accesos a { padding:7px 12px; font-size:14px; }
+    }
   </style>
 {% endblock %}
 {% block modulo_content %}
@@ -22,7 +33,7 @@
       <div>
         <p class="text-sm font-medium text-emerald-100">Consultorios</p>
         <h1 class="mt-1 text-2xl font-bold sm:text-3xl"><i class="fa-solid fa-graduation-cap" aria-hidden="true"></i> Planificación de residencia</h1>
-        <p class="mt-2 text-sm text-emerald-100">Franjas publicadas para residentes. Solo las asignaciones con nombre pasan a EGeS.</p>
+        <p class="mt-2 text-sm text-emerald-100">Franjas publicadas para residentes. Solo las asignaciones con nombre generan tareas para Administración en EGeS.</p>
       </div>
       <div class="co-acciones">
         {% if admin_residencia %}
@@ -33,6 +44,14 @@
     </div>
   </header>
 
+  {% if gestiona_residencia %}
+    <nav class="residencia-accesos" aria-label="Organizar agendas">
+      <a href="{% url 'consultorios:residencia_proponer' %}?modo=fija"><i class="fas fa-calendar-week" aria-hidden="true"></i><span>Agenda fija<small>Semanal o quincenal por año</small></span></a>
+      <a href="{% url 'consultorios:residencia_proponer' %}?modo=puntual"><i class="fas fa-calendar-plus" aria-hidden="true"></i><span>Fecha puntual<small>Una agenda sin repetición</small></span></a>
+      <a href="#tandas-residencia"><i class="fas fa-user-clock" aria-hidden="true"></i><span>Coberturas extraordinarias<small>Ver franjas publicadas</small></span></a>
+    </nav>
+  {% endif %}
+
   <section class="co-panel co-reservas" aria-labelledby="plan-mensual">
     {% include 'consultorios/_mes_residencia.html' %}
     <div class="divide-y divide-gray-100">
@@ -42,7 +61,7 @@
             <div>
               <h3 class="font-semibold text-gray-900">{{ fila.bloque.consultorio }}</h3>
               <p class="text-sm text-gray-700">{{ fila.fecha|date:"d/m/Y" }} · {{ fila.bloque.hora_inicio|time:"H:i" }} a {{ fila.bloque.hora_fin|time:"H:i" }}</p>
-              <p class="text-xs text-gray-600">{{ fila.bloque.get_tipo_actividad_display }} · {{ fila.bloque.get_prioridad_residencia_display }} · {% if fila.anio %}R{{ fila.anio }}{% else %}Sin año asignado{% endif %}</p>
+              <p class="text-xs text-gray-600">{% if not fila.propuesta.bloque_original_id %}{{ fila.propuesta.get_frecuencia_display }} · {% endif %}{{ fila.bloque.get_tipo_actividad_display }} · {{ fila.bloque.get_prioridad_residencia_display }} · {% if fila.anio %}R{{ fila.anio }}{% else %}Sin año asignado{% endif %}</p>
             </div>
             <span class="rounded-full px-3 py-1 text-xs font-semibold {% if fila.franja.estado == 'SIN_COBERTURA' %}bg-amber-100 text-amber-900{% else %}bg-teal-100 text-teal-800{% endif %}">
               {% if fila.franja.estado == 'SIN_COBERTURA' %}Pendiente de cobertura{% elif fila.franja.residente_nominal_id %}Asignado: {{ fila.franja.residente_nominal.get_full_name|default:fila.franja.residente_nominal.username }}{% else %}Por asignar{% endif %}
@@ -172,7 +191,7 @@
             <article class="space-y-3 px-4 py-4 sm:px-5" aria-labelledby="franja-{{ f.pk }}">
               <div class="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h4 id="franja-{{ f.pk }}" class="font-semibold text-gray-900">{{ f.consultorio }}</h4>
+                  <h4 id="franja-{{ f.pk }}" style="scroll-margin-top: 6rem" class="font-semibold text-gray-900">{{ f.consultorio }}</h4>
                   <p class="mt-1 text-sm text-gray-700"><strong class="font-semibold">{{ f.inicio|time:"H:i" }} a {{ f.fin|time:"H:i" }}</strong> &middot; {{ f.fecha|date:"d/m/Y" }}</p>
                   <p class="mt-1 text-xs text-gray-600">{% if f.anio %}R{{ f.anio }}{% else %}Residencia &middot; Sin año asignado{% endif %}</p>
                 </div>
@@ -203,12 +222,13 @@
                         <label for="residencia-anio-{{ f.pk }}" class="block text-sm font-semibold text-gray-900">Año al que se ofrece la franja</label>
                         <select name="anio" id="residencia-anio-{{ f.pk }}">
                           <option value="">Elegí el año</option>
-                          <option value="2"{% if f.anio == 2 %} selected{% endif %}>R2</option>
-                          <option value="3"{% if f.anio == 3 %} selected{% endif %}>R3</option>
+                          {% for anio in anios_cobertura %}
+                            <option value="{{ anio }}"{% if f.anio == anio %} selected{% endif %}>R{{ anio }}</option>
+                          {% endfor %}
                         </select>
                         <button class="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50" name="accion" value="reservar">Ofrecer al año elegido</button>
                       </div>
-                      {% if f.anio == 2 or f.anio == 3 %}
+                      {% if f.anio in anios_cobertura %}
                         <div class="min-w-0 space-y-2 rounded-lg border border-teal-200 bg-teal-50 p-3">
                           <label for="residencia-residente-{{ f.pk }}" class="block text-sm font-semibold text-teal-900">Residente para la franja</label>
                           <select name="residente" id="residencia-residente-{{ f.pk }}">
