@@ -10,61 +10,45 @@
 
 {% block modulo_content %}
 <div>
-  <div class="mb-6 rounded-xl bg-gradient-to-r from-teal-600 to-teal-800 p-6 text-white shadow-lg">
-    <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+  <header class="co-cabecera co-resumen">
+    <div class="co-fila">
       <div>
-        <h1 class="text-3xl font-bold">Disponibilidad según agenda</h1>
-      {% if puede_buscar_franjas %}
-        <a href="{% url 'consultorios:pantalla_buscar_franjas' %}" class="mt-2 inline-flex rounded-lg border border-teal-600 bg-white px-3 py-2 text-sm font-semibold text-teal-800 hover:bg-teal-50">Buscar franjas disponibles</a>
-      {% endif %}
-        <p class="mt-1 text-teal-100">
-          Actualizado el {{ disponibilidad_actual.fecha_hora|date:"d/m/Y" }} a las {{ disponibilidad_actual.fecha_hora|time:"H:i" }}
-        </p>
+        <h1>Disponibilidad según agenda</h1>
+        <p>{{ disponibilidad_actual.fecha_hora|date:"d/m/Y" }} · Actualizado a las {{ disponibilidad_actual.fecha_hora|time:"H:i" }}</p>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <a href="{% url 'consultorios:grilla_semanal' %}"
-           class="inline-flex items-center gap-2 rounded-lg border border-white/30 bg-white/20 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/30">
-          <i class="fas fa-table-cells-large"></i> Grilla semanal
+      <div class="co-acciones">
+        {% if puede_buscar_franjas %}
+          <a href="{% url 'consultorios:pantalla_buscar_franjas' %}" class="co-principal" aria-label="Buscar franjas disponibles">
+            <i class="fas fa-search" aria-hidden="true"></i> Buscar franjas
+          </a>
+        {% endif %}
+        <a href="{% url 'consultorios:grilla_semanal' %}">
+          <i class="fas fa-calendar-week" aria-hidden="true"></i> Grilla semanal
         </a>
       </div>
     </div>
-  </div>
+  </header>
 
-  <section class="mb-6 rounded-xl border border-teal-200 bg-teal-50 p-4 sm:p-5" aria-label="Resumen de disponibilidad">
-    <p class="text-xs font-semibold uppercase tracking-wide text-teal-700">
-      {% if disponibilidad_actual.resumen.modo == 'AHORA' %}
-        Sala disponible ahora
-      {% elif disponibilidad_actual.resumen.modo == 'PROXIMA' %}
-        Primera franja utilizable de hoy
-      {% else %}
-        Sin franja utilizable hoy
-      {% endif %}
-    </p>
-    {% if disponibilidad_actual.resumen.consultorio %}
-      <p class="mt-1 text-lg font-bold text-teal-950 sm:text-xl">
-        {{ disponibilidad_actual.resumen.consultorio.nombre }}
-        <span class="font-medium text-teal-800">
-          · {{ disponibilidad_actual.resumen.hora_inicio|time:"H:i" }}–{{ disponibilidad_actual.resumen.hora_fin|time:"H:i" }}
-        </span>
-      </p>
-      <p class="mt-1 text-sm text-teal-800">
-        {% if disponibilidad_actual.resumen.modo == 'AHORA' %}
-          Se puede usar ahora hasta el próximo bloqueo confirmado.
-        {% else %}
-          Primera ventana libre luego de los bloques y reservas vigentes.
-        {% endif %}
-      </p>
-    {% else %}
-      <p class="mt-1 text-lg font-bold text-gray-900">No hay una ventana libre y verificable en la agenda de hoy.</p>
-    {% endif %}
-  </section>
-
-  <section class="mb-6 salas-resumen">
-    <div class="mb-3 flex flex-col gap-2 px-4 sm:flex-row sm:items-end sm:justify-between sm:px-5">
+  <section class="mb-6 salas-resumen co-panel" aria-labelledby="salas-titulo">
+    <header class="co-seccion">
+      <i class="fas fa-hospital" aria-hidden="true"></i>
       <div>
-        <h2 class="text-lg font-bold text-gray-900">Consultorios</h2>
+        <h2 id="salas-titulo">Consultorios <span>{{ disponibilidad_actual.consultorios|length }}</span></h2>
+        {% with franja=disponibilidad_actual.resumen hora=disponibilidad_actual.fecha_hora|time:"H:i" %}
+          <p aria-label="Resumen de disponibilidad">
+            <i class="far fa-clock" aria-hidden="true"></i>
+            {% if franja.consultorio %}
+              {% if franja.modo == 'AHORA' %}<strong>Disponible ahora</strong>{% else %}Próxima disponibilidad{% endif %}
+              · {{ franja.consultorio.nombre }} · {{ franja.hora_inicio|time:"H:i" }}–{{ franja.hora_fin|time:"H:i" }}
+            {% elif hora >= "20:00" %}
+              Jornada finalizada · 08:00 a 20:00
+            {% else %}
+              Sin disponibilidad verificada para hoy
+            {% endif %}
+          </p>
+        {% endwith %}
       </div>
-    </div>
+    </header>
 
     <div class="salas-grid">
       {% for item in disponibilidad_actual.consultorios %}

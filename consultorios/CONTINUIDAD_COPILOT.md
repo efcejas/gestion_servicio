@@ -4,6 +4,23 @@ Registro de la revisión visual al 22/12/2026. Alcance: Consultorios; preservar
 los cambios locales existentes y no adelantar formularios de otros módulos.
 Al redactar este registro todavía no se había realizado commit, push ni despliegue.
 
+## Encabezados y controles de la grilla — 31/12/2026
+
+- La base del módulo carga `static/consultorios/css/cabeceras.css`. Para nuevas
+  pantallas usar `co-cabecera`, `co-fila` y `co-acciones`. El grupo de acciones
+  pasa debajo del título cuando el contenedor tiene hasta 720 px de ancho.
+- En Resumen, `co-panel` y `co-seccion` agrupan título, cantidad de salas,
+  disponibilidad según agenda y tarjetas. Conservar la condición de permiso de
+  búsqueda. El cierre de jornada corresponde al horario operativo de las 20 h.
+- En Grilla semanal, las flechas y Hoy usan las URL de la vista. Nuevo bloque
+  conserva el permiso de gestión. Filtros se despliega con details y resume la
+  selección aplicada. Estados y ayuda reúne la leyenda y las instrucciones.
+  Mantener visibles las advertencias de feriados y las restricciones sobre huecos.
+- Verificar a 320, 360, 390, 768, 900 y 1280 px. Probar la selección múltiple,
+  Solo residentes, la conservación de filtros, el acceso de solo lectura y
+  el cierre de la ayuda con Escape. La validación aislada usó datos ficticios
+  y rutas simuladas. Falta probar la navegación con la aplicación completa.
+
 ## Tarjetas del Resumen de consultorios — 31/12/2026
 
 - `templates/consultorios/dashboard.html` carga `static/consultorios/css/resumen.css`.

@@ -3,6 +3,11 @@
 
 {% block title %}{% block modulo_title %}Consultorios{% endblock %} — Ecografía{% endblock %}
 
+{% block extra_css %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'consultorios/css/cabeceras.css' %}">
+{% endblock %}
+
 {% block content %}
 
 {# ── Barra de contexto del módulo (compacta, no compite con navbar global) ─ #}

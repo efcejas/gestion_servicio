@@ -73,32 +73,25 @@
 </script>
 <div>
 
-  <header class="mb-5 rounded-xl bg-gradient-to-r from-violet-600 to-violet-800 p-5 text-white shadow-lg sm:p-6">
-    <div class="flex flex-wrap items-start justify-between gap-4">
+  <header class="co-cabecera co-semana">
+    <div class="co-fila">
       <div>
-        <h1 class="text-3xl font-bold"><i class="fas fa-calendar-week" aria-hidden="true"></i> Grilla semanal</h1>
-        <p class="mt-1 text-sm text-violet-100 leading-relaxed">
-          {{ semana_inicio|date:"d/m/Y" }} – {{ semana_fin|date:"d/m/Y" }}
-          <span class="font-semibold">·</span> Referencia: {{ fecha_operativa|date:"l d/m" }}
-        </p>
+        <h1><i class="fas fa-calendar-week" aria-hidden="true"></i> Grilla semanal</h1>
+        <p>{{ semana_inicio|date:"d/m" }} – {{ semana_fin|date:"d/m/Y" }} · Referencia {{ fecha_operativa|date:"d/m" }}</p>
       </div>
-      {% if puede_gestionar_bloques %}
-        <a href="{% url 'consultorios:bloque_crear' %}?fecha_inicio_vigencia={{ fecha_operativa_iso }}&amp;next={{ request.get_full_path|urlencode }}"
-           class="inline-flex items-center gap-2 rounded-lg border border-white/30 bg-white/20 px-4 py-2 text-sm font-semibold text-white hover:bg-white/30">
-          <i class="fas fa-plus" aria-hidden="true"></i> Nuevo bloque
-        </a>
-      {% endif %}
+      <nav aria-label="Navegación semanal" class="co-acciones">
+        <a href="{{ url_semana_anterior }}" aria-label="Semana anterior" title="Semana anterior"><i class="fas fa-arrow-left" aria-hidden="true"></i></a>
+        <a href="{{ url_semana_actual }}">Hoy</a>
+        <a href="{{ url_semana_siguiente }}" aria-label="Semana siguiente" title="Semana siguiente"><i class="fas fa-arrow-right" aria-hidden="true"></i></a>
+        {% if puede_gestionar_bloques %}
+          <a href="{% url 'consultorios:bloque_crear' %}?fecha_inicio_vigencia={{ fecha_operativa_iso }}&amp;next={{ request.get_full_path|urlencode }}"
+             class="inline-flex items-center gap-2 rounded-lg border border-white/30 bg-white/20 px-4 py-2 text-sm font-semibold text-white hover:bg-white/30">
+            <i class="fas fa-plus" aria-hidden="true"></i> Nuevo bloque
+          </a>
+        {% endif %}
+      </nav>
     </div>
-    <nav aria-label="Navegación semanal" class="mt-4 flex flex-wrap gap-2">
-      <a href="{{ url_semana_anterior }}" class="rounded-lg border border-white/30 bg-white/15 px-3 py-2 text-sm font-medium text-white hover:bg-white/25">
-        <i class="fas fa-arrow-left" aria-hidden="true"></i> Semana anterior
-      </a>
-      <a href="{{ url_semana_actual }}" class="rounded-lg border border-white/30 bg-white/15 px-3 py-2 text-sm font-medium text-white hover:bg-white/25">Hoy</a>
-      <a href="{{ url_semana_siguiente }}" class="rounded-lg border border-white/30 bg-white/15 px-3 py-2 text-sm font-medium text-white hover:bg-white/25">
-        Semana siguiente <i class="fas fa-arrow-right" aria-hidden="true"></i>
-      </a>
-    </nav>
-    <details class="mt-4 text-xs text-violet-100">
+    <details class="mt-1 text-xs text-violet-100">
         <summary class="cursor-pointer font-medium hover:text-white">
           <i class="fa-regular fa-calendar"></i> Feriados · cobertura CABA limitada
           {% for calendario in calendarios_feriados %}
@@ -118,56 +111,105 @@
     </details>
   </header>
 
-  <section class="mb-5 rounded-xl border border-gray-100 bg-white p-5 shadow-sm" aria-labelledby="grilla-filtros-titulo">
-    <h2 id="grilla-filtros-titulo" class="text-base font-semibold text-gray-800">
-      <i class="fas fa-filter mr-1 text-violet-600" aria-hidden="true"></i> Filtros de la grilla
-    </h2>
-    <form method="get" class="mt-4">
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <div class="min-w-0">
-          <label for="fecha-operativa" class="mb-1 block text-sm font-semibold text-gray-700">Fecha de referencia</label>
-          <input id="fecha-operativa" type="date" name="fecha" value="{{ fecha_operativa_iso }}"
-                 class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800">
-        </div>
-        <div class="min-w-0">
-          <label for="consultorio-filtro" class="mb-1 block text-sm font-semibold text-gray-700">Consultorio</label>
-          <select id="consultorio-filtro" name="consultorio" class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800">
-            <option value="">Todos</option>
-            {% for sala in consultorios_disponibles %}
-              <option value="{{ sala.pk }}"{% if sala.pk == consultorio_filtro.pk %} selected{% endif %}>{{ sala.nombre }}</option>
-            {% endfor %}
-          </select>
-        </div>
-        <div class="min-w-0">
-          <p class="mb-1 text-sm font-semibold text-gray-700">Profesionales</p>
-          <details class="grilla-profesionales rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800">
-            <summary class="cursor-pointer">Elegir profesionales{% if profesionales_filtro %} ({{ profesionales_filtro|length }}){% endif %}</summary>
-            <fieldset class="grilla-menu-panel grilla-profesionales-panel">
-              <legend class="sr-only">Elegí uno o más profesionales</legend>
-              {% for valor, nombre in profesionales_disponibles %}
-                <label class="flex items-center gap-2">
-                  <input type="checkbox" name="profesional" value="{{ valor }}" {% if valor in profesionales_filtro %}checked{% endif %}> {{ nombre }}
-                </label>
+  <section class="co-controles grilla-leyenda" aria-label="Controles de la grilla">
+    <details class="co-filtros">
+      <summary id="grilla-filtros-titulo">
+        <i class="fas fa-filter" aria-hidden="true"></i> Filtros
+        {% if consultorio_filtro %} · {{ consultorio_filtro.nombre }}{% endif %}
+        {% if profesionales_filtro %} · {{ profesionales_filtro|length }} profesional{{ profesionales_filtro|length|pluralize:"es" }}{% endif %}
+        {% if solo_residentes %} · Solo residentes{% endif %}
+        <i class="fas fa-chevron-down" aria-hidden="true"></i>
+      </summary>
+      <form method="get" class="mt-2">
+        <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <div class="min-w-0">
+            <label for="fecha-operativa" class="mb-1 block text-sm font-semibold text-gray-700">Fecha de referencia</label>
+            <input id="fecha-operativa" type="date" name="fecha" value="{{ fecha_operativa_iso }}"
+                   class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800">
+          </div>
+          <div class="min-w-0">
+            <label for="consultorio-filtro" class="mb-1 block text-sm font-semibold text-gray-700">Consultorio</label>
+            <select id="consultorio-filtro" name="consultorio" class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800">
+              <option value="">Todos</option>
+              {% for sala in consultorios_disponibles %}
+                <option value="{{ sala.pk }}"{% if sala.pk == consultorio_filtro.pk %} selected{% endif %}>{{ sala.nombre }}</option>
               {% endfor %}
-            </fieldset>
-          </details>
+            </select>
+          </div>
+          <div class="min-w-0">
+            <p class="mb-1 text-sm font-semibold text-gray-700">Profesionales</p>
+            <details class="grilla-profesionales rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800">
+              <summary class="cursor-pointer">Elegir profesionales{% if profesionales_filtro %} ({{ profesionales_filtro|length }}){% endif %}</summary>
+              <fieldset class="grilla-menu-panel grilla-profesionales-panel">
+                <legend class="sr-only">Elegí uno o más profesionales</legend>
+                {% for valor, nombre in profesionales_disponibles %}
+                  <label class="flex items-center gap-2">
+                    <input type="checkbox" name="profesional" value="{{ valor }}" {% if valor in profesionales_filtro %}checked{% endif %}> {{ nombre }}
+                  </label>
+                {% endfor %}
+              </fieldset>
+            </details>
+          </div>
         </div>
-      </div>
-      <div class="mt-4 flex flex-wrap items-center gap-3">
-        <label class="grilla-residentes inline-flex cursor-pointer">
-          <input class="sr-only" type="checkbox" name="residentes" value="1" {% if solo_residentes %}checked{% endif %}>
-          <span class="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700">
-            Solo residentes<span class="grilla-residentes-estado" aria-hidden="true"> · activo</span>
-          </span>
-        </label>
-        {% if mostrar_libres %}<input type="hidden" name="libres" value="1">{% endif %}
-        <button type="submit" class="rounded-lg bg-violet-700 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-800">Aplicar filtros</button>
-        {% if filtro_activo %}
-          <a href="{{ url_limpiar_filtro }}" class="rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Limpiar profesionales y residentes</a>
+        <div class="mt-2 flex flex-wrap items-center gap-3">
+          <label class="grilla-residentes inline-flex cursor-pointer">
+            <input class="sr-only" type="checkbox" name="residentes" value="1" {% if solo_residentes %}checked{% endif %}>
+            <span class="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700">
+              Solo residentes<span class="grilla-residentes-estado" aria-hidden="true"> · activo</span>
+            </span>
+          </label>
+          {% if mostrar_libres %}<input type="hidden" name="libres" value="1">{% endif %}
+          <button type="submit" class="rounded-lg bg-violet-700 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-800">Aplicar filtros</button>
+          {% if filtro_activo %}
+            <a href="{{ url_limpiar_filtro }}" class="rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Limpiar profesionales y residentes</a>
+          {% endif %}
+        </div>
+      </form>
+    </details>
+    <div class="co-huecos" aria-label="Visualización de la grilla">
+      {% if filtro_activo %}
+        {% if libres_para_residencia %}
+          <p class="text-sm font-semibold text-gray-800">Huecos visibles para residencia</p>
+          <p class="mt-1 text-sm text-gray-600">Los bloques ocultos por el filtro también cuentan como ocupados.</p>
+        {% else %}
+          <p class="text-sm font-semibold text-gray-800">Huecos no disponibles en esta vista filtrada</p>
+          <p class="mt-1 text-sm text-gray-600">Quitá el filtro de profesionales o residentes para consultar los huecos de agenda.</p>
         {% endif %}
+      {% elif mostrar_libres %}
+        <a href="{{ url_ocultar_libres }}" class="inline-flex items-center gap-2 rounded-lg border border-violet-200 px-4 py-2 text-sm font-semibold text-violet-700 hover:bg-violet-50">
+          <i class="fas fa-eye-slash" aria-hidden="true"></i> Ocultar huecos de agenda
+        </a>
+      {% else %}
+        <a href="{{ url_mostrar_libres }}" class="inline-flex items-center gap-2 rounded-lg border border-violet-200 px-4 py-2 text-sm font-semibold text-violet-700 hover:bg-violet-50">
+          <i class="fas fa-clock" aria-hidden="true"></i> Mostrar huecos de agenda (08–20)
+        </a>
+      {% endif %}
+    </div>
+    <details class="grilla-leyenda-ayuda text-sm text-violet-700">
+      <summary class="cursor-pointer font-semibold">
+        <i class="fas fa-info-circle" aria-hidden="true"></i> Estados y ayuda
+      </summary>
+      <div class="grilla-menu-panel grilla-ayuda-panel text-sm text-gray-700">
+        <div class="flex flex-wrap gap-2 mb-3">
+          <span class="timeline-leyenda timeline-estado-reemplazo">Requiere reemplazo</span>
+          <span class="timeline-leyenda timeline-estado-cobertura">Cobertura confirmada</span>
+          <span class="timeline-leyenda timeline-estado-apta">Admite cobertura por residente</span>
+          <span class="timeline-leyenda timeline-propuesta">Pendiente de aprobación · no reserva</span>
+        </div>
+        <ul class="space-y-3">
+          <li class="flex gap-2"><i class="fas fa-user text-violet-600" aria-hidden="true"></i><span>Un mismo profesional conserva el mismo color.</span></li>
+          <li class="flex gap-2"><span class="timeline-sala-punto timeline-sala-color-0" aria-hidden="true"></span><span>El punto junto al nombre identifica la sala.</span></li>
+          <li class="flex gap-2"><i class="fas fa-calendar-times text-orange-600" aria-hidden="true"></i><span><strong>Reportar ausencia</strong> abre el circuito de cobertura.</span></li>
+          <li class="flex gap-2"><i class="fas fa-copy text-blue-600" aria-hidden="true"></i><span><strong>Duplicar bloque</strong> copia la configuración para otro día.</span></li>
+          <li class="flex gap-2"><i class="fas fa-plus text-gray-600" aria-hidden="true"></i><span>Un casillero libre permite agregar un bloque.</span></li>
+        </ul>
       </div>
-    </form>
+    </details>
+    {% if mostrar_libres or libres_para_residencia %}
+      <p class="co-nota text-xs text-gray-600">Los huecos indican espacios sin bloques en la agenda. No confirman disponibilidad de la sala ni del equipo.{% if mostrar_libres %} Arrastrá dentro de un hueco o abrí sus acciones para elegir horas con teclado o pantalla táctil.{% endif %}</p>
+    {% endif %}
   </section>
+
 
   {% if bloque_enfocado %}
     <div class="mb-5 rounded-xl border border-violet-200 bg-violet-50 px-5 py-4 text-violet-900">
@@ -204,48 +246,7 @@
     </div>
   {% endif %}
 
-  <section class="mb-4 rounded-xl border border-gray-100 bg-white px-4 py-3 shadow-sm" aria-label="Visualización de la grilla">
-    {% if filtro_activo %}
-      {% if libres_para_residencia %}
-        <p class="text-sm font-semibold text-gray-800">Huecos visibles para residencia</p>
-        <p class="mt-1 text-sm text-gray-600">Los bloques ocultos por el filtro también cuentan como ocupados.</p>
-      {% else %}
-        <p class="text-sm font-semibold text-gray-800">Huecos no disponibles en esta vista filtrada</p>
-        <p class="mt-1 text-sm text-gray-600">Quitá el filtro de profesionales o residentes para consultar los huecos de agenda.</p>
-      {% endif %}
-    {% elif mostrar_libres %}
-      <a href="{{ url_ocultar_libres }}" class="inline-flex items-center gap-2 rounded-lg border border-violet-200 px-4 py-2 text-sm font-semibold text-violet-700 hover:bg-violet-50">
-        <i class="fas fa-eye-slash" aria-hidden="true"></i> Ocultar huecos de agenda
-      </a>
-    {% else %}
-      <a href="{{ url_mostrar_libres }}" class="inline-flex items-center gap-2 rounded-lg border border-violet-200 px-4 py-2 text-sm font-semibold text-violet-700 hover:bg-violet-50">
-        <i class="fas fa-clock" aria-hidden="true"></i> Mostrar huecos de agenda (08–20)
-      </a>
-    {% endif %}
-    <p class="mt-2 text-sm text-gray-600">Los huecos indican espacios sin bloques en la agenda; no confirman disponibilidad de la sala ni del equipo.{% if mostrar_libres %} Arrastrá dentro de un hueco o abrí sus acciones para elegir horas con teclado o pantalla táctil.{% endif %}</p>
-  </section>
 
-  <section class="grilla-leyenda mb-5 flex flex-wrap items-center gap-3 px-4 text-xs" aria-label="Estados de la grilla">
-    <h2 class="font-semibold text-gray-700">Estados:</h2>
-    <span class="timeline-leyenda timeline-estado-reemplazo">Requiere reemplazo</span>
-    <span class="timeline-leyenda timeline-estado-cobertura">Cobertura confirmada</span>
-    <span class="timeline-leyenda timeline-estado-apta">Admite cobertura por residente</span>
-    <span class="timeline-leyenda timeline-propuesta">Pendiente de aprobación · no reserva</span>
-    <details class="grilla-leyenda-ayuda text-sm text-violet-700">
-      <summary class="cursor-pointer font-semibold">
-        <i class="fas fa-info-circle" aria-hidden="true"></i> Cómo leer la grilla
-      </summary>
-      <div class="grilla-menu-panel grilla-ayuda-panel text-sm text-gray-700">
-        <ul class="space-y-3">
-          <li class="flex gap-2"><i class="fas fa-user text-violet-600" aria-hidden="true"></i><span>Un mismo profesional conserva el mismo color.</span></li>
-          <li class="flex gap-2"><span class="timeline-sala-punto timeline-sala-color-0" aria-hidden="true"></span><span>El punto junto al nombre identifica la sala.</span></li>
-          <li class="flex gap-2"><i class="fas fa-calendar-times text-orange-600" aria-hidden="true"></i><span><strong>Reportar ausencia</strong> abre el circuito de cobertura.</span></li>
-          <li class="flex gap-2"><i class="fas fa-copy text-blue-600" aria-hidden="true"></i><span><strong>Duplicar bloque</strong> copia la configuración para otro día.</span></li>
-          <li class="flex gap-2"><i class="fas fa-plus text-gray-600" aria-hidden="true"></i><span>Un casillero libre permite agregar un bloque.</span></li>
-        </ul>
-      </div>
-    </details>
-  </section>
 
   {# ── Tabla grilla ────────────────────────────────────────────────────── #}
   {% if filtro_activo and not tiene_bloques_filtrados %}

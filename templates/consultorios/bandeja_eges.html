@@ -8,8 +8,8 @@
 </style>
 <div>
   <!-- Header -->
-  <div class="mb-6 bg-gradient-to-r from-cyan-600 to-cyan-800 rounded-xl shadow-lg p-6 text-white">
-    <div class="flex items-center justify-between">
+  <div class="co-cabecera mb-6 bg-gradient-to-r from-cyan-600 to-cyan-800 rounded-xl shadow-lg p-6 text-white">
+    <div class="co-fila">
       <div>
         <h1 class="text-3xl font-bold"><i class="fa-solid fa-list-check mr-2"></i>Bandeja EGES</h1>
         <p class="mt-1 text-cyan-100">
@@ -22,7 +22,7 @@
           {% endif %}
         </p>
       </div>
-      <div class="text-right">
+      <div class="co-acciones">
         <a href="{% url 'consultorios:historial_eges' %}"
            class="inline-flex items-center gap-2 px-4 py-2 bg-white/20 hover:bg-white/30 text-white rounded-lg text-sm font-medium transition">
           <i class="fa-solid fa-clock-rotate-left"></i> Ver historial
