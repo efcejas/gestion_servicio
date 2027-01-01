@@ -17,8 +17,7 @@
           {% endif %}
         </p>
       </div>
-      {% if not administracion_consultorios %}<a href="{% url 'consultorios:solicitud_extra_nueva' %}"
-         class="inline-flex items-center gap-2 px-4 py-2 bg-white text-violet-700 font-semibold rounded-lg shadow hover:bg-violet-50 transition text-sm">
+      {% if not administracion_consultorios %}<a href="{% url 'consultorios:solicitud_extra_nueva' %}" class="co-principal">
         <i class="fa-solid fa-plus"></i> Nueva solicitud
       </a>{% endif %}
     </div>

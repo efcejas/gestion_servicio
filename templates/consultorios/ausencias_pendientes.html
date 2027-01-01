@@ -15,15 +15,13 @@
       </div>
       <div class="co-acciones">
       {% if jefatura_consultorios %}
-        <a href="{% url 'consultorios:reportar_ausencia_profesional' %}?next={{ request.get_full_path|urlencode }}"
-           class="inline-flex items-center px-4 py-2 rounded-lg bg-white text-amber-900 text-sm font-semibold">Reportar ausencia</a>
+        <a href="{% url 'consultorios:reportar_ausencia_profesional' %}?next={{ request.get_full_path|urlencode }}" class="co-principal">Reportar ausencia</a>
       {% endif %}
       {% if puede_gestionar_eges %}
-        <a class="inline-flex items-center px-4 py-2 rounded-lg bg-white/20 text-white text-sm font-medium"
+        <a
            href="{% url 'consultorios:bandeja_eges' %}">Bandeja EGeS</a>
       {% endif %}
-      <a href="{% url 'consultorios:ausencias_historial' %}"
-         class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white/20 hover:bg-white/30 text-white text-sm font-medium border border-white/30 transition">
+      <a href="{% url 'consultorios:ausencias_historial' %}" class="co-terciaria">
         <i class="fas fa-history"></i> Historial
       </a>
       </div>

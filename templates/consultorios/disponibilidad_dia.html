@@ -13,12 +13,10 @@
                 <p class="mt-2 text-sm text-violet-100">Semana operativa del {{ semana_inicio|date:"d/m/Y" }} al {{ semana_fin|date:"d/m/Y" }}. Referencia: {{ fecha_operativa|date:"d/m/Y" }}.</p>
             </div>
             <div class="co-acciones">
-                <a href="{% url 'consultorios:grilla_semanal' %}?fecha={{ fecha_operativa_iso }}{% if profesional_filtro %}&profesional={{ profesional_filtro|urlencode }}{% endif %}"
-                   class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white/20 hover:bg-white/30 text-white text-sm font-medium border border-white/30 transition">
+                <a href="{% url 'consultorios:grilla_semanal' %}?fecha={{ fecha_operativa_iso }}{% if profesional_filtro %}&profesional={{ profesional_filtro|urlencode }}{% endif %}" class="co-terciaria">
                     <i class="fas fa-table-cells-large"></i> Volver a la grilla
                 </a>
-                <a href="{% url 'consultorios:detalle' consultorio.pk %}"
-                   class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white/20 hover:bg-white/30 text-white text-sm font-medium border border-white/30 transition">
+                <a href="{% url 'consultorios:detalle' consultorio.pk %}" class="co-terciaria">
                     <i class="fas fa-arrow-left"></i> Volver al consultorio
                 </a>
             </div>

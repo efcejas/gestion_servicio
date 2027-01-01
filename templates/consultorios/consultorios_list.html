@@ -15,8 +15,7 @@
             {% if puede_gestionar_bloques %}
             <div class="co-acciones">
                 {% if puede_configurar_salas %}
-                <a href="{% url 'consultorios:consultorio_nuevo' %}"
-                   class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium transition">
+                <a href="{% url 'consultorios:consultorio_nuevo' %}" class="co-principal">
                     <i class="fas fa-plus"></i> Nuevo consultorio
                 </a>
                 {% endif %}

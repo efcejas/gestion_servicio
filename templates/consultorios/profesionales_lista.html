@@ -12,8 +12,7 @@
         <p class="mt-1 text-sm text-emerald-100">{% if puede_gestionar %}Consultá profesionales con cuenta y fichas sin cuenta en el sistema.{% else %}Consultá las fichas de profesionales sin cuenta en el sistema.{% endif %}</p>
       </div>
       {% if puede_gestionar %}
-        <a href="{% url 'consultorios:profesional_nuevo' %}?next={{ request.get_full_path|urlencode }}"
-           class="inline-flex items-center gap-2 rounded-lg border border-white/30 bg-white/20 px-4 py-2 text-sm font-semibold text-white hover:bg-white/30">
+        <a href="{% url 'consultorios:profesional_nuevo' %}?next={{ request.get_full_path|urlencode }}" class="co-principal">
           <i class="fas fa-user-plus" aria-hidden="true"></i> Agregar profesional sin cuenta
         </a>
       {% endif %}

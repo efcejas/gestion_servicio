@@ -11,8 +11,7 @@
         <h1 class="text-3xl font-bold"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Historial EGES</h1>
         <p class="mt-1 text-gray-300">{{ total }} tarea{{ total|pluralize }} ejecutada{{ total|pluralize }}</p>
       </div>
-      <a href="{% url 'consultorios:bandeja_eges' %}"
-         class="inline-flex items-center gap-2 px-4 py-2 bg-white/20 hover:bg-white/30 text-white rounded-lg text-sm font-medium transition">
+      <a href="{% url 'consultorios:bandeja_eges' %}">
         <i class="fa-solid fa-inbox"></i> Ir a bandeja
       </a>
     </div>

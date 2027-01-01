@@ -11,6 +11,10 @@ Al redactar este registro todavía no se había realizado commit, push ni despli
   pasa debajo del título cuando el contenedor tiene hasta 720 px de ancho.
 - Cada título lleva un ícono blanco de Font Awesome solid con aria-hidden.
   En propuestas y en el formulario de bloques el ícono cambia según la acción.
+- En cada cabecera usar como máximo una acción `co-principal` (blanco con
+  texto del tono del encabezado). Los enlaces de navegación de `co-fila`
+  tienen fondo translúcido por defecto. Para volver o consultar el historial
+  usar `co-terciaria`. Los íconos heredan el color del texto.
 - En Resumen, `co-panel` y `co-seccion` agrupan título, cantidad de salas,
   disponibilidad según agenda y tarjetas. Conservar la condición de permiso de
   búsqueda. El cierre de jornada corresponde al horario operativo de las 20 h.

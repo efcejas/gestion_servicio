@@ -19,6 +19,15 @@
 .co-fila > :first-child { flex: 1; }
 .co-acciones { flex-wrap: wrap; justify-content: flex-end; max-width: 62%; }
 .co-fila form { flex-wrap: wrap; }
+/* La navegación es secundaria por defecto. El tono principal sigue al encabezado. */
+.co-resumen { --co-acento: #07665e; }
+.co-semana, .co-cabecera.from-violet-600 { --co-acento: #5521a4; }
+.co-cabecera.from-blue-600 { --co-acento: #1e40af; }
+.co-cabecera.from-emerald-600 { --co-acento: #065f46; }
+.co-cabecera.from-amber-600 {
+  --co-acento: #853408;
+  background: linear-gradient(110deg, #ac5005, #7c300c);
+}
 .co-fila a {
   display: inline-flex;
   align-items: center;
@@ -31,10 +40,14 @@
   font-weight: 600;
   line-height: 1.25;
   border-radius: 8px;
+  background: rgb(255 255 255 / 15%);
+  color: white;
   border: 1px solid #ffffff85;
   text-align: center;
 }
-.co-fila a.co-principal { background: white; color: #07665e; }
+.co-fila a.co-principal { background: white; color: var(--co-acento, #1e293b); }
+.co-fila a.co-terciaria { background: transparent; border-color: transparent; }
+.co-fila a i { color: inherit; }
 .co-fila a:hover { box-shadow: inset 0 0 0 1px currentColor; }
 .co-fila a:focus-visible { outline: 2px solid white; outline-offset: 2px; }
 @container (max-width: 720px) {

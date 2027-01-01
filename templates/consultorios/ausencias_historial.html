@@ -11,8 +11,7 @@
         <h1 class="text-3xl font-bold"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> Historial de Ausencias</h1>
         <p class="mt-1 text-purple-100">{{ total }} registro{{ total|pluralize }}</p>
       </div>
-      <a href="{% url 'consultorios:ausencias_pendientes' %}"
-         class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white/20 hover:bg-white/30 text-white text-sm font-medium border border-white/30 transition">
+      <a href="{% url 'consultorios:ausencias_pendientes' %}">
         <i class="fas fa-hourglass-end"></i> Pendientes
       </a>
     </div>

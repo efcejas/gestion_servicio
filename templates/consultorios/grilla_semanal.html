@@ -84,8 +84,7 @@
         <a href="{{ url_semana_actual }}">Hoy</a>
         <a href="{{ url_semana_siguiente }}" aria-label="Semana siguiente" title="Semana siguiente"><i class="fas fa-arrow-right" aria-hidden="true"></i></a>
         {% if puede_gestionar_bloques %}
-          <a href="{% url 'consultorios:bloque_crear' %}?fecha_inicio_vigencia={{ fecha_operativa_iso }}&amp;next={{ request.get_full_path|urlencode }}"
-             class="inline-flex items-center gap-2 rounded-lg border border-white/30 bg-white/20 px-4 py-2 text-sm font-semibold text-white hover:bg-white/30">
+          <a href="{% url 'consultorios:bloque_crear' %}?fecha_inicio_vigencia={{ fecha_operativa_iso }}&amp;next={{ request.get_full_path|urlencode }}" class="co-principal">
             <i class="fas fa-plus" aria-hidden="true"></i> Nuevo bloque
           </a>
         {% endif %}

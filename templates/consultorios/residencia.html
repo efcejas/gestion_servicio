@@ -26,9 +26,9 @@
       </div>
       <div class="co-acciones">
         {% if admin_residencia %}
-          <a href="#publicar-franjas" class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-white/30 bg-white/20 px-4 py-2 text-sm font-semibold text-white hover:bg-white/30 sm:w-auto"><i class="fas fa-plus" aria-hidden="true"></i> Publicar franjas</a>
+          <a href="#publicar-franjas" class="co-principal"><i class="fas fa-plus" aria-hidden="true"></i> Publicar franjas</a>
         {% endif %}
-        <a href="{% url 'consultorios:grilla_semanal' %}" class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-white/30 bg-white/20 px-4 py-2 text-sm font-semibold text-white hover:bg-white/30 sm:w-auto"><i class="fas fa-calendar-alt" aria-hidden="true"></i> Grilla semanal</a>
+        <a href="{% url 'consultorios:grilla_semanal' %}"><i class="fas fa-calendar-alt" aria-hidden="true"></i> Grilla semanal</a>
       </div>
     </div>
   </header>
