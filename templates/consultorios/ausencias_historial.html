@@ -18,40 +18,50 @@
   </div>
 
   {# ── Filtros ───────────────────────────────────────────────────────── #}
-  <form method="get" class="flex flex-wrap gap-3 mb-6 bg-white border border-gray-100 rounded-xl px-4 py-3 shadow-sm">
-    <div class="flex-1 min-w-36">
-      <label class="block text-xs font-medium text-gray-600 mb-1">Estado</label>
-      <select name="estado"
-              class="w-full rounded border border-gray-300 px-3 py-1.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500">
-        <option value="">Todos</option>
-        {% for val, label in estados %}
-          <option value="{{ val }}" {% if val == estado_filter %}selected{% endif %}>{{ label }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    <div class="flex-1 min-w-36">
-      <label class="block text-xs font-medium text-gray-600 mb-1">Consultorio</label>
-      <select name="consultorio"
-              class="w-full rounded border border-gray-300 px-3 py-1.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500">
-        <option value="">Todos</option>
-        {% for c in consultorios %}
-          <option value="{{ c.pk }}" {% if c.pk|stringformat:"s" == consultorio_filter %}selected{% endif %}>{{ c.nombre }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    <div class="flex items-end">
-      <button type="submit"
-              class="px-4 py-1.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 transition">
-        Filtrar
-      </button>
-      {% if estado_filter or consultorio_filter %}
-        <a href="{% url 'consultorios:ausencias_historial' %}"
-           class="ml-2 px-3 py-1.5 rounded-lg border border-gray-300 text-gray-600 text-sm hover:bg-gray-50 transition">
-          Limpiar
-        </a>
-      {% endif %}
-    </div>
-  </form>
+  <details class="co-criterios">
+    <summary>
+      <i class="fas fa-filter" aria-hidden="true"></i>
+      <span>Filtros<span class="co-aplicados">
+        {% for val, label in estados %}{% if val == estado_filter %} · {{ label }}{% endif %}{% endfor %}
+        {% for c in consultorios %}{% if c.pk|stringformat:"s" == consultorio_filter %} · {{ c.nombre }}{% endif %}{% endfor %}
+      </span></span>
+      <i class="fas fa-chevron-down" aria-hidden="true"></i>
+    </summary>
+    <form method="get" class="co-campos">
+      <div class="flex-1 min-w-36">
+        <label class="block text-xs font-medium text-gray-600 mb-1" for="historial-estado">Estado</label>
+        <select id="historial-estado" name="estado"
+                class="w-full rounded border border-gray-300 px-3 py-1.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500">
+          <option value="">Todos</option>
+          {% for val, label in estados %}
+            <option value="{{ val }}" {% if val == estado_filter %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="flex-1 min-w-36">
+        <label class="block text-xs font-medium text-gray-600 mb-1" for="historial-consultorio">Consultorio</label>
+        <select id="historial-consultorio" name="consultorio"
+                class="w-full rounded border border-gray-300 px-3 py-1.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500">
+          <option value="">Todos</option>
+          {% for c in consultorios %}
+            <option value="{{ c.pk }}" {% if c.pk|stringformat:"s" == consultorio_filter %}selected{% endif %}>{{ c.nombre }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="co-aplicar">
+        <button type="submit"
+                class="px-4 py-1.5 rounded-lg text-white text-sm font-medium transition">
+          Filtrar
+        </button>
+        {% if estado_filter or consultorio_filter %}
+          <a href="{% url 'consultorios:ausencias_historial' %}"
+             class="px-3 py-1.5 rounded-lg border border-gray-300 text-gray-600 text-sm hover:bg-gray-50 transition">
+            Limpiar
+          </a>
+        {% endif %}
+      </div>
+    </form>
+  </details>
 
   {# ── Tabla ─────────────────────────────────────────────────────────── #}
   {% if ausencias %}

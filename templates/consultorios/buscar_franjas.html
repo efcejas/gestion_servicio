@@ -6,32 +6,46 @@
     <h1 class="text-2xl font-bold"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Buscar franjas disponibles</h1>
     <p>Consultá una franja semanal o quincenal. La búsqueda no reserva ni mueve agendas.</p>
   </header>
-  <form method="get" class="space-y-3 rounded-xl border bg-white p-5">
-    {{ form.non_field_errors }}
-    <fieldset class="rounded-lg border border-gray-200 bg-gray-50 p-4">
-      <legend class="px-1 text-sm font-semibold text-gray-900">Día y horario</legend>
-      <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        {% for campo in form %}
-          {% if campo.name == 'dia_semana' or campo.name == 'hora_inicio' or campo.name == 'hora_fin' %}
-            {% include 'consultorios/_campo_buscar_franjas.html' %}
-          {% endif %}
-        {% endfor %}
+  <details class="co-criterios"{% if not resultado or form.errors %} open{% endif %}>
+    <summary>
+      <i class="fas fa-filter" aria-hidden="true"></i>
+      <span>Día, horario y vigencia<span class="co-aplicados">{% if resultado and not form.errors %}
+        {% for valor, dia in form.fields.dia_semana.choices %}{% if valor|stringformat:"s" == form.dia_semana.value|stringformat:"s" %} · {{ dia }}{% endif %}{% endfor %}
+        {{ form.hora_inicio.value }}–{{ form.hora_fin.value }} · {{ form.frecuencia.value|lower }}
+        · Desde {{ form.cleaned_data.fecha_inicio_vigencia|date:"d/m/Y" }}{% if form.cleaned_data.fecha_fin_vigencia %} hasta {{ form.cleaned_data.fecha_fin_vigencia|date:"d/m/Y" }}{% endif %}
+        {% if form.cleaned_data.fecha_referencia_recurrencia %} · Referencia {{ form.cleaned_data.fecha_referencia_recurrencia|date:"d/m/Y" }}{% endif %}
+      {% endif %}</span></span>
+      <i class="fas fa-chevron-down" aria-hidden="true"></i>
+    </summary>
+    <form method="get" class="space-y-3">
+      {{ form.non_field_errors }}
+      <fieldset class="rounded-lg border border-gray-200 bg-gray-50 p-2">
+        <legend class="px-1 text-sm font-semibold text-gray-900">Día y horario</legend>
+        <div class="co-horas">
+          {% for campo in form %}
+            {% if campo.name == 'dia_semana' or campo.name == 'hora_inicio' or campo.name == 'hora_fin' %}
+              {% include 'consultorios/_campo_buscar_franjas.html' %}
+            {% endif %}
+          {% endfor %}
+        </div>
+      </fieldset>
+      <fieldset class="rounded-lg border border-gray-200 bg-gray-50 p-2">
+        <legend class="px-1 text-sm font-semibold text-gray-900">Vigencia y frecuencia</legend>
+        <div class="co-horas">
+          {% for campo in form %}
+            {% if campo.name != 'dia_semana' and campo.name != 'hora_inicio' and campo.name != 'hora_fin' %}
+              {% include 'consultorios/_campo_buscar_franjas.html' %}
+            {% endif %}
+          {% endfor %}
+        </div>
+        <p class="mt-2 text-xs text-gray-600">Fechas en día/mes/año. Ejemplo: 05/01/2027 para el 5 de enero.</p>
+      </fieldset>
+      <div class="co-aplicar">
+        <button type="submit" class="rounded-lg bg-teal-700 px-4 py-2 font-semibold text-white">Buscar</button>
+        <a class="text-teal-800 underline" href="{% url 'consultorios:dashboard' %}">Volver al resumen</a>
       </div>
-    </fieldset>
-    <fieldset class="rounded-lg border border-gray-200 bg-gray-50 p-4">
-      <legend class="px-1 text-sm font-semibold text-gray-900">Vigencia y frecuencia</legend>
-      <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        {% for campo in form %}
-          {% if campo.name != 'dia_semana' and campo.name != 'hora_inicio' and campo.name != 'hora_fin' %}
-            {% include 'consultorios/_campo_buscar_franjas.html' %}
-          {% endif %}
-        {% endfor %}
-      </div>
-      <p class="mt-2 text-xs text-gray-600">Fechas en día/mes/año. Ejemplo: 05/01/2027 para el 5 de enero.</p>
-    </fieldset>
-    <button class="rounded-lg bg-teal-700 px-4 py-2 font-semibold text-white">Buscar</button>
-    <a class="ml-3 text-teal-800 underline" href="{% url 'consultorios:dashboard' %}">Volver al resumen</a>
-  </form>
+    </form>
+  </details>
   {% if resultado %}
     <section class="space-y-3" aria-label="Resultado de la búsqueda">
       {% if not resultado.fechas %}<p>No hay fechas de agenda en el período indicado.</p>{% else %}

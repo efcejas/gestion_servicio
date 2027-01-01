@@ -19,30 +19,35 @@
     </div>
   </header>
 
-  <form method="get" class="rounded-xl border border-gray-100 bg-white p-5 shadow-sm" aria-label="Buscar profesionales">
-    <div class="grid gap-4 sm:grid-cols-2">
-      <div>
-        <label for="{{ filtro.q.id_for_label }}" class="mb-1 block text-sm font-semibold text-gray-800">Buscar por nombre</label>
-        <input type="search" name="q" id="{{ filtro.q.id_for_label }}" value="{{ filtro.q.value|default_if_none:'' }}"
-               maxlength="100" class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900"
-               aria-describedby="ayuda-busqueda-profesionales">
-        <p id="ayuda-busqueda-profesionales" class="mt-1 text-sm text-gray-600">Buscá por nombre o apellido{% if puede_gestionar %} en ambas secciones{% endif %}.</p>
-        {% for error in filtro.q.errors %}<p role="alert" class="mt-1 text-sm text-red-700">{{ error }}</p>{% endfor %}
+  <details class="co-criterios"{% if filtro.errors %} open{% endif %}>
+    <summary>
+      <i class="fas fa-filter" aria-hidden="true"></i>
+      <span>Buscar profesionales<span class="co-aplicados">{% if filtro.q.value %} · {{ filtro.q.value }}{% endif %} · {% if filtro.activos.value == '0' %}Todos{% else %}Solo activos{% endif %}</span></span>
+      <i class="fas fa-chevron-down" aria-hidden="true"></i>
+    </summary>
+    <form method="get" class="co-campos" aria-label="Buscar profesionales">
+        <div>
+          <label for="{{ filtro.q.id_for_label }}" class="mb-1 block text-sm font-semibold text-gray-800">Nombre o apellido</label>
+          <input type="search" name="q" id="{{ filtro.q.id_for_label }}" value="{{ filtro.q.value|default_if_none:'' }}"
+                 maxlength="100" class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900"
+                 aria-describedby="ayuda-busqueda-profesionales">
+          <p id="ayuda-busqueda-profesionales" class="sr-only">Buscá por nombre o apellido{% if puede_gestionar %} en ambas secciones{% endif %}.</p>
+          {% for error in filtro.q.errors %}<p role="alert" class="mt-1 text-sm text-red-700">{{ error }}</p>{% endfor %}
+        </div>
+        <div>
+          <label for="{{ filtro.activos.id_for_label }}" class="mb-1 block text-sm font-semibold text-gray-800">Estado</label>
+          <select name="activos" id="{{ filtro.activos.id_for_label }}" class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900">
+            <option value="1"{% if filtro.activos.value == '1' %} selected{% endif %}>Solo activos</option>
+            <option value="0"{% if filtro.activos.value == '0' %} selected{% endif %}>Todos</option>
+          </select>
+          {% for error in filtro.activos.errors %}<p role="alert" class="mt-1 text-sm text-red-700">{{ error }}</p>{% endfor %}
+        </div>
+      <div class="co-aplicar">
+        <button type="submit" class="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800">Buscar</button>
+        <a href="{% url 'consultorios:profesionales_lista' %}" class="rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Limpiar filtros</a>
       </div>
-      <div>
-        <label for="{{ filtro.activos.id_for_label }}" class="mb-1 block text-sm font-semibold text-gray-800">Estado</label>
-        <select name="activos" id="{{ filtro.activos.id_for_label }}" class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900">
-          <option value="1"{% if filtro.activos.value == '1' %} selected{% endif %}>Solo activos</option>
-          <option value="0"{% if filtro.activos.value == '0' %} selected{% endif %}>Todos</option>
-        </select>
-        {% for error in filtro.activos.errors %}<p role="alert" class="mt-1 text-sm text-red-700">{{ error }}</p>{% endfor %}
-      </div>
-    </div>
-    <div class="mt-4 flex flex-wrap gap-3">
-      <button type="submit" class="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800">Buscar</button>
-      <a href="{% url 'consultorios:profesionales_lista' %}" class="rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Limpiar filtros</a>
-    </div>
-  </form>
+    </form>
+  </details>
 
   {% if not filtro.errors %}
     <aside class="rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm text-gray-700" aria-label="Información sobre profesionales y bloques">

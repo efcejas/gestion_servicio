@@ -20,9 +20,9 @@
       </div>
 
       <!-- Selector de rango -->
-      <form method="get" class="flex items-center gap-2">
-        <label class="text-rose-200 text-sm font-medium">Ver próximas</label>
-        <select name="semanas" onchange="this.form.submit()"
+      <form method="get" class="co-rango flex items-center gap-2">
+        <label for="semanas" class="text-white text-sm font-medium">Ver próximas</label>
+        <select id="semanas" name="semanas" onchange="this.form.submit()"
                 class="consultorios-form-control bg-white border-white text-gray-800 rounded-lg py-1.5 text-sm shadow-sm focus:ring-white/60 focus:border-white">
           {% for op in opciones_semanas %}
             <option value="{{ op }}" {% if op == semanas %}selected{% endif %}>{{ op }} semanas</option>
