@@ -378,7 +378,31 @@ class RevisionPreinformeForm(forms.ModelForm):
             sistema_destino = getattr(self.instance.preinforme, 'sistema_destino', None)
 
         if sistema_destino == 'eges':
-            self.fields['informe_final_html'].widget.attrs['spellcheck'] = 'true'
+            widget = self.fields['informe_final_html'].widget
+            widget.attrs['spellcheck'] = 'true'
+            # Configuración propia de esta instancia, sin modificar NetTerm ni otros formularios.
+            widget.config = {
+                **widget.config,
+                'toolbar': {
+                    'items': [
+                        'heading', '|', 'bold', 'italic', 'underline', 'strikethrough',
+                        '|', 'fontSize', 'fontColor', 'removeFormat', '|',
+                        'bulletedList', 'numberedList', 'outdent', 'indent',
+                        '|', 'subscript', 'superscript', 'undo', 'redo', 'sourceEditing',
+                    ],
+                    'shouldNotGroupWhenFull': True,
+                },
+                'heading': {'options': [
+                    {'model': 'paragraph', 'title': 'Párrafo'},
+                    *[
+                        {'model': f'heading{i}', 'view': f'h{i}', 'title': label}
+                        for i, label in enumerate(
+                            ('Título', 'Subtítulo', 'Sección', 'Título 4', 'Título 5', 'Título 6'), 1
+                        )
+                    ],
+                ]},
+                'fontSize': {'options': [12, 14, 'default', 16, 18, 20, 24]},
+            }
         else:
             self.fields['informe_final_html'].widget.attrs['spellcheck'] = 'false'
 

@@ -35,6 +35,28 @@
     .ck-content li {
         margin-bottom: 0.4em !important;
     }
+    #editor-container.eges .ck-editor__editable_inline {
+        min-height: 20rem;
+        max-height: 65vh;
+        overflow-y: auto;
+        color: #172033;
+        font-size: 16px;
+    }
+    #editor-container.eges .ck-content :is(h1,h2,h3,h4,h5,h6) {
+        font-weight: 700;
+        line-height: 1.3;
+        margin: .6em 0 .35em;
+    }
+    #editor-container.eges .ck-content h1 { font-size: 24px; }
+    #editor-container.eges .ck-content h2 { font-size: 20px; }
+    #editor-container.eges .ck-content h3 { font-size: 18px; }
+    #editor-container.eges .ck-content h4 { font-size: 16px; }
+    #editor-container.eges .ck-content h5 { font-size: 14px; }
+    #editor-container.eges .ck-content h6 { font-size: 12px; }
+    #editor-container.eges .ck-content :is(strong,b) { font-weight: 700; }
+    #editor-container.eges .ck-content :is(i,em) { font-style: italic; }
+    #editor-container.eges .ck-content u { text-decoration: underline; }
+    #editor-container.eges .ck-toolbar__items { flex-wrap: wrap; }
 </style>
 {% endblock %}
 
@@ -199,7 +221,7 @@
         </div>
 
         <!-- Columna Derecha: Editor y Feedback -->
-        <div class="lg:col-span-2 space-y-6">
+        <div class="lg:col-span-2 min-w-0 space-y-6">
 
             <!-- Formulario -->
             <form method="post" enctype="multipart/form-data">
@@ -238,11 +260,11 @@
                     </div>
                     
                     <!-- Contenedor del editor (oculto inicialmente) -->
-                    <div id="editor-container" style="opacity: 0; transition: opacity 0.3s ease-in;">
+                    <div id="editor-container" class="{% if preinforme.sistema_destino == 'eges' %}eges{% endif %}" style="opacity: 0; transition: opacity 0.3s ease-in;">
                         {% if preinforme.sistema_destino == 'eges' %}
                             <div class="mb-2 p-2 rounded bg-blue-50 border border-blue-200 text-blue-800 text-sm flex items-center gap-2">
                                 <i class="fas fa-spell-check"></i>
-                                Corrector ortográfico activado para EGES. Las palabras subrayadas en rojo pueden tener errores.
+                                Usá el menú Párrafo para elegir un título. Copiar para EGeS incluye los cambios aunque todavía no se hayan guardado.
                             </div>
                         {% endif %}
                         {{ form.informe_final_html }}
@@ -370,7 +392,7 @@
                             {% if preinforme.sistema_destino == 'netterm' %}
                                 Copiar para NetTerm
                             {% elif preinforme.sistema_destino == 'eges' %}
-                                Copiar para EGES
+                                Copiar para EGeS
                             {% else %}
                                 Copiar Informe
                             {% endif %}
@@ -416,6 +438,9 @@
 </div>
 
 <script src="{% static 'js/preinformes_copy.js' %}"></script>
+{% if preinforme.sistema_destino == 'eges' %}
+<script src="{% static 'js/preinformes_revision_eges.js' %}"></script>
+{% endif %}
 <script src="{% static 'js/preinformes_dictado_flotante.js' %}"></script>
 <script src="{% static 'js/preinformes_netterm_editor.js' %}"></script>
 <script>
@@ -845,7 +870,7 @@ window.PreinformesNettermEditor.bind({
     });
 
     // --- Limpiar al enviar ---
-    const form = document.querySelector('form');
+    const form = document.getElementById('id_informe_final_html')?.form;
     if (form) {
         form.addEventListener('submit', function() {
             isSubmitting = true;
@@ -986,8 +1011,8 @@ window.PreinformesNettermEditor.bind({
     
     function connectEditor() {
         // django-ckeditor-5 pone la instancia en .ck-content, NO en el textarea
-        let ck = null;
-        if (editorElement) {
+        let ck = window.editors?.[editorElement?.id];
+        if (!ck && editorElement) {
             const ckContainer = editorElement.nextElementSibling;
             if (ckContainer && ckContainer.classList.contains('ck-editor')) {
                 const ckContent = ckContainer.querySelector('.ck-content');
@@ -996,8 +1021,7 @@ window.PreinformesNettermEditor.bind({
                 }
             }
         }
-        // Fallback: global (si algún otro script lo popula)
-        if (!ck) ck = window.ckeditorInstance || null;
+
 
         if (ck && ck.model && ck.model.document) {
             editorInstance = ck;
@@ -1041,7 +1065,15 @@ const SISTEMA_DESTINO = '{{ preinforme.sistema_destino }}';
 const PREINFORME_ID = {{ preinforme.pk }};
 
 function copiarInformeFinal() {
-    window.PreinformesCopy.copyFinalReport({
+    if (SISTEMA_DESTINO === 'eges') {
+        const editor = window.editors?.id_informe_final_html || window.preinformesReviewEditor;
+        if (!editor || !window.copiarRevisionEges) {
+            mostrarNotificacion('El editor aún no está listo. No se copió el informe.', 'error');
+            return;
+        }
+        return window.copiarRevisionEges(editor, mostrarNotificacion);
+    }
+    return window.PreinformesCopy.copyFinalReport({
         preinformeId: PREINFORME_ID,
         defaultSistemaDestino: SISTEMA_DESTINO,
         notify: mostrarNotificacion,

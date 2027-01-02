@@ -1846,6 +1846,31 @@ class CopiarInformeFinalSmokeTest(TestCase):
             'TITULO\n\n------\nCUERPO\n------',
         )
 
+    def test_editor_revision_eges_conserva_formato_y_configuracion_aislada(self):
+        from preinformes.forms import RevisionPreinformeForm
+
+        p = self._crear_preinforme(sistema='eges')
+        revision = RevisionPreinforme.objects.create(preinforme=p, revisor=self.revisor)
+        original = RevisionPreinformeForm.base_fields['informe_final_html'].widget.config
+        form = RevisionPreinformeForm({
+            'informe_final_html': '<h1>Título</h1><p><strong>Texto</strong> <i><u>actual</u></i></p>',
+            'comentarios_generales': '',
+            'puntuacion': '',
+        }, instance=revision, preinforme=p)
+        config = form.fields['informe_final_html'].widget.config
+        self.assertIsNot(config, original)
+        self.assertTrue(config['toolbar']['shouldNotGroupWhenFull'])
+        self.assertIn('bold', config['toolbar']['items'])
+        self.assertIn('h1', [item.get('view') for item in config['heading']['options']])
+        self.assertTrue(form.is_valid(), form.errors)
+        html = form.cleaned_data['informe_final_html']
+        self.assertIn('<h1>Título</h1>', html)
+        self.assertIn('<strong>Texto</strong>', html)
+        self.assertIn('<i><u>actual</u></i>', html)
+        p.sistema_destino = 'netterm'
+        otro = RevisionPreinformeForm(instance=revision, preinforme=p)
+        self.assertEqual(otro.fields['informe_final_html'].widget.config, original)
+
     def test_formulario_revision_netterm_conserva_linea_vacia(self):
         """El guardado definitivo no elimina el espacio antes de copiar."""
         from preinformes.forms import RevisionPreinformeForm
