@@ -21,6 +21,10 @@
             const destino = tags.has(tag) ? document.createElement(tag) : padre;
             if (destino !== padre) {
                 // Estilos en línea para destinos que no reciben la hoja de estilos del editor.
+                if (/^(p|div|h[1-6]|ul|ol|li)$/.test(tag)) {
+                    destino.style.marginTop = '0';
+                    destino.style.marginBottom = '0';
+                }
                 if (/^h[1-6]$/.test(tag)) {
                     destino.style.fontSize = sizes[Number(tag[1]) - 1] + 'px';
                     destino.style.fontWeight = 'bold';
@@ -43,7 +47,7 @@
         for (const bloque of texto.querySelectorAll('p,div,h1,h2,h3,h4,h5,h6,li,br')) {
             bloque.after('\n');
         }
-        return { html: raiz.outerHTML, texto: texto.textContent.trim() };
+        return { html: raiz.outerHTML, texto: texto.textContent.replace(/\u00a0/g, ' ').replace(/^ +$/gm, '').trim() };
     }
 
     function copiaAlternativa(datos) {

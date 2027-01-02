@@ -424,7 +424,7 @@ class RevisionPreinformeForm(forms.ModelForm):
         return prepare_editor_html_content(
             contenido,
             preserve_blank_paragraphs=(
-                getattr(self.preinforme, 'sistema_destino', None) == 'netterm'
+                getattr(self.preinforme, 'sistema_destino', None) in ('eges', 'netterm')
             ),
         )
 

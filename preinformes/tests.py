@@ -1853,7 +1853,7 @@ class CopiarInformeFinalSmokeTest(TestCase):
         revision = RevisionPreinforme.objects.create(preinforme=p, revisor=self.revisor)
         original = RevisionPreinformeForm.base_fields['informe_final_html'].widget.config
         form = RevisionPreinformeForm({
-            'informe_final_html': '<h1>Título</h1><p><strong>Texto</strong> <i><u>actual</u></i></p>',
+            'informe_final_html': '<h1>Título</h1><p>&nbsp;</p><p><strong>Texto</strong> <i><u>actual</u></i></p>',
             'comentarios_generales': '',
             'puntuacion': '',
         }, instance=revision, preinforme=p)
@@ -1867,6 +1867,7 @@ class CopiarInformeFinalSmokeTest(TestCase):
         self.assertIn('<h1>Título</h1>', html)
         self.assertIn('<strong>Texto</strong>', html)
         self.assertIn('<i><u>actual</u></i>', html)
+        self.assertIn('<p>\xa0</p>', html)
         p.sistema_destino = 'netterm'
         otro = RevisionPreinformeForm(instance=revision, preinforme=p)
         self.assertEqual(otro.fields['informe_final_html'].widget.config, original)
