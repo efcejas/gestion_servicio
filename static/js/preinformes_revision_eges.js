@@ -8,7 +8,7 @@
         const plantilla = document.createElement('template');
         plantilla.innerHTML = html;
         const raiz = document.createElement('div');
-        raiz.style.cssText = 'font-family:Arial,sans-serif;font-size:16px;color:#000';
+        raiz.style.cssText = 'font-family:Arial,sans-serif;font-size:16px;font-weight:400;color:#000';
 
         function agregar(nodo, padre) {
             if (nodo.nodeType === Node.TEXT_NODE) {
@@ -22,12 +22,12 @@
             if (destino !== padre) {
                 // Estilos en línea para destinos que no reciben la hoja de estilos del editor.
                 if (/^(p|div|h[1-6]|ul|ol|li)$/.test(tag)) {
+                    destino.style.fontWeight = '400';
                     destino.style.marginTop = '0';
                     destino.style.marginBottom = '0';
                 }
                 if (/^h[1-6]$/.test(tag)) {
                     destino.style.fontSize = sizes[Number(tag[1]) - 1] + 'px';
-                    destino.style.fontWeight = 'bold';
                 }
                 if (tag === 'strong' || tag === 'b') destino.style.fontWeight = 'bold';
                 if (tag === 'i' || tag === 'em') destino.style.fontStyle = 'italic';

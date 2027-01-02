@@ -46,8 +46,15 @@
     #editor-container.eges .ck-content :is(p,h1,h2,h3,h4,h5,h6,li,ul,ol) {
         margin-block: 0 !important;
     }
+    /* El peso depende de la marca de negrita de CKEditor, no del bloque ni del contenedor. */
+    #editor-container.eges .ck-editor__editable_inline {
+        font-family: Arial, sans-serif;
+        font-weight: 400;
+    }
+    #editor-container.eges .ck-content :is(p,li,h1,h2,h3,h4,h5,h6) {
+        font-weight: 400 !important;
+    }
     #editor-container.eges .ck-content :is(h1,h2,h3,h4,h5,h6) {
-        font-weight: 700;
         line-height: 1.3;
     }
     #editor-container.eges .ck-content h1 { font-size: 24px; }
@@ -56,7 +63,7 @@
     #editor-container.eges .ck-content h4 { font-size: 16px; }
     #editor-container.eges .ck-content h5 { font-size: 14px; }
     #editor-container.eges .ck-content h6 { font-size: 12px; }
-    #editor-container.eges .ck-content :is(strong,b) { font-weight: 700; }
+    #editor-container.eges .ck-content :is(strong,b) { font-weight: 700 !important; }
     #editor-container.eges .ck-content :is(i,em) { font-style: italic; }
     #editor-container.eges .ck-content u { text-decoration: underline; }
     #editor-container.eges .ck-toolbar__items { flex-wrap: wrap; }
@@ -602,6 +609,8 @@ window.PreinformesNettermEditor.bind({
         .then(r => r.json())
         .then(data => {
             if (data.success) {
+                // Una respuesta anterior no debe borrar cambios posteriores, incluidos los de formato.
+                if (content !== getEditorContent()) return;
                 clearDraftLocal();
                 isDirty = false;
                 setIndicator('saved', 'Guardado ' + (data.timestamp || ''));
