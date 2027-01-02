@@ -1,0 +1,90 @@
+main > div:has(.rv) { max-width: 1650px; }
+.rv { --accent: #663bc2; --edge: #dde4ee; color: #1c2c44; }
+.rv .rv-banner { background: linear-gradient(110deg,#6239bb,#472080); margin-bottom: 16px; }
+.rv-banner > div { padding: 13px 20px; }
+.rv-banner h1 { font-size: 21px; line-height: 1.25; }
+.rv-banner p { font-size: 14px; margin-top: 2px; }
+.rv-grid { display:grid; grid-template-columns: minmax(340px,26%) minmax(0,1fr); gap:18px; align-items:start; }
+.rv-main,.rv-side { min-width:0; }
+.rv-side { max-height:calc(100dvh - 150px); min-height:520px; overflow:auto; overscroll-behavior:auto; padding-right:4px; scrollbar-width:thin; }
+.rv-side details,.rv-editor,.rv-actions { border:1px solid var(--edge); border-radius:14px; background:white; box-shadow:0 2px 7px #23374a08; }
+.rv-side details { padding:0 15px; margin-bottom:12px; overflow-wrap:anywhere; }
+.rv-side details[open] { padding-bottom:14px; }
+.rv-side summary { display:flex; gap:9px; align-items:center; cursor:pointer; font-weight:650; font-size:16px; padding:13px 0; }
+.rv-side summary i { color:#087970; }
+.rv-side summary::after { content:''; width:8px; height:8px; margin-left:auto; border:solid #62728a; border-width:0 2px 2px 0; transform:rotate(45deg); }
+.rv-side [open] summary::after { transform:rotate(225deg); }
+.rv-side .rv-ai { background:#f6f4ff; border-color:#e1daf7; }
+.rv-ai summary,.rv-side .rv-ai summary i { color:#5936aa; }
+.rv-study > div { padding:6px 10px; margin:0 0 5px; }
+.rv-study .grid { display:grid; grid-template-columns:70px 1fr; margin:0; padding:1px 0; align-items:center; }
+.rv-study > div:nth-child(3) > p { display:none; }
+.rv-side :is(p,span,label) { line-height:1.4; }
+.rv-feedback textarea { resize:vertical; height:84px; padding:8px; font-size:14px; }
+.rv-feedback .mb-5 { margin:10px 0 4px; }
+.rv-feedback label { display:inline-block; }
+.rv-clear { float:right; color:#076f68; font-size:13px; }
+.rv-grades { display:grid; grid-template-columns:repeat(10,1fr); gap:3px; }
+.rv-grades button,#rv-preview,#rv-dialog button { border:1px solid #cdd8e6; border-radius:6px; font-size:14px; font-weight:600; min-height:34px; }
+.rv-grades button[aria-pressed=true] { background:#08776e; border-color:#08776e; color:white; }
+.rv-grades button:hover,#rv-preview:hover { box-shadow:0 0 0 1px teal; }
+.rv-note { color:#586782; font-size:12px; }
+#rv-preview,#rv-dialog button { color:#08756d; width:100%; margin-top:10px; }
+#rv-dialog { margin:auto; padding:22px; max-width:min(500px,92vw); border-radius:14px; white-space:pre-wrap; }
+#rv-dialog::backdrop { background:#15283e66; }
+#rv-dialog h2 { font-weight:650; }
+#rv-dialog p { margin:12px 0; }
+#rv-dialog img { max-height:300px; }
+.rv-head,.rv-tools:not([hidden]),.rv-foot,.rv-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:12px 16px; }
+.rv-head h2 { font-size:18px; margin-right:auto; }
+.rv-head button,.rv-tools :is(button,select),.rv-foot button { padding:6px 10px; border:1px solid var(--edge); border-radius:7px; font-size:13px; font-weight:500; }
+.rv-head button[onclick] { background:var(--accent); padding:9px 14px; color:white; }
+.rv-head button:hover,.rv-actions :is(button,a):hover { filter:brightness(.93); }
+.rv-editor #dictado-anchor { margin:0 16px 10px; flex-wrap:wrap; }
+.rv-tools:not([hidden]) { padding:8px 12px; font-size:13px; border-top:1px solid var(--edge); background:#f7f9fd; }
+.rv-tools :is(button,select) { background:white; padding:5px 8px; }
+.rv-tools button:hover,.rv-foot button:hover,#rv-expand:hover { color:var(--accent); background:#ede8ff; }
+.rv-editor #editor-container .ck-editor__editable_inline { min-height:315px; height:clamp(305px,calc(100dvh - 488px),770px); max-height:none; overflow:auto; padding:22px 5%; border:1px solid var(--edge); }
+.rv-editor .ck.ck-toolbar { border-color:var(--edge); padding:5px 9px; }
+.rv-foot { font-size:12px; color:#556784; padding:6px 15px; }
+.rv-foot span { margin-right:auto; }
+.rv-foot button { border:0; padding:3px 6px; }
+.rv-actions { margin-top:12px; justify-content:flex-end; }
+.rv-actions :is(button,a) { font-size:14px; padding:10px 13px; border-radius:8px; }
+.rv-actions a { margin-right:auto; background:white; border:1px solid #cad5de; color:#40556a; }
+.rv-actions [name=guardar_y_continuar] { color:#543198; background:#eee9fb; }
+.rv-actions [name=liberar_revision] { color:#974400; background:#fff6e7; }
+.rv-actions [name=finalizar_revision] { background:#08756d; }
+.rv-expanded { position:fixed; inset:0; z-index:1050; overflow:auto; border-radius:0; }
+body:has(.rv-expanded) { overflow:hidden; }
+@media(max-width:1023px) {
+    .rv-grid { grid-template-columns:minmax(0,1fr); }
+    .rv-side { min-height:0; max-height:none; padding:0; }
+    .rv-main { grid-row:1; }
+    .rv-banner > div > div { flex-wrap:wrap; gap:8px; }
+    .rv-head,.rv-actions { padding:10px; }
+    .rv-head h2 { flex-basis:100%; }
+    .rv-tools:not([hidden]) { gap:4px; }
+    .rv-actions :is(button,a) { flex:1 1 140px; justify-content:center; }
+}
+.rv-editor #editor-container.eges .ck-content :is(p,h1,h2,h3,h4,h5,h6,li) {
+    margin-bottom:var(--rv-margin-bottom,0px) !important;
+    line-height:var(--rv-line-height,1.4) !important;
+}
+.rv-font { display:flex; gap:2px; }
+.rv-font select { max-width:110px; }
+.rv-font input { width:40px; border-radius:6px; text-align:center; border:1px solid var(--edge); appearance:textfield; }
+.rv-font input::-webkit-inner-spin-button { appearance:none; }
+.rv-font button { padding:4px 7px; }
+.rv-editor .word-count { display:none; }
+.rv-tools:not([hidden]) { gap:5px; }
+.rv-tools select { appearance:auto; background-image:none; padding-right:5px; }
+.rv-tools select:is(#rv-line,#rv-gap) { max-width:145px; }
+.rv-expanded #editor-container .ck-editor__editable_inline { height:calc(100dvh - 265px); padding-inline:max(6%,calc(50% - 410px)); }
+.rv-editor .rv-font input { font-size:13px; padding:2px; }
+.rv-editor .rv-tools[hidden],.rv-feedback input[hidden] { display:none; }
+.rv-side .rv-grades { clear:both; }
+.rv-expanded #editor-container .ck-editor__editable_inline { min-height:320px; }
+.rv-side summary::-webkit-details-marker { display:none; }
+body:has(.rv-expanded) .ck-body-wrapper { --ck-z-modal: 1200; --ck-z-panel: 1200; }
+body:has(.rv-expanded) .animate-slide-in { z-index:1300; }

@@ -1872,6 +1872,50 @@ class CopiarInformeFinalSmokeTest(TestCase):
         otro = RevisionPreinformeForm(instance=revision, preinforme=p)
         self.assertEqual(otro.fields['informe_final_html'].widget.config, original)
 
+    def test_revision_docente_puntaje_opcional_y_formato_eges(self):
+        from preinformes.forms import RevisionPreinformeForm
+
+        p = self._crear_preinforme()
+        revision = RevisionPreinforme.objects.create(preinforme=p, revisor=self.revisor)
+        contenido = (
+            '<p style="text-align:center;line-height:1.5;margin-bottom:6pt">'
+            '<span style="font-family:Verdana;font-size:13pt;background-color:#fff380">'
+            '<strong>Título</strong></span></p><p>&nbsp;</p><p>Hallazgos</p>'
+        )
+        for nota in ('', '1', '8', '10', '0', '11', '1.5'):
+            with self.subTest(nota=nota):
+                form = RevisionPreinformeForm({
+                    'informe_final_html': contenido,
+                    'comentarios_generales': 'Comentario docente',
+                    'puntuacion': nota,
+                }, instance=revision, preinforme=p)
+                if nota in ('0', '11', '1.5'):
+                    self.assertIn('puntuacion', form.errors)
+                    continue
+                self.assertTrue(form.is_valid(), form.errors)
+                form.save()
+                revision.refresh_from_db()
+                self.assertEqual(revision.puntuacion, int(nota) if nota else None)
+                self.assertEqual(revision.comentarios_generales, 'Comentario docente')
+                for estilo in ('text-align:center', 'line-height:1.5', 'margin-bottom:6pt',
+                               'font-family:Verdana', 'font-size:13pt', 'background-color:#fff380'):
+                    self.assertIn(estilo, revision.informe_final_html)
+
+    def test_resaltado_exclusivo_de_revision_eges(self):
+        from preinformes.models import prepare_editor_html_content
+
+        contenido = (
+            '<p style="text-align:center;background-color:#ccc">'
+            '<span style="background-image:url(test);background-color:#fff380">A</span></p><p>B</p>'
+        )
+        normal = prepare_editor_html_content(contenido)
+        self.assertNotIn('background', normal)
+        self.assertNotIn('center', normal)
+        eges = prepare_editor_html_content(contenido, review_eges=True)
+        self.assertNotIn('background-image', eges)
+        self.assertNotIn('#ccc', eges)
+        self.assertIn('#fff380', eges)
+
     def test_formulario_revision_netterm_conserva_linea_vacia(self):
         """El guardado definitivo no elimina el espacio antes de copiar."""
         from preinformes.forms import RevisionPreinformeForm

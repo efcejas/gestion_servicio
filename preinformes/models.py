@@ -67,7 +67,7 @@ def sanitize_center_alignment(html_content):
     return html_content
 
 
-def strip_background_styles(html_content):
+def strip_background_styles(html_content, *, keep_highlights=False):
     """Elimina backgrounds inline heredados de pegados externos sin tocar el resto del formato."""
     if not html_content:
         return html_content
@@ -78,7 +78,16 @@ def strip_background_styles(html_content):
             continue
 
         style_parts = [s.strip() for s in tag['style'].split(';') if s.strip()]
-        cleaned_parts = [p for p in style_parts if not p.lower().startswith('background')]
+        cleaned_parts = [
+            part for part in style_parts
+            if not part.lower().startswith('background') or (
+                keep_highlights and tag.name == 'span'
+                and re.fullmatch(
+                    r'background-color:\s*(?:#[a-f0-9]{3,8}|(?:rgba?|hsla?)\([0-9.,% /+-]+\))',
+                    part, re.IGNORECASE,
+                )
+            )
+        ]
 
         if cleaned_parts:
             tag['style'] = '; '.join(cleaned_parts)
@@ -290,10 +299,13 @@ def normalize_html_content_soft(
 def prepare_editor_html_content(
     content: str,
     preserve_blank_paragraphs: bool = False,
+    *, review_eges: bool = False,
 ) -> str:
     """Limpia y normaliza HTML para usarlo como formato canónico del editor."""
-    content = sanitize_center_alignment(content or '')
-    content = strip_background_styles(content)
+    # El revisor de EGeS puede centrar y resaltar deliberadamente.
+    if not review_eges:
+        content = sanitize_center_alignment(content or '')
+    content = strip_background_styles(content, keep_highlights=review_eges)
     return normalize_html_content_soft(
         content,
         preserve_blank_paragraphs=preserve_blank_paragraphs,

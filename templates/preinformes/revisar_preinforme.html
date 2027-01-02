@@ -10,19 +10,20 @@
 <link rel="preconnect" href="https://cdn.ckeditor.com">
 <link rel="dns-prefetch" href="https://cdn.ckeditor.com">
 
+<link rel="stylesheet" href="{% static 'styles/preinformes_revision.css' %}">
 <style>
     /* Fix crítico para CKEditor + Tailwind */
     .ck-editor__editable p,
     .ck-content p {
-        margin: 0 0 1em 0 !important;
-        line-height: 1.6 !important;
+        margin: 0 0 1em 0;
+        line-height: 1.6;
     }
-    
+
     .ck-editor__editable p:last-child,
     .ck-content p:last-child {
-        margin-bottom: 0 !important;
+        margin-bottom: 0;
     }
-    
+
     .ck-editor__editable ul,
     .ck-editor__editable ol,
     .ck-content ul,
@@ -30,7 +31,7 @@
         margin: 0.75em 0 1em 0 !important;
         padding-left: 2em !important;
     }
-    
+
     .ck-editor__editable li,
     .ck-content li {
         margin-bottom: 0.4em !important;
@@ -40,7 +41,7 @@
         max-height: 65vh;
         overflow-y: auto;
         color: #172033;
-        font-size: 16px;
+        font-size: 11pt;
     }
     /* Enter y Shift+Enter ocupan un solo renglón. */
     #editor-container.eges .ck-content :is(p,h1,h2,h3,h4,h5,h6,li,ul,ol) {
@@ -74,10 +75,10 @@
 <!-- Cargar CKEditor lo antes posible -->
 {{ form.media }}
 
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-0">
-    
+
+<div class="rv">
     <!-- Header con Gradiente -->
-    <div class="bg-gradient-to-r from-purple-600 to-purple-800 rounded-2xl shadow-lg mb-6 overflow-hidden">
+    <div class="rv-banner bg-gradient-to-r from-purple-600 to-purple-800 rounded-2xl shadow-lg mb-6 overflow-hidden">
         <div class="px-8 py-6">
             <div class="flex items-center justify-between">
                 <div class="flex items-center gap-3">
@@ -103,20 +104,14 @@
             </div>
         </div>
     </div>
+            <form id="revision-form" method="post" enctype="multipart/form-data">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ volver_url }}">
 
-    <!-- Grid de 2 columnas -->
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
-        
-        <!-- Columna Izquierda: Información -->
-        <div class="lg:col-span-1 space-y-6">
-            
-            <!-- Datos compactos del estudio y paciente -->
-            <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-5">
-                <h2 class="text-lg font-semibold text-gray-900 mb-3 flex items-center">
-                    <i class="fas fa-clipboard-list text-purple-600 mr-2"></i>
-                    Estudio
-                </h2>
-
+<div class="rv-grid">
+    <aside class="rv-side" aria-label="Estudio y devolución">
+        <details open class="rv-study">
+            <summary><i class="fas fa-clipboard-list"></i> Datos del estudio</summary>
                 {% if not request.user.is_demo_user %}<div class="mb-3 rounded-lg bg-gray-50 border border-gray-100 px-3 py-3">
                     <p class="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-1">Paciente</p>
                     <p class="text-base font-semibold text-gray-900 leading-snug">
@@ -159,18 +154,14 @@
 
                 {% if preinforme.contexto_clinico %}
                 <div class="mt-3 rounded-lg bg-blue-50 border border-blue-100 px-3 py-3">
-                    <p class="text-xs font-semibold uppercase tracking-wide text-blue-700 mb-1">Contexto aportado</p>
+                    <p class="text-xs font-semibold uppercase tracking-wide text-blue-700 mb-1">Contexto clínico</p>
                     <p class="text-sm text-blue-950 leading-relaxed whitespace-pre-line">{{ preinforme.contexto_clinico }}</p>
                 </div>
                 {% endif %}
-            </div>
 
-            <div class="bg-white rounded-xl shadow-sm border border-indigo-100 p-5">
-                <div class="flex items-start justify-between gap-3 mb-3">
-                    <h2 class="text-lg font-semibold text-gray-900 flex items-center">
-                        <i class="fas fa-wand-magic-sparkles text-indigo-600 mr-2"></i>
-                        Resumen IA para revisar
-                    </h2>
+        </details>
+        <details open class="rv-ai">
+            <summary><i class="fas fa-wand-magic-sparkles"></i> Ayuda de IA
                     {% if resumen_ia_revision.prioridad %}
                     <span class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold
                         {% if resumen_ia_revision.prioridad == 'alta' %}bg-red-50 text-red-700 border border-red-100
@@ -179,8 +170,8 @@
                         {{ resumen_ia_revision.prioridad|capfirst }}
                     </span>
                     {% endif %}
-                </div>
 
+            </summary>
                 {% if resumen_ia_revision %}
                     {% if resumen_ia_revision.resumen %}
                     <p class="text-sm text-gray-700 leading-relaxed mb-3">{{ resumen_ia_revision.resumen }}</p>
@@ -226,80 +217,50 @@
                         El resumen IA aparecerá acá cuando el asistente esté disponible.
                     </div>
                 {% endif %}
-            </div>
 
-        </div>
-
-        <!-- Columna Derecha: Editor y Feedback -->
-        <div class="lg:col-span-2 min-w-0 space-y-6">
-
-            <!-- Formulario -->
-            <form method="post" enctype="multipart/form-data">
-                {% csrf_token %}
-                <input type="hidden" name="next" value="{{ volver_url }}">
-                
-                <!-- Editor -->
-                <div class="bg-white rounded-2xl shadow-lg p-6 mb-6">
-                    <div class="flex justify-between items-start mb-3">
-                        <div>
-                            <h2 class="text-xl font-semibold text-gray-900 flex items-center">
-                                <i class="fas fa-edit text-purple-600 mr-2"></i>
-                                Editor de Correcciones
-                            </h2>
-                            <p class="text-sm text-gray-600 mt-1">El informe del residente está cargado. Realice las modificaciones necesarias.</p>
-                            {% if dictado_cursor_habilitado %}
-                            {% include 'components/dictado_cursor_button.html' %}
-                            {% endif %}
-                        </div>
-                        <div id="autosave-indicator" class="inline-flex items-center rounded-full border border-gray-200 bg-gray-50 px-3 py-1 text-sm text-gray-600 transition-colors duration-200">
-                            <i class="fas fa-circle text-gray-400 mr-1" id="autosave-icon"></i>
-                            <span id="autosave-status">Listo</span>
-                        </div>
-                    </div>
-                    
-                    <!-- Spinner de carga para CKEditor -->
-                    <div id="editor-loading" class="flex items-center justify-center py-12 bg-gray-50 rounded-lg border-2 border-dashed border-gray-300">
-                        <div class="text-center">
-                            <svg class="animate-spin h-8 w-8 text-purple-600 mx-auto mb-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                            </svg>
-                            <p class="text-sm text-gray-600 font-medium">Cargando editor...</p>
-                            <p class="text-xs text-gray-500 mt-1">Preparando el contenido del preinforme</p>
-                        </div>
-                    </div>
-                    
-                    <!-- Contenedor del editor (oculto inicialmente) -->
-                    <div id="editor-container" class="{% if preinforme.sistema_destino == 'eges' %}eges{% endif %}" style="opacity: 0; transition: opacity 0.3s ease-in;">
-                        {% if preinforme.sistema_destino == 'eges' %}
-                            <div class="mb-2 p-2 rounded bg-blue-50 border border-blue-200 text-blue-800 text-sm flex items-center gap-2">
-                                <i class="fas fa-spell-check"></i>
-                                Usá el menú Párrafo para elegir un título. Copiar para EGeS incluye los cambios aunque todavía no se hayan guardado.
+        </details>
+        <details open class="rv-feedback">
+            <summary><i class="fas fa-comments"></i> Devolución al residente</summary>
+                    <div>
+                        <label for="{{ form.puntuacion.id_for_label }}" class="block text-sm font-medium text-gray-700 mb-2">
+                            Puntaje (opcional)
+                        </label>
+                        {{ form.puntuacion }}
+                        {% if form.puntuacion.errors %}
+                            <div class="mt-2 text-red-600 text-sm">
+                                <i class="fas fa-exclamation-circle mr-1"></i>{{ form.puntuacion.errors.0 }}
                             </div>
                         {% endif %}
-                        {{ form.informe_final_html }}
                     </div>
-                    
-                    {% if form.informe_final_html.errors %}
-                        <div class="mt-3 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
-                            <i class="fas fa-exclamation-circle mr-2"></i>{{ form.informe_final_html.errors.0 }}
-                        </div>
-                    {% endif %}
-                </div>
+                    <div class="mb-5">
+                        <label for="{{ form.comentarios_generales.id_for_label }}" class="block text-sm font-medium text-gray-700 mb-2">
+                            Comentarios y Sugerencias
+                        </label>
+                        {{ form.comentarios_generales }}
+                        {% if form.comentarios_generales.errors %}
+                            <div class="mt-2 text-red-600 text-sm">
+                                <i class="fas fa-exclamation-circle mr-1"></i>{{ form.comentarios_generales.errors.0 }}
+                            </div>
+                        {% endif %}
+                    </div>
 
+            <p class="rv-note">Guardá los cambios para registrar la devolución y los adjuntos.</p>
+            <button type="button" id="rv-preview"><i class="fas fa-eye"></i> Vista previa de la devolución</button>
+            <dialog id="rv-dialog" aria-label="Vista previa de la devolución">
+                <h2>Devolución al residente</h2>
+                <div></div>
+                <button type="button">Cerrar</button>
+            </dialog>
+        </details>
                 {% if not request.user.is_demo_user %}
-                <!-- Evidencia Visual -->
-                <div class="bg-white rounded-2xl shadow-lg p-6 mb-6">
-                    <h2 class="text-xl font-semibold text-gray-900 mb-4 flex items-center">
-                        <i class="fas fa-images text-emerald-600 mr-2"></i>
-                        Evidencia visual del caso
-                    </h2>
 
+        <details open class="rv-images">
+            <summary><i class="fas fa-images"></i> Imágenes del caso y devolución</summary>
                     <div class="space-y-4">
                         <div>
                             <p class="text-sm font-medium text-gray-700 mb-2">Imágenes cargadas por el preinformante</p>
                             {% if adjuntos_residente %}
-                            <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
+                            <div class="grid grid-cols-2 gap-3">
                                 {% for adjunto in adjuntos_residente %}
                                 <a href="{{ adjunto.imagen.url }}" target="_blank" rel="noopener" class="block rounded-lg overflow-hidden border border-gray-200 hover:border-emerald-400 transition">
                                     <img src="{{ adjunto.imagen.url }}" alt="Adjunto residente" class="w-full h-32 object-cover" loading="lazy">
@@ -320,7 +281,7 @@
                             </p>
 
                             <div class="rounded-xl border-2 border-dashed border-purple-300 bg-purple-50/60 p-4">
-                                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                                <div class="flex flex-col  gap-3">
                                     <div>
                                         <p class="text-sm font-semibold text-purple-900">Seleccionar imágenes de devolución</p>
                                         <p id="imagenes-revisor-resumen" class="text-xs text-purple-700 mt-1">Aún no seleccionaste archivos.</p>
@@ -340,17 +301,17 @@
 
                                 <div id="preview-imagenes-revisor" class="hidden mt-4">
                                     <p class="text-xs font-medium text-purple-800 mb-2">Vista previa de carga</p>
-                                    <div id="preview-imagenes-revisor-grid" class="grid grid-cols-2 md:grid-cols-3 gap-3"></div>
+                                    <div id="preview-imagenes-revisor-grid" class="grid grid-cols-2 gap-3"></div>
                                 </div>
                             </div>
 
                             {% if adjuntos_revisor %}
                             <div class="mt-4">
                                 <p class="text-sm font-medium text-purple-700 mb-2">Imágenes de feedback ya cargadas</p>
-                                <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
+                                <div class="grid grid-cols-2 gap-3">
                                     {% for adjunto in adjuntos_revisor %}
                                     <a href="{{ adjunto.imagen.url }}" target="_blank" rel="noopener" class="block rounded-lg overflow-hidden border border-purple-200 hover:border-purple-400 transition">
-                                        <img src="{{ adjunto.imagen.url }}" alt="Adjunto revisor" class="w-full h-32 object-cover" loading="lazy">
+                                        <img src="{{ adjunto.imagen.url }}" data-revision-image alt="Adjunto revisor" class="w-full h-32 object-cover" loading="lazy">
                                     </a>
                                     {% endfor %}
                                 </div>
@@ -358,45 +319,24 @@
                             {% endif %}
                         </div>
                     </div>
-                </div>
 
-                {% endif %}
-                <!-- Feedback -->
-                <div class="bg-white rounded-2xl shadow-lg p-6 mb-6">
-                    <h2 class="text-xl font-semibold text-gray-900 mb-4 flex items-center">
-                        <i class="fas fa-comments text-orange-600 mr-2"></i>
-                        Feedback para el Residente
-                    </h2>
-                    
-                    <div class="mb-5">
-                        <label for="{{ form.comentarios_generales.id_for_label }}" class="block text-sm font-medium text-gray-700 mb-2">
-                            Comentarios y Sugerencias
-                        </label>
-                        {{ form.comentarios_generales }}
-                        {% if form.comentarios_generales.errors %}
-                            <div class="mt-2 text-red-600 text-sm">
-                                <i class="fas fa-exclamation-circle mr-1"></i>{{ form.comentarios_generales.errors.0 }}
-                            </div>
-                        {% endif %}
-                    </div>
+        </details>
+        {% endif %}
+    </aside>
+    <div class="rv-main">
+        <section class="rv-editor">
+            <div class="rv-head">
+                            <h2 class="text-xl font-semibold text-gray-900 flex items-center">
+                                <i class="fas fa-edit text-purple-600 mr-2"></i>
+                                Editor de correcciones
+                            </h2>
+                        <div id="autosave-indicator" class="inline-flex items-center rounded-full border border-gray-200 bg-gray-50 px-3 py-1 text-sm text-gray-600 transition-colors duration-200">
+                            <i class="fas fa-circle text-gray-400 mr-1" id="autosave-icon"></i>
+                            <span id="autosave-status">Listo</span>
+                        </div>
 
-                    <div>
-                        <label for="{{ form.puntuacion.id_for_label }}" class="block text-sm font-medium text-gray-700 mb-2">
-                            Puntuación (1-10) - Opcional
-                        </label>
-                        {{ form.puntuacion }}
-                        {% if form.puntuacion.errors %}
-                            <div class="mt-2 text-red-600 text-sm">
-                                <i class="fas fa-exclamation-circle mr-1"></i>{{ form.puntuacion.errors.0 }}
-                            </div>
-                        {% endif %}
-                    </div>
-                </div>
-
-                <!-- Botones de Acción -->
-                <div class="bg-white rounded-2xl shadow-lg p-6">
-                    <div class="flex flex-wrap gap-3 justify-between items-center">
-                        <button type="button" onclick="copiarInformeFinal()" 
+                <button type="button" id="rv-expand" aria-label="Pantalla completa" title="Pantalla completa" aria-pressed="false"><i class="fas fa-expand"></i></button>
+                        <button type="button" onclick="copiarInformeFinal()"
                                 class="inline-flex items-center px-6 py-3 bg-gradient-to-r from-purple-500 to-purple-600 hover:from-purple-600 hover:to-purple-700 text-white font-medium rounded-xl transition-all shadow-lg">
                             <i class="fas fa-copy mr-2"></i>
                             {% if preinforme.sistema_destino == 'netterm' %}
@@ -407,14 +347,72 @@
                                 Copiar Informe
                             {% endif %}
                         </button>
-                        
-                        <div class="flex flex-wrap gap-3">
+
+            </div>
+                            {% if dictado_cursor_habilitado %}
+                            {% include 'components/dictado_cursor_button.html' %}
+                            {% endif %}
+                    <!-- Spinner de carga para CKEditor -->
+                    <div id="editor-loading" class="flex items-center justify-center py-12 bg-gray-50 rounded-lg border-2 border-dashed border-gray-300">
+                        <div class="text-center">
+                            <svg class="animate-spin h-8 w-8 text-purple-600 mx-auto mb-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                            </svg>
+                            <p class="text-sm text-gray-600 font-medium">Cargando editor...</p>
+                            <p class="text-xs text-gray-500 mt-1">Preparando el contenido del preinforme</p>
+                        </div>
+                    </div>
+
+                    <!-- Contenedor del editor (oculto inicialmente) -->
+                    <div id="editor-container" class="{% if preinforme.sistema_destino == 'eges' %}eges{% endif %}" style="opacity: 0; transition: opacity 0.3s ease-in;">
+
+            {% if preinforme.sistema_destino == 'eges' %}
+                <div class="rv-tools" hidden>
+                    <div class="rv-font">
+                        <select id="rv-family" aria-label="Tipografía" title="Tipografía"></select>
+                        <button type="button" data-size="-1" aria-label="Reducir tamaño">−</button>
+                        <input id="rv-size" type="text" inputmode="numeric" aria-label="Tamaño en puntos" title="Tamaño en puntos">
+                        <button type="button" data-size="1" aria-label="Aumentar tamaño">+</button>
+                    </div>
+                    <button type="button" data-style="normal">Normal</button>
+                    <button type="button" data-style="title"><b><u>Título del estudio</u></b></button>
+                    <button type="button" data-style="tech"><b>Técnica</b></button>
+                    <button type="button" data-style="findings">Hallazgos</button>
+                    <button type="button" data-style="end"><b>Conclusión</b></button>
+                    <select aria-label="Interlineado" title="Interlineado" id="rv-line">
+                        <option value="">Interlineado</option>
+                        <option>1</option><option>1.15</option><option>1.4</option><option>1.5</option><option>2</option>
+                    </select>
+                    <select aria-label="Espacio posterior" title="Espacio posterior" id="rv-gap">
+                        <option value="">Espacio después</option>
+                        <option>0pt</option><option>3pt</option><option>6pt</option><option>12pt</option>
+                    </select>
+                </div>
+            {% endif %}
+                        {{ form.informe_final_html }}
+                    </div>
+
+                    {% if form.informe_final_html.errors %}
+                        <div class="mt-3 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
+                            <i class="fas fa-exclamation-circle mr-2"></i>{{ form.informe_final_html.errors.0 }}
+                        </div>
+                    {% endif %}
+
+            <div class="rv-foot">
+                <span>El autoguardado solo incluye el informe.</span>
+                <button type="button" data-zoom="-10" aria-label="Alejar">−</button>
+                <button type="button" data-zoom="0" title="Restablecer zoom">100 %</button>
+                <button type="button" data-zoom="10" aria-label="Acercar">+</button>
+            </div>
+        </section>
+        <div class="rv-actions">
                             <a href="{{ volver_url }}"
                                class="inline-flex items-center px-6 py-3 bg-gray-500 hover:bg-gray-600 text-white font-medium rounded-xl transition-all shadow-lg">
                                 <i class="fas fa-arrow-left mr-2"></i>
                                 Cancelar
                             </a>
-                            
+
                             <button type="submit" name="guardar_y_continuar"
                                     class="inline-flex items-center px-6 py-3 bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white font-medium rounded-xl transition-all shadow-lg">
                                 <i class="fas fa-save mr-2"></i>
@@ -429,24 +427,20 @@
                                 Liberar revisión
                             </button>
                             {% endif %}
-                            
+
                             <button type="submit" name="finalizar_revision"
                                     class="inline-flex items-center px-6 py-3 bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700 text-white font-medium rounded-xl transition-all shadow-lg"
                                     onclick="return confirm('{% if es_edicion_finalizada %}¿Guardar los cambios en esta revisión finalizada?{% else %}¿Está seguro de finalizar la revisión? Esta acción no se puede deshacer.{% endif %}')">
                                 <i class="fas fa-check-circle mr-2"></i>
                                 {% if es_edicion_finalizada %}Guardar y Mantener Finalizado{% else %}Finalizar Revisión{% endif %}
                             </button>
-                        </div>
-                    </div>
-                </div>
-
-            </form>
 
         </div>
     </div>
-
 </div>
-
+</form>
+</div>
+<script src="{% static 'js/preinformes_revision.js' %}"></script>
 <script src="{% static 'js/preinformes_copy.js' %}"></script>
 {% if preinforme.sistema_destino == 'eges' %}
 <script src="{% static 'js/preinformes_revision_eges.js' %}"></script>
@@ -965,6 +959,7 @@ window.PreinformesNettermEditor.bind({
             });
         }
 
+        inputImagenesRevisor.addEventListener('cancel', sincronizarInputRevisor);
         inputImagenesRevisor.addEventListener('click', function() {
             inputImagenesRevisor.value = '';
         });
@@ -1020,7 +1015,7 @@ window.PreinformesNettermEditor.bind({
             iniciarDictado();
         }
     });
-    
+
     function connectEditor() {
         // django-ckeditor-5 pone la instancia en .ck-content, NO en el textarea
         let ck = window.editors?.[editorElement?.id];
@@ -1040,6 +1035,11 @@ window.PreinformesNettermEditor.bind({
             window.preinformesReviewEditor = editorInstance;
             if (editorLoading) editorLoading.style.display = 'none';
             if (editorContainer) editorContainer.style.opacity = '1';
+            try {
+                window.configurarRevision?.(editorInstance);
+            } catch (error) {
+                console.error('No se pudieron activar las herramientas adicionales', error);
+            }
             editorInstance.model.document.on('change:data', onContentChange);
             maybeRestoreDraft();
             startServerCycle();
@@ -1098,17 +1098,17 @@ function copiarInformeFinal() {
 function mostrarNotificacion(mensaje, tipo) {
     const notification = document.createElement('div');
     notification.textContent = mensaje;
-    
+
     const bgColor = tipo === 'success' ? 'bg-green-500' : 'bg-red-500';
     notification.className = `fixed top-4 right-4 ${bgColor} text-white px-6 py-3 rounded-xl shadow-lg z-50 animate-slide-in`;
-    
+
     document.body.appendChild(notification);
-    
+
     setTimeout(() => {
         notification.style.opacity = '0';
         notification.style.transform = 'translateX(100%)';
         notification.style.transition = 'all 0.3s ease-out';
-        
+
         setTimeout(() => {
             if (document.body.contains(notification)) {
                 document.body.removeChild(notification);

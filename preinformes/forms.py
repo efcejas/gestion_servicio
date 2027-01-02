@@ -385,10 +385,12 @@ class RevisionPreinformeForm(forms.ModelForm):
                 **widget.config,
                 'toolbar': {
                     'items': [
-                        'heading', '|', 'bold', 'italic', 'underline', 'strikethrough',
-                        '|', 'fontSize', 'fontColor', 'removeFormat', '|',
+                        'undo', 'redo', '|',
+                        'bold', 'italic', 'underline', 'strikethrough',
+                        '|', 'fontColor', 'fontBackgroundColor', 'removeFormat', '|',
+                        'alignment',
                         'bulletedList', 'numberedList', 'outdent', 'indent',
-                        '|', 'subscript', 'superscript', 'undo', 'redo', 'sourceEditing',
+                        '|', 'subscript', 'superscript', 'heading', 'sourceEditing',
                     ],
                     'shouldNotGroupWhenFull': True,
                 },
@@ -401,7 +403,14 @@ class RevisionPreinformeForm(forms.ModelForm):
                         )
                     ],
                 ]},
-                'fontSize': {'options': [12, 14, 'default', 16, 18, 20, 24]},
+                'fontFamily': {
+                    'options': ['default', 'Arial', 'Calibri', 'Times New Roman', 'Verdana', 'Georgia'],
+                    'supportAllValues': True,
+                },
+                'fontSize': {
+                    'options': ['default', *[f'{n}pt' for n in (8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32)]],
+                    'supportAllValues': True,
+                },
             }
         else:
             self.fields['informe_final_html'].widget.attrs['spellcheck'] = 'false'
@@ -423,6 +432,7 @@ class RevisionPreinformeForm(forms.ModelForm):
         contenido = self.cleaned_data.get('informe_final_html', '')
         return prepare_editor_html_content(
             contenido,
+            review_eges=getattr(self.preinforme, 'sistema_destino', None) == 'eges',
             preserve_blank_paragraphs=(
                 getattr(self.preinforme, 'sistema_destino', None) in ('eges', 'netterm')
             ),

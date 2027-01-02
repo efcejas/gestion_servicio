@@ -8,7 +8,7 @@
         const plantilla = document.createElement('template');
         plantilla.innerHTML = html;
         const raiz = document.createElement('div');
-        raiz.style.cssText = 'font-family:Arial,sans-serif;font-size:16px;font-weight:400;color:#000';
+        raiz.style.cssText = 'font-family:Arial,sans-serif;font-size:11pt;line-height:1.4;font-weight:400;color:#000';
 
         function agregar(nodo, padre) {
             if (nodo.nodeType === Node.TEXT_NODE) {
@@ -34,7 +34,8 @@
                 if (tag === 'u') destino.style.textDecoration = 'underline';
                 if (tag === 's' || tag === 'del') destino.style.textDecoration = 'line-through';
                 for (const prop of ['fontSize', 'color', 'fontWeight', 'fontStyle',
-                                    'textDecorationLine', 'marginLeft', 'paddingLeft', 'listStyleType']) {
+                                    'fontFamily', 'backgroundColor', 'textAlign', 'lineHeight',
+                                    'marginBottom', 'textDecorationLine', 'marginLeft', 'paddingLeft', 'listStyleType']) {
                     if (nodo.style[prop]) destino.style[prop] = nodo.style[prop];
                 }
                 if (tag === 'ol' && nodo.hasAttribute('start')) destino.start = nodo.start;
