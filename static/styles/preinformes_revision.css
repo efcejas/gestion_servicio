@@ -6,7 +6,8 @@ main > div:has(.rv) { max-width: 1650px; }
 .rv-banner p { font-size: 14px; margin-top: 2px; }
 .rv-grid { display:grid; grid-template-columns: minmax(340px,26%) minmax(0,1fr); gap:18px; align-items:start; }
 .rv-main,.rv-side { min-width:0; }
-.rv-side { max-height:calc(100dvh - 150px); min-height:520px; overflow:auto; overscroll-behavior:auto; padding-right:4px; scrollbar-width:thin; }
+/* Contener el selector de archivos sr-only dentro del panel desplazable. */
+.rv-side { position:relative; max-height:calc(100dvh - 150px); min-height:520px; overflow:auto; overscroll-behavior:auto; padding-right:4px; scrollbar-width:thin; }
 .rv-side details,.rv-editor,.rv-actions { border:1px solid var(--edge); border-radius:14px; background:white; box-shadow:0 2px 7px #23374a08; }
 .rv-side details { padding:0 15px; margin-bottom:12px; overflow-wrap:anywhere; }
 .rv-side details[open] { padding-bottom:14px; }
