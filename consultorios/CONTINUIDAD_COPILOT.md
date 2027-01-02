@@ -424,3 +424,14 @@ Puntos de entrada:
 - Buscar franja: `/consultorios/buscar-franjas/`.
 
 El seed no crea configuraciones reales ni envía información a EGeS.
+
+## Resumen por perfil · rama de prueba
+
+El tablero se calcula en consultorios/tableros.py con los permisos existentes.
+Jefatura puede consultar otra vista con vista y elegir persona para residencia.
+La navegación superior conserva la identidad real. La previsualización no ofrece
+acciones operativas ni modifica la sesión. El parámetro mes solo cambia la
+planificación mensual. Las colas operativas siguen mostrando pendientes abiertos.
+La disponibilidad anterior sigue accesible desde el desplegable o con ?salas=1.
+Verificar los seis perfiles, la navegación desde los indicadores y el retorno
+a Jefatura antes de integrar. No requiere migraciones.

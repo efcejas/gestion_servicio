@@ -965,6 +965,9 @@ def dashboard_consultorios(request):
         'puede_gestionar_bloques': usuario_puede_gestionar_bloques(request.user),
     }
     
+    from .tableros import resumen
+    context['tablero'] = resumen(request, disponibilidad_actual)
+    context['ver_salas'] = request.GET.get('salas') == '1' and not context['tablero']['previa']
     return render(request, 'consultorios/dashboard.html', context)
 
 

@@ -1,0 +1,87 @@
+{% load i18n %}
+{% language "es" %}
+<div class="tb tb-{{ t.perfil }}">
+  {% if t.jefe %}
+    <form method="get" class="tb-selector">
+      <label for="tb-rol"><i class="fas fa-eye" aria-hidden="true"></i> Vista por rol</label>
+      <select name="vista" id="tb-rol">
+        {% for clave, datos in t.perfiles %}<option value="{{ clave }}"{% if t.perfil == clave %} selected{% endif %}>{{ datos.0 }}</option>{% endfor %}
+      </select>
+      {% if t.personas %}
+        <select name="persona" aria-label="Persona de la vista previa">
+          {% for u in t.personas %}<option value="{{ u.pk }}"{% if t.persona.pk == u.pk %} selected{% endif %}>{{ u.get_full_name|default:u.username }}</option>{% endfor %}
+        </select>
+      {% endif %}
+      {% if t.mes %}<input type="hidden" name="mes" value="{{ t.mes|date:'Y-m' }}">{% endif %}
+      <button type="submit">Ver</button>
+      {% if t.previa %}<a href="{% url 'consultorios:dashboard' %}">Volver a Jefatura</a>{% endif %}
+    </form>
+    {% if t.previa %}<p class="tb-aviso">Vista previa de solo lectura. La navegación superior sigue siendo la de Jefatura.</p>{% endif %}
+  {% endif %}
+  <header class="tb-hero">
+    <i class="fas fa-{{ t.icono }}" aria-hidden="true"></i>
+    <div><small>Ecografía · {{ t.etiqueta }}</small><h1>{{ t.titulo }}</h1></div>
+    {% if t.mes %}
+      <form method="get">
+        {% if t.previa %}<input type="hidden" name="vista" value="{{ t.perfil }}"><input type="hidden" name="persona" value="{{ t.persona.pk }}">{% endif %}
+        <input aria-label="Mes de las agendas" type="month" name="mes" min="1900-01" max="9998-12" value="{{ t.mes|date:'Y-m' }}" required>
+        <button type="submit" aria-label="Ver mes"><i class="fas fa-arrow-right" aria-hidden="true"></i></button>
+      </form>
+    {% else %}<strong><i class="fas fa-calendar-days" aria-hidden="true"></i> {{ t.periodo|default:t.hoy }}</strong>{% endif %}
+  </header>
+  {% if t.sin_persona %}
+    <p class="tb-aviso">No hay usuarios habilitados para este perfil.</p>
+  {% else %}
+    {% if t.mes %}<p class="tb-nota">Agendas de {{ t.mes|date:"F Y" }} · Los pendientes abiertos se muestran aunque sean de otro mes.</p>{% endif %}
+    <div class="tb-metricas">
+      {% for item in t.indicadores %}
+        <a {% if not t.previa %}href="{{ item.enlace }}"{% endif %} class="tb-card tb-metrica tb-{{ item.color }}">
+          <i class="fas fa-{{ item.icono }}" aria-hidden="true"></i><b>{{ item.valor }}</b><span>{{ item.texto }}</span>
+        </a>
+      {% endfor %}
+    </div>
+    <div class="tb-grid">
+      <section class="tb-card">
+        <h2><i class="fas fa-list-check" aria-hidden="true"></i>{{ t.encabezado }} <small>{{ t.filas|length }}</small></h2>
+        {% for f in t.filas %}
+          {% if forloop.counter == 5 %}<details><summary>Ver {{ t.filas|length|add:"-4" }} más</summary>{% endif %}
+          <div class="tb-fila tb-{{ f.color }}">
+            {% if f.fecha %}<time datetime="{{ f.fecha|date:'Y-m-d' }}">{% if f.fecha == t.hoy %}Hoy{% else %}{{ f.fecha|date:"D"|capfirst }}{% endif %}<small>{{ f.fecha|date:"d M" }}</small></time>{% endif %}
+            <i class="fas fa-{{ f.icono }}" aria-hidden="true"></i>
+            <div><b>{{ f.titulo }}</b><small>{{ f.detalle }}</small></div>
+            <a class="tb-btn" {% if not t.previa %}href="{{ f.enlace }}"{% endif %}>{{ f.accion }}</a>
+          </div>
+          {% if forloop.last and forloop.counter > 4 %}</details>{% endif %}
+        {% empty %}<p class="tb-vacio">No hay registros para mostrar.</p>{% endfor %}
+      </section>
+      <section id="resumen-lateral" class="tb-card">
+        <h2><i class="fas {% if t.progreso %}fa-chart-simple{% else %}fa-calendar-days{% endif %}" aria-hidden="true"></i>{{ t.lateral_titulo }}</h2>
+        {% if t.progreso %}
+          <div class="tb-avance"><b style="--avance:{{ t.porcentaje }}%"><span>{{ t.porcentaje }}%</span></b>
+            <div><strong>{{ t.asignadas }} de {{ t.total }} fechas</strong><small>con residente confirmado</small></div>
+          </div>
+          {% for anio, n, total, pct in t.progreso %}
+            <div class="tb-anio"><b>{{ anio }}</b><progress value="{{ pct }}" max="100" aria-label="{{ anio }}"></progress><span>{{ n }} / {{ total }}</span><b>{% if total %}{{ pct }}%{% else %}—{% endif %}</b></div>
+          {% endfor %}
+        {% else %}
+          {% for f in t.lateral %}
+            {% if forloop.counter == 5 %}<details><summary>Ver {{ t.lateral|length|add:"-4" }} más</summary>{% endif %}
+            <a class="tb-fila tb-{{ f.color }}" {% if not t.previa %}href="{{ f.enlace }}"{% endif %}>
+              <i class="fas fa-{{ f.icono }}" aria-hidden="true"></i>
+              <div><b>{% if t.perfil == 'residente' %}{{ f.fecha|date:"d/m" }} · {% endif %}{{ f.titulo }}</b><small>{{ f.detalle }}</small></div>
+              <strong>{{ f.accion }}</strong>
+            </a>
+            {% if forloop.last and forloop.counter > 4 %}</details>{% endif %}
+          {% empty %}<p class="tb-vacio">Sin registros por ahora.</p>{% endfor %}
+        {% endif %}
+        <a class="tb-mas" {% if not t.previa %}href="{{ t.lateral_url }}"{% endif %}>{{ t.lateral_texto }} <i class="fas fa-arrow-right" aria-hidden="true"></i></a>
+      </section>
+    </div>
+    <div class="tb-accesos">
+      {% for icono, nombre, destino in t.accesos %}
+        <a class="tb-card" {% if not t.previa %}href="{{ destino }}"{% endif %}><i class="fas fa-{{ icono }}" aria-hidden="true"></i>{{ nombre }}<i class="fas fa-chevron-right" aria-hidden="true"></i></a>
+      {% endfor %}
+    </div>
+  {% endif %}
+</div>
+{% endlanguage %}
