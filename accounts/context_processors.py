@@ -112,13 +112,14 @@ def navbar_links(request):
     if espera_acceso_consultorios(user):
         return {'consultorios_cuenta_limitada': True, 'consultorios_solo_consulta': True,
                 'nav_groups': [group('Consultorios', 'fa-hospital',
-                    item('Resumen', 'fa-house', 'consultorios:dashboard'),
+                    item('Resumen', 'fa-house', 'consultorios:resumen'),
                     item('Grilla', 'fa-calendar', 'consultorios:grilla_semanal'),
                     item('Salas', 'fa-door-open', 'consultorios:lista'),
                 )]}
     if es_administracion_consultorios(user):
         return {'consultorios_cuenta_limitada': True, 'nav_groups': [group('Consultorios', 'fa-hospital',
-            item('Resumen', 'fa-house', 'consultorios:dashboard'),
+            item('Mi tablero', 'fa-table-columns', 'consultorios:mi_tablero'),
+            item('Resumen', 'fa-house', 'consultorios:resumen'),
             item('Grilla', 'fa-calendar', 'consultorios:grilla_semanal'),
             item('Guía de trabajo', 'fa-circle-info', 'consultorios:guia_administracion'),
         )]}

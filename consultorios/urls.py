@@ -22,6 +22,8 @@ urlpatterns = [
     path('residencia/tandas/<int:pk>/cerrar/', residencia.cerrar, name='residencia_cerrar'),
     # Dashboard principal
     path('', views.dashboard_consultorios, name='dashboard'),
+    path('mi-tablero/', views.mi_tablero, name='mi_tablero'),
+    path('resumen/', views.resumen_consultorios, name='resumen'),
 
     # Grilla semanal (todos los consultorios × 7 días)
     path('grilla/', views.grilla_semanal, name='grilla_semanal'),

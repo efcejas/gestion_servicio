@@ -75,7 +75,7 @@ def _personas(perfil):
             yield u
 
 
-def resumen(request, disponibilidad):
+def resumen(request, obtener_disponibilidad):
     real = perfil_de(request.user)
     jefe = real == 'jefatura'
     perfil = request.GET.get('vista', real) if jefe else real
@@ -114,7 +114,7 @@ def resumen(request, disponibilidad):
     elif perfil == 'coordinacion':
         _planta(ctx, hoy)
     elif perfil == 'consulta':
-        _salas(ctx, disponibilidad)
+        _salas(ctx, obtener_disponibilidad())
     if perfil != 'consulta':
         ctx['filas'].sort(key=lambda f: (f['fecha'] < hoy, f['fecha'] if f['fecha'] >= hoy
                                          else -f['fecha'].toordinal()))
@@ -282,7 +282,7 @@ def _planta(ctx, hoy):
             profesionales.add((b.profesional_interno_id, b.profesional_externo_id))
         ctx['filas'].append(fila(dia, b.nombre_profesional(),
             horario(b.consultorio.nombre, b.hora_inicio, b.hora_fin), 'Editar',
-            url('bloque_editar', b.pk, next=reverse('consultorios:dashboard')), 'violeta', 'user-doctor'))
+            url('bloque_editar', b.pk, next=reverse('consultorios:mi_tablero')), 'violeta', 'user-doctor'))
     grilla = url('grilla_semanal')
     listado = url('profesionales_lista')
     ctx.update(periodo=f'{lunes:%d/%m} al {domingo:%d/%m}', lateral_titulo='Bloques por sala',
@@ -292,7 +292,7 @@ def _planta(ctx, hoy):
                           indicador('Salas con bloques', len(salas), 'verde', 'hospital', '#resumen-lateral')]
     for sala, n in sorted(salas.items()):
         ctx['lateral'].append(fila(None, sala, 'Bloques de planta', n, grilla, 'violeta', 'hospital'))
-    ctx['accesos'] = [('plus', 'Nuevo bloque', url('bloque_crear', next=reverse('consultorios:dashboard'))),
+    ctx['accesos'] = [('plus', 'Nuevo bloque', url('bloque_crear', next=reverse('consultorios:mi_tablero'))),
                       ('magnifying-glass', 'Buscar franjas', url('pantalla_buscar_franjas')),
                       ('user-doctor', 'Profesionales', listado)]
 
@@ -304,7 +304,7 @@ def _salas(ctx, disponibilidad):
     salas = disponibilidad['consultorios']
     ahora = disponibilidad['fecha_hora']
     conteo = Counter(s['estado'] for s in salas)
-    destino = url('dashboard', salas=1)
+    destino = url('resumen')
     ctx.update(periodo=f'{ahora:%d/%m · %H:%M}', lateral_titulo='Próximos horarios',
                lateral_url=url('grilla_semanal'), lateral_texto='Ver grilla semanal')
     ctx['indicadores'] = [

@@ -14,7 +14,7 @@
       {% endif %}
       {% if t.mes %}<input type="hidden" name="mes" value="{{ t.mes|date:'Y-m' }}">{% endif %}
       <button type="submit">Ver</button>
-      {% if t.previa %}<a href="{% url 'consultorios:dashboard' %}">Volver a Jefatura</a>{% endif %}
+      {% if t.previa %}<a href="{% url 'consultorios:mi_tablero' %}">Volver a Jefatura</a>{% endif %}
     </form>
     {% if t.previa %}<p class="tb-aviso">Vista previa de solo lectura. La navegación superior sigue siendo la de Jefatura.</p>{% endif %}
   {% endif %}

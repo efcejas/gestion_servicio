@@ -1,0 +1,13 @@
+{% extends 'consultorios/base_consultorios.html' %}
+{% load static %}
+
+{% block modulo_title %}Mi tablero{% endblock %}
+
+{% block extra_css %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'consultorios/css/tableros.css' %}">
+{% endblock %}
+
+{% block modulo_content %}
+  {% include 'consultorios/_tablero.html' with t=tablero %}
+{% endblock %}

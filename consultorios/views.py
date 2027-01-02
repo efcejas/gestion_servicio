@@ -271,7 +271,7 @@ def _retorno_alta_bloque(request, predeterminado):
     except (ValueError, Resolver404):
         return predeterminado
     rutas = {
-        'dashboard', 'grilla_semanal', 'lista', 'detalle', 'disponibilidad_dia',
+        'dashboard', 'mi_tablero', 'resumen', 'grilla_semanal', 'lista', 'detalle', 'disponibilidad_dia',
         'agenda_consultorio', 'pantalla_buscar_franjas', 'guia_administracion',
         'residencia', 'residencia_propuestas', 'residencia_mis_propuestas',
         'ausencias_pendientes', 'ausencias_historial', 'agendas_descubiertas',
@@ -898,9 +898,24 @@ def disponibilidad_consultorio_dia(request, pk, dia_semana):
 
 @login_required
 def dashboard_consultorios(request):
-    """
-    Dashboard general de consultorios con resumen visual.
-    """
+    """Ingreso del módulo. Las pestañas explícitas siempre conservan su destino."""
+    from .tableros import perfil_de
+    if request.GET.get('salas') == '1' or perfil_de(request.user) == 'consulta':
+        return resumen_consultorios(request)
+    return mi_tablero(request)
+
+
+@login_required
+def mi_tablero(request):
+    from .tableros import resumen
+    tablero = resumen(request, obtener_disponibilidad_en_vivo)
+    return render(request, 'consultorios/mi_tablero.html', {
+        'tablero': tablero, 'seccion_inicio': 'mi_tablero',
+    })
+
+
+@login_required
+def resumen_consultorios(request):
     disponibilidad_actual = obtener_disponibilidad_en_vivo()
     total_consultorios = Consultorio.objects.count()
     consultorios_activos = Consultorio.objects.activos().count()
@@ -965,9 +980,7 @@ def dashboard_consultorios(request):
         'puede_gestionar_bloques': usuario_puede_gestionar_bloques(request.user),
     }
     
-    from .tableros import resumen
-    context['tablero'] = resumen(request, disponibilidad_actual)
-    context['ver_salas'] = request.GET.get('salas') == '1' and not context['tablero']['previa']
+    context['seccion_inicio'] = 'resumen'
     return render(request, 'consultorios/dashboard.html', context)
 
 

@@ -2019,7 +2019,7 @@ class DashboardOperativoTest(TestCase):
 
         with patch('consultorios.views.obtener_disponibilidad_en_vivo') as obtener:
             obtener.return_value = obtener_disponibilidad_en_vivo(self.ahora)
-            response = self.client.get(reverse('consultorios:dashboard'))
+            response = self.client.get(reverse('consultorios:resumen'))
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Disponibilidad según agenda')
@@ -2032,7 +2032,7 @@ class DashboardOperativoTest(TestCase):
 
         with patch('consultorios.views.obtener_disponibilidad_en_vivo') as obtener:
             obtener.return_value = obtener_disponibilidad_en_vivo(self.ahora)
-            response = self.client.get(reverse('consultorios:dashboard'))
+            response = self.client.get(reverse('consultorios:resumen'))
 
         resumen = response.context['disponibilidad_actual']
         sala = next(
@@ -2041,7 +2041,7 @@ class DashboardOperativoTest(TestCase):
         )
         self.assertEqual(sala['proximo_turno']['profesional'], 'Ada Lovelace')
         self.assertEqual(sala['proximo_turno']['hora_inicio'], time(14))
-        self.assertContains(response, 'Pr&oacute;ximo turno:')
+        self.assertContains(response, 'Próximo profesional')
         self.assertContains(response, '14:00')
 
     def test_equipo_asignado_en_el_futuro_no_habilita_la_sala(self):
@@ -2474,7 +2474,7 @@ class FlujosAgustinaTest(TestCase):
         admin = User.objects.create_superuser(username='qa_buscar_franjas', password='test', perfil_completo=True)
         self.client.force_login(admin)
         url = reverse('consultorios:pantalla_buscar_franjas')
-        self.assertContains(self.client.get(reverse('consultorios:dashboard')), url)
+        self.assertContains(self.client.get(reverse('consultorios:resumen')), url)
         self.assertContains(self.client.get(url), 'La búsqueda no reserva')
         response = self.client.get(url, {
             'dia_semana': '1', 'hora_inicio': '14:00', 'hora_fin': '16:00',
@@ -2698,7 +2698,8 @@ class PerfilesConsultoriosTest(TestCase):
         u.groups.add(self.grupo)
         self.assertRedirects(self.client.get('/'), self.reverse('consultorios:dashboard'))
         pag = self.client.get(self.reverse('consultorios:dashboard'))
-        self.assertContains(pag, 'Buscar franjas disponibles')
+        self.assertContains(pag, 'Operación de consultorios')
+        self.assertContains(self.client.get(self.reverse('consultorios:resumen')), 'Buscar franjas')
         self.assertContains(pag, 'Guía de trabajo')
         for url in ('bandeja_eges','solicitudes_extra_lista','guia_administracion'):
             self.assertEqual(self.client.get(self.reverse(f'consultorios:{url}')).status_code,200)

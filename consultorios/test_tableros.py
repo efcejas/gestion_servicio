@@ -37,7 +37,7 @@ class TablerosTests(SimpleTestCase):
         req = RequestFactory().get('/?vista=jefatura&persona=999')
         req.user = usuario('medico_residente')
         with patch.object(tableros, '_plan') as plan:
-            t = tableros.resumen(req, {})
+            t = tableros.resumen(req, lambda: {})
         self.assertIs(plan.call_args.args[1], req.user)
         self.assertEqual(t['perfil'], 'residente')
         self.assertFalse(t['previa'])
@@ -46,7 +46,7 @@ class TablerosTests(SimpleTestCase):
     def test_previa_sin_acciones_ni_cambio_de_usuario(self):
         req = RequestFactory().get('/?vista=consulta')
         req.user = usuario(pk=999)
-        t = tableros.resumen(req, dict(consultorios=[], fecha_hora=timezone.now()))
+        t = tableros.resumen(req, lambda: dict(consultorios=[], fecha_hora=timezone.now()))
         self.assertTrue(t['previa'])
         self.assertEqual(req.user.pk, 999)
         html = render_to_string('consultorios/_tablero.html', {'t': t})
@@ -57,6 +57,24 @@ class TablerosTests(SimpleTestCase):
         req = RequestFactory().get('/?vista=referente&persona=999')
         req.user = usuario(pk=999)
         with patch.object(tableros, '_personas', return_value=[]):
-            t = tableros.resumen(req, {})
+            t = tableros.resumen(req, lambda: {})
         self.assertTrue(t['sin_persona'])
         self.assertIsNone(t['persona'])
+
+    def test_ingreso_del_modulo_segun_perfil(self):
+        from . import views
+
+        for u, destino in [
+            (usuario(pk=999), 'mi_tablero'),
+            (usuario('medico_staff', GRUPO_COORDINACION_CONSULTORIOS), 'mi_tablero'),
+            (usuario('administrativo', GRUPO_ADMIN_CONSULTORIOS), 'mi_tablero'),
+            (usuario('jefe_residentes', GRUPO_REFERENTE_CONSULTORIOS), 'mi_tablero'),
+            (usuario('medico_residente'), 'mi_tablero'),
+            (usuario(), 'resumen'),
+            (usuario('administrativo', GRUPO_REGISTRO_CONSULTORIOS), 'resumen'),
+        ]:
+            req = RequestFactory().get('/')
+            req.user = u
+            with self.subTest(rol=u.rol), patch.object(views, 'mi_tablero', return_value='mi_tablero'), \
+                    patch.object(views, 'resumen_consultorios', return_value='resumen'):
+                self.assertEqual(views.dashboard_consultorios(req), destino)

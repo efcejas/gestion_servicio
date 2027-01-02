@@ -11,7 +11,7 @@
 .tb :is(a,button,summary,input,select):focus-visible { outline:3px solid #d97706; outline-offset:2px }
 .tb a[href]:hover,.tb summary:hover,.tb-selector button:hover { background:#f0f6fa; box-shadow:0 1px 4px #14223418 }
 .tb a { text-decoration:none }
-.tb-card,.tb-selector,.tb-salas { background:white; border:1px solid #dce6ed; border-radius:14px; box-shadow:0 2px 4px #1d334906; min-width:0 }
+.tb-card,.tb-selector { background:white; border:1px solid #dce6ed; border-radius:14px; box-shadow:0 2px 4px #1d334906; min-width:0 }
 .tb-hero,.tb-fila,.tb h2,.tb-avance,.tb form,.tb-accesos a,.tb-selector label { display:flex; align-items:center; gap:12px }
 .tb-selector { flex-wrap:wrap; margin-bottom:12px; padding:9px 14px; color:#184e84; font-weight:600 }
 .tb-selector select,.tb-selector button,.tb-hero :is(input,button) { border:1px solid #bfd2e0; border-radius:8px; padding:7px 11px; font:inherit; color:inherit; background:white; min-height:40px; min-width:0; max-width:100% }
@@ -47,7 +47,7 @@
 .tb-btn { border:1px solid var(--a); border-radius:9px; color:var(--a); font-weight:600; min-width:96px; text-align:center; padding:10px; font-size:13px }
 .tb-grid section:first-child>div:first-of-type .tb-btn { background:var(--a); color:white }
 .tb-btn:hover { filter:brightness(.92) }
-.tb-mas,.tb summary,.tb-salas>summary { display:block; font-weight:600; text-align:center; padding:13px 4px; cursor:pointer }
+.tb-mas,.tb summary { display:block; font-weight:600; text-align:center; padding:13px 4px; cursor:pointer }
 .tb-mas:not([href]) { cursor:default }
 .tb-avance { padding:18px 0 }
 .tb-avance>b { display:grid; place-items:center; border-radius:50%; width:88px; height:88px; flex:none; background:conic-gradient(#008668 var(--avance),#e5efed 0) }
@@ -60,8 +60,6 @@
 .tb-accesos i:first-child { color:var(--a); background:#eff6f7 }
 .tb-accesos i:last-child { margin-left:auto; font-size:12px }
 .tb-vacio { padding:24px 0; color:#526679 }
-.tb-salas { margin-top:16px; padding:0 12px; font-size:14px }
-.tb-salas>summary { display:list-item; color:#006459; text-align:left }
 @media(max-width:1000px) {
  .tb-grid { grid-template-columns:minmax(0,1fr) }
  .tb-metrica { gap:6px; padding:10px }

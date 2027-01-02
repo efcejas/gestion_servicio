@@ -9,7 +9,7 @@ GRUPO_COORDINACION_CONSULTORIOS = 'Coordinacion de Consultorios'
 GRUPO_REFERENTE_CONSULTORIOS = 'Referente de Residencia (Consultorios)'
 
 CONSULTA = frozenset({
-    'dashboard', 'grilla_semanal', 'lista', 'detalle', 'disponibilidad_dia',
+    'dashboard', 'mi_tablero', 'resumen', 'grilla_semanal', 'lista', 'detalle', 'disponibilidad_dia',
     'residencia', 'agenda_consultorio', 'agenda_consultorio_api', 'feriados_agenda_api',
 })
 OPERATIVA = frozenset({

@@ -109,6 +109,7 @@
     cursor: pointer;
   }
   @media (max-width: 640px) {
+    .subnav-link { padding-inline: 0.5rem; }
     .subnav-edge {
       width: 1.5rem;
     }
@@ -146,20 +147,13 @@
 
         <div id="consultorios-subnav-scroll" class="flex items-center gap-1 overflow-x-auto scrollbar-hide px-8">
 
-      {% if not jefatura_consultorios %}
-      {% if ver_plan_residencia %}
-      <a class="subnav-link {% if request.resolver_match.url_name == 'residencia' %}active{% endif %}" href="{% url 'consultorios:residencia' %}">Residencia</a>
-      {% endif %}
-      {% if aprueba_propuestas_residencia %}
-      <a class="subnav-link {% if request.resolver_match.url_name == 'residencia_propuestas' %}active{% endif %}" href="{% url 'consultorios:residencia_propuestas' %}">Aprobaciones de residencia</a>
-      {% endif %}
-      {% if edita_horario_residencia %}
-      <a class="subnav-link {% if request.resolver_match.url_name == 'residencia_mis_propuestas' %}active{% endif %}" href="{% url 'consultorios:residencia_mis_propuestas' %}">Mis propuestas</a>
-      {% endif %}
-      {% endif %}
+      <a href="{% url 'consultorios:mi_tablero' %}"
+         class="subnav-link {% if seccion_inicio == 'mi_tablero' %}active{% endif %}">
+        <i class="fas fa-table-columns" aria-hidden="true"></i> Mi tablero
+      </a>
       {# Resumen #}
-      <a href="{% url 'consultorios:dashboard' %}"
-         class="subnav-link {% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}">
+      <a href="{% url 'consultorios:resumen' %}"
+         class="subnav-link {% if seccion_inicio == 'resumen' %}active{% endif %}">
         <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>
         </svg>
@@ -175,16 +169,14 @@
         Grilla semanal
       </a>
 
-      {% if jefatura_consultorios %}
-        {% if ver_plan_residencia %}
-        <a class="subnav-link {% if request.resolver_match.url_name == 'residencia' %}active{% endif %}" href="{% url 'consultorios:residencia' %}">Residencia</a>
-        {% endif %}
-        {% if aprueba_propuestas_residencia %}
-        <a class="subnav-link {% if request.resolver_match.url_name == 'residencia_propuestas' %}active{% endif %}" href="{% url 'consultorios:residencia_propuestas' %}">Aprobaciones de residencia</a>
-        {% endif %}
-        {% if edita_horario_residencia %}
-        <a class="subnav-link {% if request.resolver_match.url_name == 'residencia_mis_propuestas' %}active{% endif %}" href="{% url 'consultorios:residencia_mis_propuestas' %}">Mis propuestas</a>
-        {% endif %}
+      {% if ver_plan_residencia %}
+      <a class="subnav-link {% if request.resolver_match.url_name == 'residencia' %}active{% endif %}" href="{% url 'consultorios:residencia' %}">Residencia</a>
+      {% endif %}
+      {% if aprueba_propuestas_residencia %}
+      <a class="subnav-link {% if request.resolver_match.url_name == 'residencia_propuestas' %}active{% endif %}" href="{% url 'consultorios:residencia_propuestas' %}">Aprobaciones de residencia</a>
+      {% endif %}
+      {% if edita_horario_residencia %}
+      <a class="subnav-link {% if request.resolver_match.url_name == 'residencia_mis_propuestas' %}active{% endif %}" href="{% url 'consultorios:residencia_mis_propuestas' %}">Mis propuestas</a>
       {% endif %}
 
       {% if administracion_consultorios %}
@@ -334,8 +326,13 @@
         const link = activeLink.getBoundingClientRect();
         const left = link.left - bar.left - 32;
         const right = link.right - bar.right + 32;
-        // Mover solo lo indispensable para librar las flechas laterales.
-        if (left < -1 || right > 1) {
+        // Mantener visibles las dos entradas del módulo si caben juntas.
+        const first = scroller.querySelector('.subnav-link');
+        const second = first?.nextElementSibling;
+        if (activeLink === first || (activeLink === second &&
+            link.right - first.getBoundingClientRect().left <= bar.width - 64)) {
+          scroller.scrollLeft = 0;
+        } else if (left < -1 || right > 1) {
           scroller.scrollLeft += left < 0 || link.width > bar.width - 64 ? left : right;
         }
       }
