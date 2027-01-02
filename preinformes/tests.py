@@ -673,6 +673,37 @@ class RevisionStaffWorkflowRefactorTest(TestCase):
         self.assertContains(response, ajeno.numero_estudio)
         self.assertNotContains(response, propio.numero_estudio)
 
+    def test_jefe_servicio_busca_sin_heredar_filtros(self):
+        jefe = User.objects.create_user(username='jefatura_busqueda', rol='jefe_servicio', perfil_completo=True)
+        self.client.force_login(jefe)
+        ajeno = self._preinforme('BUSCA-101', revisor=self.otro_staff)
+        self._preinforme('BUSCA-102', compartido=True)
+        self._preinforme('BUSCA-103', estado='finalizado', revisor=self.otro_staff)
+        for fecha in ('invalida', '2099-01-01'):
+            response = self.client.get(reverse('preinformes:lista_revision'), {
+                'mostrar': 'asignados', 'paciente': 'Paciente', 'fecha_desde': fecha,
+            })
+            self.assertEqual(list(response.context['page_obj']), [ajeno])
+            self.assertContains(response, self.otro_staff.username)
+
+    def test_orden_envio_y_paginacion_con_busqueda(self):
+        from datetime import timedelta
+        from urllib.parse import parse_qs
+        self.client.force_login(self.staff)
+        url = reverse('preinformes:lista_revision')
+        ahora = timezone.now()
+        estudios = [self._preinforme(f'ESPERA-{i}', revisor=self.otro_staff) for i in range(21)]
+        for i, estudio in enumerate(estudios):
+            Preinforme.objects.filter(pk=estudio.pk).update(fecha_envio_revision=ahora - timedelta(hours=i))
+        respuesta = self.client.get(url, {'paciente': 'Paciente', 'page': 2})
+        self.assertEqual(list(respuesta.context['page_obj']), [estudios[0]])
+        cambio = parse_qs(respuesta.context['cambiar_orden'])
+        self.assertNotIn('page', cambio)
+        self.assertEqual(cambio['paciente'], ['Paciente'])
+        invertida = self.client.get(url + '?' + respuesta.context['cambiar_orden'])
+        self.assertEqual(list(invertida.context['page_obj']), estudios[:20])
+        self.assertContains(invertida, 'Más recientes primero')
+
     def test_mis_asignados_sin_busqueda_no_muestra_asignados_a_otros(self):
         propio = self._preinforme('FLOW-SOLO-PROPIO', revisor=self.staff)
         ajeno = self._preinforme('FLOW-NO-AJENO', revisor=self.otro_staff)

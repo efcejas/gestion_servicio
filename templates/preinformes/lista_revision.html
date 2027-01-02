@@ -34,38 +34,38 @@
     <div class="bg-white rounded-xl shadow-md p-4 mb-6">
         <div class="flex flex-wrap items-center gap-2">
             <span class="text-sm font-medium text-gray-600 mr-2 w-full sm:w-auto mb-2 sm:mb-0">Ver:</span>
-            <a href="{% url 'preinformes:lista_revision' %}?mostrar=asignados" 
+            <a href="{% url 'preinformes:lista_revision' %}?mostrar=asignados&amp;orden={{ orden }}" 
                class="flex-1 sm:flex-initial px-3 sm:px-4 py-2 rounded-lg transition-colors text-center text-sm sm:text-base {% if mostrar == 'asignados' %}bg-indigo-600 text-white{% else %}bg-gray-100 text-gray-700 hover:bg-gray-200{% endif %}">
                 <i class="fas fa-user-md mr-1"></i>
                 <span class="hidden sm:inline">Mis Asignados</span>
                 <span class="sm:hidden">Asignados</span>
             </a>
-            <a href="{% url 'preinformes:lista_revision' %}?mostrar=sin_asignar" 
+            <a href="{% url 'preinformes:lista_revision' %}?mostrar=sin_asignar&amp;orden={{ orden }}" 
                class="flex-1 sm:flex-initial px-3 sm:px-4 py-2 rounded-lg transition-colors text-center text-sm sm:text-base {% if mostrar == 'sin_asignar' %}bg-pink-600 text-white{% else %}bg-gray-100 text-gray-700 hover:bg-gray-200{% endif %}">
                 <i class="fas fa-clock mr-1"></i>
                 <span class="hidden sm:inline">Sin Asignar</span>
                 <span class="sm:hidden">Sin Asig.</span>
             </a>
-            <a href="{% url 'preinformes:lista_revision' %}?mostrar=asignados_otros" 
+            <a href="{% url 'preinformes:lista_revision' %}?mostrar=asignados_otros&amp;orden={{ orden }}" 
                class="flex-1 sm:flex-initial px-3 sm:px-4 py-2 rounded-lg transition-colors text-center text-sm sm:text-base {% if mostrar == 'asignados_otros' %}bg-sky-600 text-white{% else %}bg-gray-100 text-gray-700 hover:bg-gray-200{% endif %}">
                 <i class="fas fa-user-tag mr-1"></i>
                 <span class="hidden sm:inline">Asignados a otros</span>
                 <span class="sm:hidden">Otros</span>
             </a>
             {% if user.rol == 'jefe_residentes' or user.rol == 'instructor_residentes' %}
-            <a href="{% url 'preinformes:lista_revision' %}?mostrar=compartidos" 
+            <a href="{% url 'preinformes:lista_revision' %}?mostrar=compartidos&amp;orden={{ orden }}" 
                class="flex-1 sm:flex-initial px-3 sm:px-4 py-2 rounded-lg transition-colors text-center text-sm sm:text-base {% if mostrar == 'compartidos' %}bg-purple-600 text-white{% else %}bg-gray-100 text-gray-700 hover:bg-gray-200{% endif %}">
                 <i class="fas fa-users mr-1"></i>
                 <span class="hidden sm:inline">Pool Compartido</span>
                 <span class="sm:hidden">Compartido</span>
             </a>
             {% endif %}
-            <a href="{% url 'preinformes:lista_revision' %}?mostrar=todos" 
+            <a href="{% url 'preinformes:lista_revision' %}?mostrar=todos&amp;orden={{ orden }}" 
                class="flex-1 sm:flex-initial px-3 sm:px-4 py-2 rounded-lg transition-colors text-center text-sm sm:text-base {% if mostrar == 'todos' %}bg-orange-600 text-white{% else %}bg-gray-100 text-gray-700 hover:bg-gray-200{% endif %}">
                 <i class="fas fa-list mr-1"></i>
                 Todos
             </a>
-            <a href="{% url 'preinformes:lista_revision' %}?mostrar=finalizados" 
+            <a href="{% url 'preinformes:lista_revision' %}?mostrar=finalizados&amp;orden={{ orden }}" 
                class="flex-1 sm:flex-initial px-3 sm:px-4 py-2 rounded-lg transition-colors text-center text-sm sm:text-base {% if mostrar == 'finalizados' %}bg-green-600 text-white{% else %}bg-gray-100 text-gray-700 hover:bg-gray-200{% endif %}">
                 <i class="fas fa-check-double mr-1"></i>
                 <span class="hidden sm:inline">Corregidos por mí</span>
@@ -80,47 +80,34 @@
             <i class="fas fa-filter text-orange-600 mr-2"></i>
             Buscar estudios
         </h2>
-        <form method="get" class="space-y-5">
-            <!-- Campo oculto para preservar el filtro mostrar -->
+        {% if not request.user.is_demo_user %}
+        <form method="get" class="mb-4">
             <input type="hidden" name="mostrar" value="{{ mostrar }}">
-
-            <section class="rounded-xl border border-orange-200 bg-orange-50/50 p-4" aria-labelledby="busqueda-rapida-titulo">
-                <h3 id="busqueda-rapida-titulo" class="text-sm font-semibold text-gray-900 mb-3">
-                    <i class="fas fa-user-injured text-orange-600 mr-1.5"></i>Búsqueda rápida
-                </h3>
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-3 items-start">
-                    {% if not request.user.is_demo_user %}
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Paciente o N.º de estudio</label>
-                        {{ form.paciente }}
-                        <p class="mt-1 text-xs text-gray-600">
-                            {% if mostrar == 'asignados' %}
-                                Busca en tus asignados, en estudios asignados a otros profesionales y en casos sin revisor disponibles para tomar.
-                            {% elif mostrar == 'sin_asignar' %}
-                                Busca solamente entre los estudios sin asignar.
-                            {% elif mostrar == 'asignados_otros' %}
-                                Busca solamente entre los estudios asignados a otros profesionales.
-                            {% elif mostrar == 'compartidos' %}
-                                Busca solamente dentro del pool compartido.
-                            {% elif mostrar == 'finalizados' %}
-                                Busca solamente entre los estudios corregidos por vos.
-                            {% else %}
-                                Busca dentro de los estudios visibles en esta bandeja.
-                            {% endif %}
-                        </p>
-                    </div>
-                    {% endif %}
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Desde</label>
-                        {{ form.fecha_desde }}
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Hasta</label>
-                        {{ form.fecha_hasta }}
-                    </div>
-                </div>
-            </section>
-
+            <input type="hidden" name="orden" value="{{ orden }}">
+            <label for="{{ form.paciente.id_for_label }}" class="block text-sm font-semibold text-gray-800 mb-1">Paciente o N.º de estudio</label>
+            <div class="flex items-center gap-2">
+                <div class="min-w-0 flex-1">{{ form.paciente }}</div>
+                <button type="submit" class="rounded-lg bg-orange-700 hover:bg-orange-800 text-white px-4 py-2 font-semibold">
+                    <i class="fas fa-search" aria-hidden="true"></i> Buscar
+                </button>
+            </div>
+            <p class="mt-2 text-xs text-gray-600">
+                {% if mostrar == 'asignados' %}Incluye estudios activos asignados a otros profesionales y casos disponibles sin revisor.{% else %}Busca en esta bandeja.{% endif %}
+                La búsqueda no aplica fechas ni filtros adicionales.
+            </p>
+        </form>
+        {% endif %}
+        {% if busqueda_rapida_activa %}
+            <a class="inline-block mb-3 text-sm font-semibold underline text-orange-800" href="?mostrar={{ mostrar }}&amp;orden={{ orden }}">Limpiar búsqueda</a>
+        {% endif %}
+        {% if form.errors %}
+            <div role="alert" class="mb-3 text-sm text-red-700">
+                {% for campo in form %}{% if campo.errors %}{{ campo.label }} {{ campo.errors }}{% endif %}{% endfor %}
+            </div>
+        {% endif %}
+        <form method="get">
+            <input type="hidden" name="mostrar" value="{{ mostrar }}">
+            <input type="hidden" name="orden" value="{{ orden }}">
             <details class="rounded-xl border border-orange-200 bg-orange-50/50 p-4" aria-labelledby="filtros-operativos-titulo" {% if filtros_adicionales_activos %}open{% endif %}>
                 <summary class="flex cursor-pointer items-center text-sm font-semibold text-gray-700">
                     <i class="fas fa-sliders-h text-orange-600 mr-1.5"></i><span id="filtros-operativos-titulo">Filtros adicionales</span>
@@ -132,22 +119,32 @@
                     <div><label class="block text-xs font-medium text-gray-600 mb-1">Sistema</label>{{ form.sistema_destino }}</div>
                     <div><label class="block text-xs font-medium text-gray-600 mb-1">Residente</label>{{ form.residente }}</div>
                 </div>
+                <div class="mt-3 flex flex-wrap items-end gap-2">
+                    <div class="min-w-0 flex-1"><label for="{{ form.fecha_desde.id_for_label }}" class="block text-xs font-medium text-gray-600">Desde</label>{{ form.fecha_desde }}</div>
+                    <div class="min-w-0 flex-1"><label for="{{ form.fecha_hasta.id_for_label }}" class="block text-xs font-medium text-gray-600">Hasta</label>{{ form.fecha_hasta }}</div>
+                </div>
+                <div class="flex flex-wrap justify-end gap-2 pt-3">
+                    <button type="submit"
+                            class="bg-white border border-orange-300 hover:bg-orange-50 text-orange-700 font-medium py-2 px-5 rounded-xl transition-colors">
+                        <i class="fas fa-filter mr-1.5"></i>Aplicar filtros
+                    </button>
+                    <a href="{% url 'preinformes:lista_revision' %}?mostrar={{ mostrar }}&amp;orden={{ orden }}"
+                       class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium py-2 px-5 rounded-xl transition-colors">
+                        <i class="fas fa-times mr-1.5"></i>Limpiar todo
+                    </a>
+                </div>
             </details>
-
-            <div class="flex justify-end gap-2 border-t border-gray-100 pt-4">
-                <button type="submit" 
-                        class="bg-white border border-orange-300 hover:bg-orange-50 text-orange-700 font-medium py-2 px-5 rounded-xl transition-colors">
-                    <i class="fas fa-filter mr-1.5"></i>Aplicar filtros
-                </button>
-                <a href="{% url 'preinformes:lista_revision' %}?mostrar={{ mostrar }}" 
-                   class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium py-2 px-5 rounded-xl transition-colors">
-                    <i class="fas fa-times mr-1.5"></i>Limpiar todo
-                </a>
-            </div>
         </form>
 </div>
 
 <div class="w-full bg-white rounded-2xl shadow-lg overflow-hidden">
+    <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-gray-200">
+        <span class="text-sm font-medium text-gray-700">Envío a revisión · {{ page_obj.paginator.count }} estudio{{ page_obj.paginator.count|pluralize:"s" }}</span>
+        <a href="?{{ cambiar_orden }}" class="inline-flex items-center gap-2 rounded-lg border border-orange-300 px-3 py-2 text-sm font-semibold text-orange-800 hover:bg-orange-50"
+           aria-label="{% if orden == 'recientes' %}Más recientes primero. Cambiar a más antiguos{% else %}Más antiguos primero. Cambiar a más recientes{% endif %}">
+            {% if orden == 'recientes' %}<i aria-hidden="true" class="fas fa-arrow-down"></i> Más recientes primero{% else %}<i aria-hidden="true" class="fas fa-arrow-up"></i> Más antiguos primero{% endif %}
+        </a>
+    </div>
     {% if page_obj.object_list %}
         <div class="p-4 sm:p-5 space-y-4 sm:space-y-3">
             {% for preinforme in page_obj.object_list %}
@@ -325,13 +322,13 @@
             <div class="bg-gray-800 px-4 py-3 flex items-center justify-between border-t border-gray-700 sm:px-6">
                 <div class="flex-1 flex justify-between sm:hidden">
                     {% if page_obj.has_previous %}
-                        <a href="?page={{ page_obj.previous_page_number }}{% for key, value in request.GET.items %}{% if key != 'page' %}&{{ key }}={{ value }}{% endif %}{% endfor %}"
+                        <a href="?page={{ page_obj.previous_page_number }}&amp;{{ parametros_pagina }}"
                            class="relative inline-flex items-center px-4 py-2 border border-gray-600 text-sm font-medium rounded-md text-gray-300 bg-gray-700 hover:bg-gray-600">
                             Anterior
                         </a>
                     {% endif %}
                     {% if page_obj.has_next %}
-                        <a href="?page={{ page_obj.next_page_number }}{% for key, value in request.GET.items %}{% if key != 'page' %}&{{ key }}={{ value }}{% endif %}{% endfor %}"
+                        <a href="?page={{ page_obj.next_page_number }}&amp;{{ parametros_pagina }}"
                            class="ml-3 relative inline-flex items-center px-4 py-2 border border-gray-600 text-sm font-medium rounded-md text-gray-300 bg-gray-700 hover:bg-gray-600">
                             Siguiente
                         </a>
@@ -352,7 +349,7 @@
                     <div>
                         <nav class="relative z-0 inline-flex rounded-md shadow-sm -space-x-px">
                             {% if page_obj.has_previous %}
-                                <a href="?page={{ page_obj.previous_page_number }}{% for key, value in request.GET.items %}{% if key != 'page' %}&{{ key }}={{ value }}{% endif %}{% endfor %}"
+                                <a href="?page={{ page_obj.previous_page_number }}&amp;{{ parametros_pagina }}"
                                    class="relative inline-flex items-center px-2 py-2 rounded-l-md border border-gray-600 bg-gray-700 text-sm font-medium text-gray-300 hover:bg-gray-600">
                                     Anterior
                                 </a>
@@ -364,7 +361,7 @@
                                         {{ num }}
                                     </span>
                                 {% elif num > page_obj.number|add:'-3' and num < page_obj.number|add:'3' %}
-                                    <a href="?page={{ num }}{% for key, value in request.GET.items %}{% if key != 'page' %}&{{ key }}={{ value }}{% endif %}{% endfor %}"
+                                    <a href="?page={{ num }}&amp;{{ parametros_pagina }}"
                                        class="relative inline-flex items-center px-4 py-2 border border-gray-600 bg-gray-700 text-sm font-medium text-gray-300 hover:bg-gray-600">
                                         {{ num }}
                                     </a>
@@ -372,7 +369,7 @@
                             {% endfor %}
                             
                             {% if page_obj.has_next %}
-                                <a href="?page={{ page_obj.next_page_number }}{% for key, value in request.GET.items %}{% if key != 'page' %}&{{ key }}={{ value }}{% endif %}{% endfor %}"
+                                <a href="?page={{ page_obj.next_page_number }}&amp;{{ parametros_pagina }}"
                                    class="relative inline-flex items-center px-2 py-2 rounded-r-md border border-gray-600 bg-gray-700 text-sm font-medium text-gray-300 hover:bg-gray-600">
                                     Siguiente
                                 </a>

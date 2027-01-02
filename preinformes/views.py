@@ -12,7 +12,7 @@ from django.core.files.uploadedfile import UploadedFile
 from django.core.cache import cache
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.core import signing
-from django.db.models import Q, Count, Avg, Case, When, Value, IntegerField
+from django.db.models import F, Q, Count, Avg, Case, When, Value, IntegerField
 from django.db.models.functions import Replace
 from django.contrib.auth import get_user_model
 from django.views.decorators.http import require_http_methods
@@ -1502,28 +1502,37 @@ def dashboard_staff(request):
 @role_required('medico_staff', 'jefe_residentes', 'instructor_residentes', 'jefe_servicio')
 def lista_revision(request):
     """Lista de preinformes para revisar"""
-    form = FiltroRevisionPreinformesForm(request.GET, user=request.user)
-    
-    # Filtro para mostrar diferentes categorías
-    mostrar = request.GET.get('mostrar', 'asignados')  # 'asignados', 'sin_asignar', 'compartidos', 'todos', 'finalizados'
-    
-    # Fuente única para el alcance y los permisos de cada bandeja.
+    mostrar = request.GET.get('mostrar', 'asignados')
+    recientes = request.GET.get('orden') == 'recientes'
+    orden = 'recientes' if recientes else 'antiguos'
+    # También reconocer favoritos anteriores a la búsqueda unificada.
+    busqueda_rapida = ''
+    if not request.user.is_demo_user:
+        busqueda_rapida = next((
+            request.GET.get(campo, '').strip()
+            for campo in ('paciente', 'numero_estudio', 'apellido_paciente', 'nombre_paciente')
+            if request.GET.get(campo, '').strip()
+        ), '')
+
+    # Una búsqueda identificatoria no hereda fechas ni filtros de la bandeja.
+    datos = request.GET.copy()
+    datos.pop('page', None)
+    if busqueda_rapida:
+        datos.clear()
+        datos['paciente'] = busqueda_rapida
+    datos['mostrar'] = mostrar
+    datos['orden'] = orden
+    form = FiltroRevisionPreinformesForm(datos, user=request.user)
     preinformes = get_revision_queryset(request.user, mostrar)
-    
-    # Aplicar filtros
-    if form.is_valid():
-        busqueda_rapida = (
-            '' if request.user.is_demo_user else (form.cleaned_data.get('paciente') or '').strip()
-        )
-        if not busqueda_rapida and not request.user.is_demo_user:
-            # Compatibilidad con enlaces o favoritos creados con los filtros anteriores.
-            busqueda_rapida = next((
-                request.GET.get(campo, '').strip()
-                for campo in ('numero_estudio', 'apellido_paciente', 'nombre_paciente')
-                if request.GET.get(campo, '').strip()
-            ), '')
-        if mostrar == 'asignados' and busqueda_rapida:
-            preinformes = get_busqueda_revision_para(request.user)
+    if busqueda_rapida:
+        if not re.search(r'[^\W_]', busqueda_rapida):
+            form.add_error('paciente', 'Ingresá un nombre, apellido, DNI o número de estudio.')
+            preinformes = preinformes.none()
+        else:
+            if mostrar == 'asignados':
+                preinformes = get_busqueda_revision_para(request.user)
+            preinformes = _filtrar_preinformes_busqueda_rapida(preinformes, busqueda_rapida)
+    elif form.is_valid():
         if form.cleaned_data.get('estado'):
             preinformes = preinformes.filter(estado=form.cleaned_data['estado'])
         if form.cleaned_data.get('sistema_destino'):
@@ -1538,12 +1547,19 @@ def lista_revision(request):
             preinformes = preinformes.filter(fecha_envio_revision__date__gte=form.cleaned_data['fecha_desde'])
         if form.cleaned_data.get('fecha_hasta'):
             preinformes = preinformes.filter(fecha_envio_revision__date__lte=form.cleaned_data['fecha_hasta'])
-        preinformes = _filtrar_preinformes_busqueda_rapida(preinformes, busqueda_rapida)
-    
+    else:
+        preinformes = preinformes.none()
+
+    fecha = F('fecha_envio_revision')
     preinformes = preinformes.select_related(
         'residente', 'tipo_estudio', 'region', 'revisor'
-    ).order_by('-fecha_envio_revision')
-    
+    ).order_by(
+        fecha.desc(nulls_last=True) if recientes else fecha.asc(nulls_last=True),
+        '-pk' if recientes else 'pk',
+    )
+    cambio = datos.copy()
+    cambio['orden'] = 'antiguos' if recientes else 'recientes'
+
     # Paginación
     paginator = Paginator(preinformes, 20)
     page_number = request.GET.get('page')
@@ -1553,10 +1569,13 @@ def lista_revision(request):
         'page_obj': page_obj,
         'form': form,
         'title': 'Preinformes para Revisar',
-        'mostrar': mostrar,  # Para debugging y preservar filtro
+        'mostrar': mostrar,
+        'orden': orden,
+        'cambiar_orden': cambio.urlencode(),
+        'parametros_pagina': datos.urlencode(),
         'busqueda_rapida_activa': bool(form.is_valid() and form.cleaned_data.get('paciente')),
-        'filtros_adicionales_activos': _hay_filtros_adicionales(
-            form, ('estado', 'sistema_destino', 'tipo_estudio', 'region', 'residente')
+        'filtros_adicionales_activos': (not busqueda_rapida and not form.is_valid()) or _hay_filtros_adicionales(
+            form, ('estado', 'sistema_destino', 'tipo_estudio', 'region', 'residente', 'fecha_desde', 'fecha_hasta')
         ),
     }
     
