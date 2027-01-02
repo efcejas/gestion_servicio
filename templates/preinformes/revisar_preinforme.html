@@ -4,71 +4,10 @@
 {% block title %}{{ title }}{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'styles/preinformes_dictado_flotante.css' %}">
-<link rel="stylesheet" href="{% static 'styles/preinformes_netterm_editor.css' %}">
-<!-- Preload CKEditor para carga más rápida -->
 <link rel="preconnect" href="https://cdn.ckeditor.com">
 <link rel="dns-prefetch" href="https://cdn.ckeditor.com">
 
-<link rel="stylesheet" href="{% static 'styles/preinformes_revision.css' %}">
-<style>
-    /* Fix crítico para CKEditor + Tailwind */
-    .ck-editor__editable p,
-    .ck-content p {
-        margin: 0 0 1em 0;
-        line-height: 1.6;
-    }
-
-    .ck-editor__editable p:last-child,
-    .ck-content p:last-child {
-        margin-bottom: 0;
-    }
-
-    .ck-editor__editable ul,
-    .ck-editor__editable ol,
-    .ck-content ul,
-    .ck-content ol {
-        margin: 0.75em 0 1em 0 !important;
-        padding-left: 2em !important;
-    }
-
-    .ck-editor__editable li,
-    .ck-content li {
-        margin-bottom: 0.4em !important;
-    }
-    #editor-container.eges .ck-editor__editable_inline {
-        min-height: 20rem;
-        max-height: 65vh;
-        overflow-y: auto;
-        color: #172033;
-        font-size: 11pt;
-    }
-    /* Enter y Shift+Enter ocupan un solo renglón. */
-    #editor-container.eges .ck-content :is(p,h1,h2,h3,h4,h5,h6,li,ul,ol) {
-        margin-block: 0 !important;
-    }
-    /* El peso depende de la marca de negrita de CKEditor, no del bloque ni del contenedor. */
-    #editor-container.eges .ck-editor__editable_inline {
-        font-family: Arial, sans-serif;
-        font-weight: 400;
-    }
-    #editor-container.eges .ck-content :is(p,li,h1,h2,h3,h4,h5,h6) {
-        font-weight: 400 !important;
-    }
-    #editor-container.eges .ck-content :is(h1,h2,h3,h4,h5,h6) {
-        line-height: 1.3;
-    }
-    #editor-container.eges .ck-content h1 { font-size: 24px; }
-    #editor-container.eges .ck-content h2 { font-size: 20px; }
-    #editor-container.eges .ck-content h3 { font-size: 18px; }
-    #editor-container.eges .ck-content h4 { font-size: 16px; }
-    #editor-container.eges .ck-content h5 { font-size: 14px; }
-    #editor-container.eges .ck-content h6 { font-size: 12px; }
-    #editor-container.eges .ck-content :is(strong,b) { font-weight: 700 !important; }
-    #editor-container.eges .ck-content :is(i,em) { font-style: italic; }
-    #editor-container.eges .ck-content u { text-decoration: underline; }
-    #editor-container.eges .ck-toolbar__items { flex-wrap: wrap; }
-</style>
+{% include 'components/informe_estilos.html' %}
 {% endblock %}
 
 {% block content %}
@@ -104,7 +43,7 @@
             </div>
         </div>
     </div>
-            <form id="revision-form" method="post" enctype="multipart/form-data">
+            <form id="revision-form" data-informe method="post" enctype="multipart/form-data">
                 {% csrf_token %}
                 <input type="hidden" name="next" value="{{ volver_url }}">
 
@@ -335,7 +274,7 @@
                             <span id="autosave-status">Listo</span>
                         </div>
 
-                <button type="button" id="rv-expand" aria-label="Pantalla completa" title="Pantalla completa" aria-pressed="false"><i class="fas fa-expand"></i></button>
+                {% include 'components/informe_ampliar.html' %}
                         <button type="button" onclick="copiarInformeFinal()"
                                 class="inline-flex items-center px-6 py-3 bg-gradient-to-r from-purple-500 to-purple-600 hover:from-purple-600 hover:to-purple-700 text-white font-medium rounded-xl transition-all shadow-lg">
                             <i class="fas fa-copy mr-2"></i>
@@ -368,27 +307,7 @@
                     <div id="editor-container" class="{% if preinforme.sistema_destino == 'eges' %}eges{% endif %}" style="opacity: 0; transition: opacity 0.3s ease-in;">
 
             {% if preinforme.sistema_destino == 'eges' %}
-                <div class="rv-tools" hidden>
-                    <div class="rv-font">
-                        <select id="rv-family" aria-label="Tipografía" title="Tipografía"></select>
-                        <button type="button" data-size="-1" aria-label="Reducir tamaño">−</button>
-                        <input id="rv-size" type="text" inputmode="numeric" aria-label="Tamaño en puntos" title="Tamaño en puntos">
-                        <button type="button" data-size="1" aria-label="Aumentar tamaño">+</button>
-                    </div>
-                    <button type="button" data-style="normal">Normal</button>
-                    <button type="button" data-style="title"><b><u>Título del estudio</u></b></button>
-                    <button type="button" data-style="tech"><b>Técnica</b></button>
-                    <button type="button" data-style="findings">Hallazgos</button>
-                    <button type="button" data-style="end"><b>Conclusión</b></button>
-                    <select aria-label="Interlineado" title="Interlineado" id="rv-line">
-                        <option value="">Interlineado</option>
-                        <option>1</option><option>1.15</option><option>1.4</option><option>1.5</option><option>2</option>
-                    </select>
-                    <select aria-label="Espacio posterior" title="Espacio posterior" id="rv-gap">
-                        <option value="">Espacio después</option>
-                        <option>0pt</option><option>3pt</option><option>6pt</option><option>12pt</option>
-                    </select>
-                </div>
+                {% include 'components/informe_herramientas.html' %}
             {% endif %}
                         {{ form.informe_final_html }}
                     </div>
@@ -399,12 +318,7 @@
                         </div>
                     {% endif %}
 
-            <div class="rv-foot">
-                <span>El autoguardado solo incluye el informe.</span>
-                <button type="button" data-zoom="-10" aria-label="Alejar">−</button>
-                <button type="button" data-zoom="0" title="Restablecer zoom">100 %</button>
-                <button type="button" data-zoom="10" aria-label="Acercar">+</button>
-            </div>
+            {% include 'components/informe_zoom.html' %}
         </section>
         <div class="rv-actions">
                             <a href="{{ volver_url }}"
@@ -440,6 +354,7 @@
 </div>
 </form>
 </div>
+<script src="{% static 'js/preinformes_editor.js' %}"></script>
 <script src="{% static 'js/preinformes_revision.js' %}"></script>
 <script src="{% static 'js/preinformes_copy.js' %}"></script>
 {% if preinforme.sistema_destino == 'eges' %}
@@ -1036,7 +951,7 @@ window.PreinformesNettermEditor.bind({
             if (editorLoading) editorLoading.style.display = 'none';
             if (editorContainer) editorContainer.style.opacity = '1';
             try {
-                window.configurarRevision?.(editorInstance);
+                window.configurarEditorInforme?.(editorInstance);
             } catch (error) {
                 console.error('No se pudieron activar las herramientas adicionales', error);
             }

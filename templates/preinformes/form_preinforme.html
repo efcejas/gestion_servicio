@@ -4,15 +4,15 @@
 {% block title %}{{ title }}{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'styles/preinformes_dictado_flotante.css' %}">
-<link rel="stylesheet" href="{% static 'styles/preinformes_netterm_editor.css' %}">
+{% include 'components/informe_estilos.html' %}
+<link rel="stylesheet" href="{% static 'styles/preinformes_redaccion.css' %}">
 {% endblock %}
 
 {% block content %}
-<div class="max-w-6xl mx-auto px-4">
+<div class="rv author">
     {% include 'components/breadcrumb.html' with section_label="Preinformes" section_url="preinformes:dashboard_residente" current_label=title %}
     <!-- Header Card -->
-    <div class="bg-gradient-to-r from-blue-600 to-indigo-600 rounded-2xl shadow-lg mb-6 overflow-hidden">
+    <div class="rv-banner bg-gradient-to-r from-blue-600 to-indigo-600 rounded-2xl shadow-lg mb-6 overflow-hidden">
         <div class="px-8 py-6">
             <div class="flex items-center">
                 <div class="flex-shrink-0">
@@ -20,30 +20,24 @@
                 </div>
                 <div class="ml-4">
                     <h1 class="text-2xl font-bold text-white">{{ title }}</h1>
-                    <p class="text-blue-100 mt-1">Complete todos los campos del preinforme</p>
+                    <p class="text-blue-100 mt-1">{% if preinforme.pk %}{{ preinforme.numero_estudio }} · {{ preinforme.get_estado_display }}{% else %}Completá los datos del estudio y redactá el informe{% endif %}</p>
                 </div>
             </div>
         </div>
     </div>
 
-    <form method="post" enctype="multipart/form-data" class="space-y-6">
+    <form method="post" enctype="multipart/form-data" id="author-form" data-informe>
         {% csrf_token %}
         {% if volver_url %}<input type="hidden" name="next" value="{{ volver_url }}">{% endif %}
         <input type="hidden" name="asistente_conversacion_id" id="asistenteConversacionIdInput" value="">
         <input type="hidden" name="propuesta_plantilla_ia_id" id="propuestaPlantillaIAId" value="">
         <input type="hidden" name="valores_plantilla_ia" id="valoresPlantillaIA" value="">
 
-        <!-- Información del Estudio -->
-        <div class="bg-white rounded-lg shadow-md overflow-hidden">
-            <div class="bg-gradient-to-r from-gray-50 to-gray-100 px-4 py-2 border-b border-gray-200">
-                <h2 class="text-sm font-semibold text-gray-800 flex items-center">
-                    <i class="fas fa-info-circle text-blue-600 mr-1.5 text-xs"></i>
-                    Datos del Estudio{% if not request.user.is_demo_user %} y Paciente{% endif %}
-                </h2>
-            </div>
-            <div class="p-4 sm:p-5">
-                <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-3">
-                    <!-- Fila 1: Datos del Estudio -->
+    <div class="rv-grid">
+        <aside class="rv-side" aria-label="Datos y envío del preinforme">
+            <details open>
+                <summary><i class="fas fa-clipboard-list"></i> Datos del estudio{% if not request.user.is_demo_user %} y paciente{% endif %}</summary>
+                <div class="author-fields">
                     <div class="sm:col-span-2 md:col-span-3">
                         <label for="{{ form.numero_estudio.id_for_label }}" class="block text-xs font-medium text-gray-600 mb-0.5">
                             N° Estudio *
@@ -83,66 +77,6 @@
                             <div class="text-red-600 text-xs mt-0.5">{{ form.sistema_destino.errors.0 }}</div>
                         {% endif %}
                     </div>
-
-                    <div class="sm:col-span-2 md:col-span-4">
-                        <label for="{{ form.plantilla_utilizada.id_for_label }}" class="block text-xs font-medium text-gray-600 mb-0.5">
-                            Plantilla {% if preinforme.pk %}<span class="text-gray-500">(no modificable)</span>{% endif %}
-                        </label>
-                        <div class="flex gap-1">
-                            {% if preinforme.pk %}
-                                <!-- En edición: campo deshabilitado -->
-                                <select disabled 
-                                        class="block w-full px-3 py-2 text-sm text-gray-500 bg-gray-100 border border-gray-300 rounded-md cursor-not-allowed"
-                                        aria-label="Plantilla utilizada (no modificable)">
-                                    <option>{% if preinforme.plantilla_utilizada %}{{ preinforme.plantilla_utilizada.nombre }}{% else %}Sin plantilla{% endif %}</option>
-                                </select>
-                                <input type="hidden" name="plantilla_utilizada" value="{{ preinforme.plantilla_utilizada.id|default:'' }}">
-                            {% else %}
-                                <!-- En creación: campo normal -->
-                                <div class="relative flex-1">
-                                    <!-- Spinner de carga solo sobre el select -->
-                                    <div id="plantillaLoadingSpinner" class="hidden absolute inset-0 bg-white bg-opacity-90 items-center justify-center rounded-md z-10 pointer-events-none">
-                                        <div class="flex items-center gap-2 text-teal-600">
-                                            <svg class="animate-spin h-4 w-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                                            </svg>
-                                            <span class="text-xs font-medium">Cargando...</span>
-                                        </div>
-                                    </div>
-                                    {{ form.plantilla_utilizada }}
-                                </div>
-                                <button type="button" 
-                                        id="btnNuevaPlantilla"
-                                        disabled
-                                        class="flex-shrink-0 inline-flex items-center px-2 py-1.5 bg-teal-500 hover:bg-teal-600 disabled:bg-gray-300 disabled:cursor-not-allowed text-white text-xs font-medium rounded transition shadow-sm"
-                                        title="Selecciona tipo de estudio y región primero">
-                                    <i class="fas fa-plus mr-1"></i>
-                                    <span class="hidden sm:inline">Nueva</span>
-                                </button>
-                                {% if generador_plantillas_ia_habilitado %}
-                                <button type="button"
-                                        id="btnGenerarPlantillaIA"
-                                        disabled
-                                        class="flex-shrink-0 inline-flex items-center px-2 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white text-xs font-medium rounded transition shadow-sm"
-                                        title="Seleccioná tipo de estudio y región primero">
-                                    <i class="fas fa-wand-magic-sparkles mr-1"></i>
-                                    <span class="hidden sm:inline">Generar con IA</span>
-                                </button>
-                                {% endif %}
-                            {% endif %}
-                        </div>
-                        {% if preinforme.pk %}
-                            <p class="text-xs text-gray-500 mt-0.5">
-                                <i class="fas fa-lock mr-1"></i>
-                                La plantilla no puede cambiarse durante la edición
-                            </p>
-                        {% endif %}
-                        {% if form.plantilla_utilizada.errors %}
-                            <div class="text-red-600 text-xs mt-0.5">{{ form.plantilla_utilizada.errors.0 }}</div>
-                        {% endif %}
-                    </div>
-
                     {% if not request.user.is_demo_user %}
                     <!-- Fila 2: Datos del Paciente -->
                     <div class="sm:col-span-1 md:col-span-3">
@@ -196,32 +130,91 @@
                     </div>
                     {% endif %}
 
-                    <div class="sm:col-span-2 md:col-span-8">
-                        <label for="{{ form.contexto_clinico.id_for_label }}" class="block text-xs font-medium text-gray-600 mb-0.5">
-                            Contexto clinico <span class="text-gray-400 font-normal">(opcional)</span>
-                        </label>
-                        {{ form.contexto_clinico }}
-                        <p class="mt-1 text-xs text-gray-500 leading-snug">
-                            Dato clinico, antecedente o pregunta para orientar al staff. Evitar nombre, DNI, edad o sexo.
-                        </p>
-                        {% if form.contexto_clinico.errors %}
-                            <div class="text-red-600 text-xs mt-0.5">{{ form.contexto_clinico.errors.0 }}</div>
+                </div>
+            </details>
+            <details open class="author-templates">
+                <summary><i class="fas fa-layer-group"></i> Plantillas</summary>
+                {% if not preinforme.pk %}
+                <input type="search" id="author-search" aria-label="Buscar plantilla" placeholder="Buscar plantilla por nombre" disabled>
+                {% endif %}
+                <div class="sm:col-span-2 md:col-span-4">
+                    <label for="{{ form.plantilla_utilizada.id_for_label }}" class="block text-xs font-medium text-gray-600 mb-0.5">
+                        Plantilla utilizada
+                    </label>
+                    <div class="author-pick">
+                        {% if preinforme.pk %}
+                            <!-- En edición: campo deshabilitado -->
+                            <select disabled 
+                                    class="block w-full px-3 py-2 text-sm text-gray-500 bg-gray-100 border border-gray-300 rounded-md cursor-not-allowed"
+                                    aria-label="Plantilla utilizada (no modificable)">
+                                <option>{% if preinforme.plantilla_utilizada %}{{ preinforme.plantilla_utilizada.nombre }}{% else %}Sin plantilla{% endif %}</option>
+                            </select>
+                            <input type="hidden" name="plantilla_utilizada" value="{{ preinforme.plantilla_utilizada.id|default:'' }}">
+                        {% else %}
+                            <!-- En creación: campo normal -->
+                            <div class="relative flex-1">
+                                <!-- Spinner de carga solo sobre el select -->
+                                <div id="plantillaLoadingSpinner" class="hidden absolute inset-0 bg-white bg-opacity-90 items-center justify-center rounded-md z-10 pointer-events-none">
+                                    <div class="flex items-center gap-2 text-teal-600">
+                                        <svg class="animate-spin h-4 w-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                        </svg>
+                                        <span class="text-xs font-medium">Cargando...</span>
+                                    </div>
+                                </div>
+                                {{ form.plantilla_utilizada }}
+                            </div>
+                            <button type="button" 
+                                    id="btnNuevaPlantilla"
+                                    disabled
+                                    class="flex-shrink-0 inline-flex items-center px-2 py-1.5 bg-teal-500 hover:bg-teal-600 disabled:bg-gray-300 disabled:cursor-not-allowed text-white text-xs font-medium rounded transition shadow-sm"
+                                    title="Selecciona tipo de estudio y región primero">
+                                <i class="fas fa-plus mr-1"></i>
+                                <span class="hidden sm:inline">Nueva</span>
+                            </button>
+                            {% if generador_plantillas_ia_habilitado %}
+                            <button type="button"
+                                    id="btnGenerarPlantillaIA"
+                                    disabled
+                                    class="flex-shrink-0 inline-flex items-center px-2 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white text-xs font-medium rounded transition shadow-sm"
+                                    title="Seleccioná tipo de estudio y región primero">
+                                <i class="fas fa-wand-magic-sparkles mr-1"></i>
+                                <span class="hidden sm:inline">Generar con IA</span>
+                            </button>
+                            {% endif %}
                         {% endif %}
                     </div>
+                    {% if preinforme.pk %}
+                        <p class="text-xs text-gray-500 mt-0.5">
+                            <i class="fas fa-lock mr-1"></i>
+                            La plantilla no puede cambiarse durante la edición
+                        </p>
+                    {% endif %}
+                    {% if form.plantilla_utilizada.errors %}
+                        <div class="text-red-600 text-xs mt-0.5">{{ form.plantilla_utilizada.errors.0 }}</div>
+                    {% endif %}
                 </div>
-            </div>
-        </div>
 
-        <!-- Asignación de Revisor -->
-        <div class="bg-white rounded-lg shadow-md overflow-hidden">
-            <div class="bg-gradient-to-r from-indigo-50 to-indigo-100 px-4 py-3 border-b border-indigo-200">
-                <h2 class="text-sm font-semibold text-indigo-900 flex items-center">
-                    <i class="fas fa-user-md text-indigo-600 mr-2"></i>
-                    Asignación de Revisor
-                </h2>
-            </div>
-            <div class="p-4 space-y-4">
-                <div class="flex flex-col lg:flex-row lg:items-start gap-4">
+            </details>
+            <details open>
+                <summary><i class="fas fa-notes-medical"></i> Contexto clínico</summary>
+                <div class="sm:col-span-2 md:col-span-8">
+                    <label for="{{ form.contexto_clinico.id_for_label }}" class="sr-only">
+                        Contexto clínico <span class="text-gray-400 font-normal">(opcional)</span>
+                    </label>
+                    {{ form.contexto_clinico }}
+                    <p class="mt-1 text-xs text-gray-500 leading-snug">
+                        Dato clínico, antecedente o pregunta para orientar al staff. Evitar nombre, DNI, edad o sexo.
+                    </p>
+                    {% if form.contexto_clinico.errors %}
+                        <div class="text-red-600 text-xs mt-0.5">{{ form.contexto_clinico.errors.0 }}</div>
+                    {% endif %}
+                </div>
+
+            </details>
+            <details open>
+                <summary><i class="fas fa-user-md"></i> Asignación de revisor</summary>
                 <div class="w-full lg:flex-1 lg:max-w-md">
                     <label for="{{ form.revisor.id_for_label }}" class="block text-sm font-medium text-gray-700 mb-2">
                         Asignar a revisor específico (opcional)
@@ -235,9 +228,7 @@
                         <div class="text-red-600 text-sm mt-2">{{ form.revisor.errors.0 }}</div>
                     {% endif %}
                 </div>
-                
-                <!-- Campo de Asignación Compartida -->
-                <div class="w-full lg:flex-1 md:border-l md:border-gray-200 md:pl-4 border-t border-gray-200 pt-4 md:pt-0 md:border-t-0">
+                <div class="w-full lg:flex-1 mt-2">
                     <div class="flex items-start rounded-lg border border-gray-100 bg-gray-50 px-3 py-3">
                         <div class="flex items-center h-5">
                             {{ form.asignacion_compartida }}
@@ -256,178 +247,155 @@
                         <div class="text-red-600 text-sm mt-2">{{ form.asignacion_compartida.errors.0 }}</div>
                     {% endif %}
                 </div>
-                </div>
-                
-                {% if form.non_field_errors %}
-                    <div class="bg-red-50 border border-red-200 rounded-lg p-3">
-                        <div class="flex">
-                            <div class="flex-shrink-0">
-                                <i class="fas fa-exclamation-circle text-red-400"></i>
+
+            </details>
+            {% if not request.user.is_demo_user %}
+            <details open class="rv-images">
+                <summary><i class="fas fa-images"></i> Evidencia visual</summary>
+                <div class="space-y-4">
+                    <p class="text-xs text-gray-600">
+                        Puedes subir hasta 3 imágenes (JPG/PNG/WEBP, máximo 5MB cada una) para que el revisor vea qué hallazgo estás reportando.
+                    </p>
+                    <p class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+                        <i class="fas fa-shield-alt mr-1"></i>
+                        Evita incluir datos identificatorios del paciente en las capturas.
+                    </p>
+
+                    <div class="rounded-xl border-2 border-dashed border-emerald-300 bg-emerald-50/60 p-4">
+                        <div class="flex flex-col  gap-3">
+                            <div>
+                                <p class="text-sm font-semibold text-emerald-900">Seleccionar imágenes</p>
+                                <p id="imagenes-residente-resumen" class="text-xs text-emerald-700 mt-1">Aún no seleccionaste archivos.</p>
                             </div>
-                            <div class="ml-3">
-                                <h3 class="text-sm font-medium text-red-800">
-                                    Error de validación
-                                </h3>
-                                <div class="mt-2 text-sm text-red-700">
-                                    {{ form.non_field_errors.0 }}
-                                </div>
+                            <label for="id_imagenes_residente" class="inline-flex items-center justify-center px-4 py-2 bg-emerald-600 text-white text-sm font-medium rounded-lg hover:bg-emerald-700 cursor-pointer transition">
+                                <i class="fas fa-upload mr-2"></i>
+                                Elegir archivos
+                            </label>
+                        </div>
+
+                        <input type="file"
+                               id="id_imagenes_residente"
+                               name="imagenes_residente"
+                               accept="image/jpeg,image/png,image/webp"
+                               multiple
+                               class="sr-only" />
+
+                        <div id="preview-imagenes-residente" class="hidden mt-4">
+                            <p class="text-xs font-medium text-emerald-800 mb-2">Vista previa de carga</p>
+                            <div id="preview-imagenes-residente-grid" class="grid grid-cols-2  gap-3"></div>
+                        </div>
+                    </div>
+
+                    {% if adjuntos_residente %}
+                    <div>
+                        <p class="text-xs font-medium text-gray-700 mb-2">Imágenes ya cargadas</p>
+                        <p class="text-[11px] text-gray-500 mb-2">Marca "Eliminar" en las que quieras quitar y guarda el preinforme.</p>
+                        <div class="grid grid-cols-2  gap-3">
+                            {% for adjunto in adjuntos_residente %}
+                            <div class="rounded-lg overflow-hidden border border-gray-200 bg-white">
+                                <a href="{{ adjunto.imagen.url }}" target="_blank" rel="noopener" class="block hover:opacity-95 transition">
+                                    <img src="{{ adjunto.imagen.url }}" alt="Adjunto residente" class="w-full h-28 object-cover" loading="lazy">
+                                </a>
+                                <label class="flex items-center gap-2 px-2 py-2 text-[11px] text-red-700 border-t border-gray-100 cursor-pointer">
+                                    <input type="checkbox"
+                                           name="eliminar_adjuntos_residente"
+                                           value="{{ adjunto.id }}"
+                                           class="h-3.5 w-3.5 text-red-600 border-gray-300 rounded focus:ring-red-500">
+                                    Eliminar
+                                </label>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    {% endif %}
+
+                    {% if adjuntos_revisor %}
+                    <div>
+                        <p class="text-xs font-medium text-purple-700 mb-2">Feedback visual del revisor</p>
+                        <div class="grid grid-cols-2  gap-3">
+                            {% for adjunto in adjuntos_revisor %}
+                            <a href="{{ adjunto.imagen.url }}" target="_blank" rel="noopener" class="block rounded-lg overflow-hidden border border-purple-200 hover:border-purple-400 transition">
+                                <img src="{{ adjunto.imagen.url }}" alt="Adjunto revisor" class="w-full h-28 object-cover" loading="lazy">
+                            </a>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
+
+            </details>
+            {% endif %}
+        </aside>
+        <div class="rv-main">
+            {% if form.non_field_errors %}
+                <div class="bg-red-50 border border-red-200 rounded-lg p-3">
+                    <div class="flex">
+                        <div class="flex-shrink-0">
+                            <i class="fas fa-exclamation-circle text-red-400"></i>
+                        </div>
+                        <div class="ml-3">
+                            <h3 class="text-sm font-medium text-red-800">
+                                Error de validación
+                            </h3>
+                            <div class="mt-2 text-sm text-red-700">
+                                {{ form.non_field_errors.0 }}
                             </div>
                         </div>
                     </div>
-                {% endif %}
-            </div>
-        </div>
+                </div>
+            {% endif %}
 
-        <!-- Contenido del Preinforme -->
-        <div class="bg-white rounded-2xl shadow-lg overflow-hidden">
-            <div class="bg-gradient-to-r from-gray-50 to-gray-100 px-6 py-4 border-b border-gray-200">
-                <div class="flex justify-between items-center">
-                    <div>
-                        <h2 class="text-xl font-semibold text-gray-900 flex items-center">
-                            <i class="fas fa-file-medical-alt text-purple-600 mr-3"></i>
-                            Contenido del Preinforme
-                        </h2>
-                        {% if dictado_cursor_habilitado %}
-                        {% include 'components/dictado_cursor_button.html' %}
-                        {% endif %}
-                    </div>
+            <section class="rv-editor">
+                <div class="rv-head">
+                    <h2 class="font-semibold"><i class="fas fa-pen-to-square"></i> Redacción del preinforme</h2>
                     <div id="autosave-indicator" class="inline-flex items-center rounded-full border border-gray-200 bg-gray-50 px-3 py-1 text-sm text-gray-600 transition-colors duration-200">
                         <i class="fas fa-circle text-gray-400 mr-1" id="autosave-icon"></i>
                         <span id="autosave-status">Listo</span>
                     </div>
+                    {% include 'components/informe_ampliar.html' %}
+                    <button type="button" id="author-mentor"><i class="fas fa-wand-magic-sparkles"></i> Asistente IA</button>
                 </div>
-            </div>
-            <div class="p-6">
-                <div>
-                    <label for="{{ form.informe_html.id_for_label }}" class="block text-sm font-semibold text-gray-700 mb-2">
-                        Contenido del Informe *
-                    </label>
-                    <p class="text-xs text-gray-600 mb-3">
-                        <i class="fas fa-info-circle mr-1"></i>
-                        Pega directamente desde Word o escribe tu informe completo aquí. 
-                        Incluye técnica, hallazgos y conclusión con el formato que prefieras.
-                    </p>
-
-                    <!-- Estado de carga para evitar flash de textarea sin estilo -->
-                    <div id="editor-loading" class="flex items-center justify-center py-12 bg-gray-50 rounded-lg border-2 border-dashed border-gray-300">
-                        <div class="text-center">
-                            <svg class="animate-spin h-8 w-8 text-purple-600 mx-auto mb-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                            </svg>
-                            <p class="text-sm text-gray-600 font-medium">Cargando editor...</p>
-                            <p class="text-xs text-gray-500 mt-1">Preparando el campo de dictado y redacción</p>
-                        </div>
-                    </div>
-
-                    <div id="editor-container" style="opacity: 0; transition: opacity 0.25s ease-in;">
-                        {{ form.informe_html }}
-                    </div>
-
-                    {% if form.informe_html.errors %}
-                        <div class="text-red-600 text-sm mt-1">{{ form.informe_html.errors.0 }}</div>
-                    {% endif %}
-                </div>
-            </div>
-        </div>
-
-        {% if not request.user.is_demo_user %}
-        <!-- Evidencia Visual (debajo del editor) -->
-        <div class="bg-white rounded-lg shadow-md overflow-hidden">
-            <div class="bg-gradient-to-r from-emerald-50 to-teal-100 px-4 py-3 border-b border-emerald-200">
-                <h2 class="text-sm font-semibold text-emerald-900 flex items-center">
-                    <i class="fas fa-image text-emerald-600 mr-2"></i>
-                    Evidencia visual (opcional)
-                </h2>
-            </div>
-            <div class="p-4 space-y-4">
-                <p class="text-xs text-gray-600">
-                    Puedes subir hasta 3 imágenes (JPG/PNG/WEBP, máximo 5MB cada una) para que el revisor vea qué hallazgo estás reportando.
-                </p>
-                <p class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
-                    <i class="fas fa-shield-alt mr-1"></i>
-                    Evita incluir datos identificatorios del paciente en las capturas.
-                </p>
-
-                <div class="rounded-xl border-2 border-dashed border-emerald-300 bg-emerald-50/60 p-4">
-                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                        <div>
-                            <p class="text-sm font-semibold text-emerald-900">Seleccionar imágenes</p>
-                            <p id="imagenes-residente-resumen" class="text-xs text-emerald-700 mt-1">Aún no seleccionaste archivos.</p>
-                        </div>
-                        <label for="id_imagenes_residente" class="inline-flex items-center justify-center px-4 py-2 bg-emerald-600 text-white text-sm font-medium rounded-lg hover:bg-emerald-700 cursor-pointer transition">
-                            <i class="fas fa-upload mr-2"></i>
-                            Elegir archivos
-                        </label>
-                    </div>
-
-                    <input type="file"
-                           id="id_imagenes_residente"
-                           name="imagenes_residente"
-                           accept="image/jpeg,image/png,image/webp"
-                           multiple
-                           class="sr-only" />
-
-                    <div id="preview-imagenes-residente" class="hidden mt-4">
-                        <p class="text-xs font-medium text-emerald-800 mb-2">Vista previa de carga</p>
-                        <div id="preview-imagenes-residente-grid" class="grid grid-cols-2 md:grid-cols-3 gap-3"></div>
-                    </div>
-                </div>
-
-                {% if adjuntos_residente %}
-                <div>
-                    <p class="text-xs font-medium text-gray-700 mb-2">Imágenes ya cargadas</p>
-                    <p class="text-[11px] text-gray-500 mb-2">Marca "Eliminar" en las que quieras quitar y guarda el preinforme.</p>
-                    <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
-                        {% for adjunto in adjuntos_residente %}
-                        <div class="rounded-lg overflow-hidden border border-gray-200 bg-white">
-                            <a href="{{ adjunto.imagen.url }}" target="_blank" rel="noopener" class="block hover:opacity-95 transition">
-                                <img src="{{ adjunto.imagen.url }}" alt="Adjunto residente" class="w-full h-28 object-cover" loading="lazy">
-                            </a>
-                            <label class="flex items-center gap-2 px-2 py-2 text-[11px] text-red-700 border-t border-gray-100 cursor-pointer">
-                                <input type="checkbox"
-                                       name="eliminar_adjuntos_residente"
-                                       value="{{ adjunto.id }}"
-                                       class="h-3.5 w-3.5 text-red-600 border-gray-300 rounded focus:ring-red-500">
-                                Eliminar
-                            </label>
-                        </div>
-                        {% endfor %}
-                    </div>
-                </div>
+                {% if dictado_cursor_habilitado %}
+                {% include 'components/dictado_cursor_button.html' %}
                 {% endif %}
-
-                {% if adjuntos_revisor %}
-                <div>
-                    <p class="text-xs font-medium text-purple-700 mb-2">Feedback visual del revisor</p>
-                    <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
-                        {% for adjunto in adjuntos_revisor %}
-                        <a href="{{ adjunto.imagen.url }}" target="_blank" rel="noopener" class="block rounded-lg overflow-hidden border border-purple-200 hover:border-purple-400 transition">
-                            <img src="{{ adjunto.imagen.url }}" alt="Adjunto revisor" class="w-full h-28 object-cover" loading="lazy">
-                        </a>
-                        {% endfor %}
+                <!-- Estado de carga para evitar flash de textarea sin estilo -->
+                <div id="editor-loading" class="flex items-center justify-center py-12 bg-gray-50 rounded-lg border-2 border-dashed border-gray-300">
+                    <div class="text-center">
+                        <svg class="animate-spin h-8 w-8 text-purple-600 mx-auto mb-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                        </svg>
+                        <p class="text-sm text-gray-600 font-medium">Cargando editor...</p>
+                        <p class="text-xs text-gray-500 mt-1">Preparando el campo de dictado y redacción</p>
                     </div>
                 </div>
+                <div id="editor-container" style="opacity:0;transition:opacity .25s ease-in">
+                    {% include 'components/informe_herramientas.html' %}
+                    <label for="id_informe_html" class="sr-only">Contenido del preinforme</label>
+                    {{ form.informe_html }}
+                </div>
+                {% if form.informe_html.errors %}
+                    <div class="text-red-600 text-sm mt-1">{{ form.informe_html.errors.0 }}</div>
                 {% endif %}
-            </div>
-        </div>
-
-        {% endif %}
-        <!-- Botones de acción -->
-        <div class="bg-white rounded-2xl shadow-lg p-6">
-            <div class="flex flex-col sm:flex-row gap-4 justify-end">
+                {% if preinforme.pk %}
+                    {% include 'components/informe_zoom.html' %}
+                {% else %}
+                    {% include 'components/informe_zoom.html' with aviso_guardado="Borrador local hasta el primer guardado." %}
+                {% endif %}
+            </section>
+            <div class="rv-actions">
                 <a href="{{ volver_url|default_if_none:'#' }}"
                    class="inline-flex justify-center items-center py-3 px-6 border border-gray-300 rounded-lg shadow-sm bg-white text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition duration-200">
                     <i class="fas fa-times mr-2"></i>
                     Cancelar
                 </a>
-                
+
                 <button type="submit" name="guardar_y_continuar"
                         class="inline-flex justify-center items-center py-3 px-6 border border-transparent rounded-lg shadow-sm bg-blue-600 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition duration-200">
                     <i class="fas fa-save mr-2"></i>
                     Guardar y Continuar
                 </button>
-                
+
                 <button type="submit" name="guardar_y_enviar" id="btnEnviarRevision"
                         class="inline-flex justify-center items-center py-3 px-6 border border-transparent rounded-lg shadow-sm bg-green-600 text-sm font-medium text-white hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 transition duration-200">
                     <i class="fas fa-paper-plane mr-2"></i>
@@ -435,6 +403,7 @@
                 </button>
             </div>
         </div>
+    </div>
     </form>
 
     <!-- CKEditor 5 Media (JS/CSS) -->
@@ -454,7 +423,7 @@
                         <p class="text-sm text-gray-600 mt-1">Se encontró un preinforme existente similar</p>
                     </div>
                 </div>
-                <button type="button" onclick="cerrarModalDuplicados()" class="text-gray-400 hover:text-gray-600 transition" aria-label="Cerrar modal">
+                <button type="button" id="btn-cerrar-duplicados" class="text-gray-400 hover:text-gray-600 transition" aria-label="Cerrar modal">
                     <i class="fas fa-times text-xl"></i>
                 </button>
             </div>
@@ -475,7 +444,7 @@
             </div>
             
             <div class="flex justify-center pt-4 border-t border-gray-200">
-                <button type="button" id="btn-continuar-duplicado" onclick="confirmarContinuar()" 
+                <button type="button" id="btn-continuar-duplicado"
                         disabled
                         class="px-6 py-3 bg-gray-300 text-gray-500 rounded-lg cursor-not-allowed transition-all duration-200 font-medium"
                         data-enabled-classes="bg-green-600 text-white hover:bg-green-700 cursor-pointer"
@@ -590,6 +559,8 @@
     {% endif %}
 </div>
 
+<script src="{% static 'js/preinformes_editor.js' %}"></script>
+<script src="{% static 'js/preinformes_redaccion.js' %}"></script>
 <script src="{% static 'js/preinformes_dictado_flotante.js' %}"></script>
 <script src="{% static 'js/preinformes_netterm_editor.js' %}"></script>
 <script>
@@ -691,7 +662,8 @@ document.addEventListener('DOMContentLoaded', function() {
             });
         }
 
-        inputImagenesResidente.addEventListener('click', function() {
+        inputImagenesResidente.addEventListener("cancel", sincronizarInputConSeleccion);
+        inputImagenesResidente.addEventListener("click", function() {
             // Permite volver a elegir el mismo archivo sin bloquear evento change
             inputImagenesResidente.value = '';
         });
@@ -1054,7 +1026,12 @@ document.addEventListener('DOMContentLoaded', function() {
         setDictadoButtonState('transcribing');
     }
 
+    let listaActual = 0;
+    let cargaActual = 0;
+    let plantillaAplicada = '';
     function cargarPlantillas() {
+        const lista = ++listaActual;
+        cargaActual++;
         if (!plantillaSelect) {
             return Promise.resolve();
         }
@@ -1085,6 +1062,7 @@ document.addEventListener('DOMContentLoaded', function() {
         return fetch(`{% url 'preinformes:cargar_plantillas' %}?tipo_estudio_id=${tipoEstudioId}&region_id=${regionId}&sistema_destino=${sistemaDestino}`)
             .then(response => response.json())
             .then(data => {
+                if (lista !== listaActual) return;
                 // Guardar plantilla seleccionada actual
                 const plantillaActual = plantillaSelect.value;
                 
@@ -1130,146 +1108,74 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function aplicarPlantilla() {
         const plantillaId = plantillaSelect.value;
-        if (!plantillaId) {
-            // Si no hay plantilla seleccionada, limpiar el editor
-            const editor = initializeEditorIfNeeded();
-            if (editor) {
-                editor.setData('');
-            }
-            return;
-        }
-        
-        console.log('📋 Aplicando plantilla ID:', plantillaId);
-        
-        if (plantillaId.startsWith('propuesta-')) {
-            const propuestaId = plantillaId.replace('propuesta-', '');
-            if (window.abrirPropuestaPlantillaIA) {
-                window.abrirPropuestaPlantillaIA(propuestaId);
-            }
-            return;
-        }
-
-        // Mostrar spinner
+        const carga = ++cargaActual;
+        const editor = initializeEditorIfNeeded();
+        const anterior = editor?.getData() || '';
         const spinner = document.getElementById('plantillaLoadingSpinner');
-        if (spinner) {
-            spinner.classList.remove('hidden');
-            spinner.classList.add('flex');
+        spinner?.classList.add('hidden');
+        spinner?.classList.remove('flex');
+        if (plantillaId.startsWith('propuesta-')) {
+            window.abrirPropuestaPlantillaIA?.(plantillaId.replace('propuesta-', ''));
+            return;
         }
-        
-        // Actualizar el campo hidden plantilla_utilizada
-        const plantillaUtilizadaField = document.getElementById('id_plantilla_utilizada');
-        if (plantillaUtilizadaField) {
-            plantillaUtilizadaField.value = plantillaId;
+        if (anterior && !confirm('¿Reemplazar el contenido actual del informe al cambiar la plantilla?')) {
+            plantillaSelect.value = plantillaAplicada;
+            return;
         }
-        
-        // Usar el nuevo endpoint JSON
+        if (!plantillaId) {
+            plantillaAplicada = '';
+            editor?.setData('');
+            return;
+        }
+        spinner?.classList.remove('hidden');
+        spinner?.classList.add('flex');
         fetch(`{% url 'preinformes:plantilla_json' pk=0 %}`.replace('0', plantillaId))
             .then(response => {
-                if (!response.ok) {
-                    throw new Error('Error al cargar plantilla');
-                }
+                if (!response.ok) throw new Error('Error al cargar plantilla');
                 return response.json();
             })
             .then(data => {
-                console.log('📦 Datos de plantilla recibidos:', data);
-                
-                // Dar tiempo a CKEditor 5 para inicializar completamente
-                setTimeout(() => {
-                    try {
-                        // Limpiar y aplicar contenido
-                        if (data.contenido) {
-                            const editor = initializeEditorIfNeeded();
-                            if (editor) {
-                                // Limpiar primero
-                                editor.setData('');
-                                // Dar un momento y luego aplicar el nuevo contenido (forzar aplicación)
-                                setTimeout(() => {
-                                    setEditorContent(data.contenido, false);  // false = forzar aunque haya contenido
-                                    console.log('✅ Plantilla aplicada correctamente');
-                                }, 100);
-                            }
-                        } else {
-                            console.warn('⚠️ La plantilla no tiene contenido');
-                        }
-                        
-                        // Dar foco al editor después de aplicar contenido
-                        setTimeout(() => {
-                            const editor = initializeEditorIfNeeded();
-                            if (editor && typeof editor.editing.view.focus === 'function') {
-                                editor.editing.view.focus();
-                            }
-                            
-                            // Ocultar spinner
-                            if (spinner) {
-                                spinner.classList.add('hidden');
-                                spinner.classList.remove('flex');
-                            }
-                        }, 200);
-                        
-                    } catch (error) {
-                        console.error('❌ Error aplicando plantilla:', error);
-                        // Ocultar spinner en caso de error
-                        if (spinner) {
-                            spinner.classList.add('hidden');
-                            spinner.classList.remove('flex');
-                        }
-                    }
-                }, 1500); // Tiempo generoso para inicialización
-            })
-            .catch(error => {
-                console.error('❌ Error cargando datos de plantilla:', error);
-                alert('Error al cargar la plantilla. Intente nuevamente.');
-                // Ocultar spinner en caso de error
-                if (spinner) {
-                    spinner.classList.add('hidden');
-                    spinner.classList.remove('flex');
+                if (carga !== cargaActual || plantillaSelect.value !== plantillaId) return;
+                const actual = initializeEditorIfNeeded();
+                if (!actual || !data.contenido) throw new Error('Contenido no disponible');
+                if (actual.getData() !== anterior) {
+                    plantillaSelect.value = plantillaAplicada;
+                    alert('El informe cambió durante la carga. Se conservó el texto que estabas editando.');
+                    return;
                 }
+                actual.setData(data.contenido);
+                plantillaAplicada = plantillaId;
+                actual.editing.view.focus();
+            })
+            .catch(() => {
+                if (carga !== cargaActual) return;
+                plantillaSelect.value = plantillaAplicada;
+                alert('No se pudo aplicar la plantilla. Volvé a intentarlo.');
+            })
+            .finally(() => {
+                if (carga !== cargaActual) return;
+                spinner?.classList.add('hidden');
+                spinner?.classList.remove('flex');
             });
     }
-    
-    // Intentar inicializar editor después de un delay
-    setTimeout(() => {
-        const editor = initializeEditorIfNeeded();
-        if (editor && typeof editor.getData === 'function') {
-            const currentData = editor.getData();
-            if (currentData) {
-                console.log('📄 Contenido inicial del editor:', currentData.substring(0, 100) + '...');
-            }
-        }
-    }, 2000);
 
-    // Event listeners
-    // Función wrapper para confirmar cambio si hay contenido
-    function confirmarYCargarPlantillas() {
-        // Verificar si hay contenido en el editor
+    const valoresPrevios = new Map([tipoEstudioSelect, regionSelect].filter(Boolean).map(el => [el, el.value]));
+    function confirmarYCargarPlantillas(event) {
         const editor = initializeEditorIfNeeded();
-        let tieneContenido = false;
-        
-        if (editor) {
-            const contenido = editor.getData().trim();
-            tieneContenido = contenido && contenido !== '<p>&nbsp;</p>' && contenido !== '<p></p>';
-        }
-        
-        if (tieneContenido) {
-            const confirmar = confirm(
-                '⚠️ Al cambiar el tipo de estudio o región se perderá el contenido actual del editor.\n\n¿Deseas continuar?'
-            );
-            
-            if (!confirmar) {
-                // Restaurar valores previos
+        const contenido = editor?.getData().trim();
+        if (contenido && !['<p>&nbsp;</p>', '<p></p>'].includes(contenido)) {
+            if (!confirm('Al cambiar el tipo de estudio o la región se borrará el informe actual. ¿Continuar?')) {
+                event.target.value = valoresPrevios.get(event.target);
                 return;
             }
-            
-            // Limpiar el editor
-            if (editor) {
-                editor.setData('');
-            }
+            editor.setData('');
         }
-        
-        // Continuar con la carga de plantillas
+        valoresPrevios.set(event.target, event.target.value);
+        plantillaAplicada = '';
+        if (plantillaSelect) plantillaSelect.value = '';
         cargarPlantillas();
     }
-    
+
     tipoEstudioSelect?.addEventListener('change', confirmarYCargarPlantillas);
     regionSelect?.addEventListener('change', confirmarYCargarPlantillas);
     plantillaSelect?.addEventListener('change', aplicarPlantilla);
@@ -1315,7 +1221,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 cargarPlantillas().then(() => {
                     setTimeout(() => {
                         plantillaSelect.value = plantillaIdParam;
-                        aplicarPlantilla();
+                        if (plantillaSelect.value) aplicarPlantilla();
                     }, 500);
                 });
             }
@@ -1571,6 +1477,7 @@ document.addEventListener('DOMContentLoaded', function() {
             .then(r => r.json())
             .then(data => {
                 if (data.success) {
+                    if (content !== getEditorContent()) return;
                     clearDraftLocal();
                     isDirty = false;
                     setIndicator('saved', 'Guardado ' + (data.timestamp || ''));
@@ -1616,7 +1523,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // --- Conectar con CKEditor ---
         function connectEditor() {
             // Intentar primero con el global (poblado por initializeEditorIfNeeded)
-            let ck = window.ckeditorInstance;
+            let ck = window.ckeditorInstance || window.editors?.id_informe_html;
 
             // Fallback: buscar directamente en el DOM (igual que initializeEditorIfNeeded)
             if (!ck) {
@@ -1634,6 +1541,12 @@ document.addEventListener('DOMContentLoaded', function() {
             }
 
             if (ck && ck.model && ck.model.document) {
+                window.ckeditorInstance = ck;
+                try {
+                    window.configurarEditorInforme?.(ck);
+                } catch (error) {
+                    console.error('No se pudieron activar las herramientas adicionales', error);
+                }
                 ck.model.document.on('change:data', onContentChange);
                 editorReady = true;
                 mostrarEditorListo();
@@ -1684,7 +1597,7 @@ document.addEventListener('DOMContentLoaded', function() {
         });
 
         // --- Limpiar al enviar el formulario ---
-        const form = document.querySelector('form');
+        const form = document.getElementById('author-form');
         if (form) {
             form.addEventListener('submit', function(e) {
                 isSubmitting = true;
@@ -1774,7 +1687,7 @@ document.addEventListener('DOMContentLoaded', function() {
             form.appendChild(createTemplateInput);
             
             // Copiar todos los campos del formulario actual (solo valores válidos)
-            const mainForm = document.querySelector('form[method="post"]');
+            const mainForm = document.getElementById('author-form');
             const formData = new FormData(mainForm);
             
             for (let [key, value] of formData.entries()) {
@@ -2430,6 +2343,9 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
     
+    document.getElementById('btn-cerrar-duplicados')?.addEventListener('click', cerrarModalDuplicados);
+    document.getElementById('btn-continuar-duplicado')?.addEventListener('click', confirmarContinuar);
+
     // Eventos de verificación
     if (numeroEstudioInput) {
         numeroEstudioInput.addEventListener('blur', verificarDuplicados);
@@ -3234,6 +3150,10 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // ── Event listeners ────────────────────────────────────
     floatBtn.addEventListener('click', abrirFlotante);
+    document.getElementById('author-mentor').addEventListener('click', () => {
+        if (isOpen) cerrarTodo();
+        else abrirFlotante();
+    });
 
     document.getElementById('asistenteCerrarFlotante').addEventListener('click', cerrarTodo);
     document.getElementById('asistenteCerrarLateral').addEventListener('click', cerrarTodo);

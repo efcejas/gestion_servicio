@@ -1938,6 +1938,37 @@ class CopiarInformeFinalSmokeTest(TestCase):
         self.assertTrue(form.is_valid(), form.errors)
         self.assertIn('<p>\xa0</p>', form.cleaned_data['informe_final_html'])
 
+    def test_preinformante_y_revisor_comparten_formato_eges(self):
+        from preinformes.forms import PreinformeForm, RevisionPreinformeForm
+
+        original = PreinformeForm.base_fields['informe_html'].widget.config
+        contenido = (
+            '<p style="text-align:center;line-height:1.5;margin-bottom:6pt">'
+            '<span style="font-family:Verdana;font-size:13pt;background-color:#fff380">'
+            '<strong>Título</strong></span></p><p>&nbsp;</p><p>Hallazgos</p>'
+        )
+        form = PreinformeForm({
+            'numero_estudio': '2026-CP006',
+            'tipo_estudio': self.tipo_estudio.pk,
+            'region': self.region.pk,
+            'sistema_destino': 'eges',
+            'apellido_paciente': 'Prueba',
+            'nombre_paciente': 'Formato',
+            'informe_html': contenido,
+            'asignacion_compartida': 'on',
+        }, user=self.residente)
+        self.assertTrue(form.is_valid(), form.errors)
+        preinforme = form.save(commit=False)
+        self.assertTrue(preinforme.asignacion_compartida)
+        self.assertIsNone(preinforme.revisor)
+        revisor = RevisionPreinformeForm(preinforme=preinforme)
+        config = form.fields['informe_html'].widget.config
+        self.assertIsNot(config, original)
+        self.assertEqual(config, revisor.fields['informe_final_html'].widget.config)
+        for marca in ('<p>\xa0</p>', 'text-align:center', 'font-size:13pt',
+                      'font-family:Verdana', 'background-color:#fff380', 'margin-bottom:6pt'):
+            self.assertIn(marca, preinforme.informe_html)
+
     def test_formulario_residente_netterm_conserva_linea_vacia(self):
         """La creación del residente conserva el espacio destinado a NetTerm."""
         from preinformes.forms import PreinformeForm

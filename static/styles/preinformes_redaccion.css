@@ -1,0 +1,34 @@
+.author .rv-banner { background:linear-gradient(110deg,#087b77,#155b9c); }
+.author .rv-grid { grid-template-columns:minmax(370px,29%) minmax(0,1fr); }
+.author .rv-side { max-height:calc(100dvh - 179px); }
+.author-fields { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:8px; }
+.author-fields > div { grid-column:span 3; }
+.author-fields > div:nth-child(n+7) { grid-column:span 2; }
+.author .rv-side :is(input:not([type=checkbox],[type=file],[type=hidden]),select,textarea) {
+    font-size:13px; border:1px solid #cfd9e6; border-radius:7px; width:100%; min-width:0;
+    padding:7px 8px; color:#23354d; background-color:white;
+}
+.author .rv-side select { padding-right:25px; text-overflow:ellipsis; }
+.author .rv-side textarea { min-height:64px; resize:vertical; }
+.author .rv-side select:disabled { background-color:#f4f6fa; }
+.author .rv-side label:not([for=id_imagenes_residente]) { font-size:13px; }
+.author .author-templates .relative { min-width:0; }
+#author-search { margin-bottom:7px; }
+.author .rv-head h2 i { color:#08776e; margin-right:6px; }
+#author-mentor { color:#5531af; border-color:#dfd2fa; background:#f2edff; padding:9px 12px; }
+#author-mentor:hover { background:#e5dafc; }
+.author .rv-actions [name=guardar_y_continuar] { background:#ebf4ff; color:#164f8c; }
+.author .rv-actions [name=guardar_y_enviar] { background:#08776e; color:white; }
+.author .rv-actions { padding-right:64px; }
+.author .rv-editor:not(.rv-expanded) #editor-container .ck-editor__editable_inline { height:clamp(300px,calc(100dvh - 520px),780px); }
+@media(max-width:1023px) {
+    .author .rv-grid { grid-template-columns:minmax(0,1fr); }
+    .author .rv-main { grid-row:auto; }
+    .author .rv-side { max-height:none; }
+    .author .rv-actions { padding-right:12px; margin-bottom:70px; }
+}
+.author-pick { display:flex; flex-wrap:wrap; gap:6px; }
+.author-pick .relative { flex:1 0 100%; }
+.author-pick button { flex:1; justify-content:center; min-height:31px; }
+.author #id_plantilla { text-overflow:ellipsis; }
+.author .author-templates label { display:block; position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }

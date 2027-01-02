@@ -21,6 +21,41 @@ PATIENT_IDENTITY_FIELDS = (
 )
 
 
+def configurar_editor_informe(widget):
+    # Configuración por instancia, sin modificar el widget global ni las plantillas.
+    widget.config = {
+        **widget.config,
+        'toolbar': {
+            'items': [
+                'undo', 'redo', '|',
+                'bold', 'italic', 'underline', 'strikethrough',
+                '|', 'fontColor', 'fontBackgroundColor', 'removeFormat', '|',
+                'alignment',
+                'bulletedList', 'numberedList', 'outdent', 'indent',
+                '|', 'subscript', 'superscript', 'heading', 'sourceEditing',
+            ],
+            'shouldNotGroupWhenFull': True,
+        },
+        'heading': {'options': [
+            {'model': 'paragraph', 'title': 'Párrafo'},
+            *[
+                {'model': f'heading{i}', 'view': f'h{i}', 'title': label}
+                for i, label in enumerate(
+                    ('Título', 'Subtítulo', 'Sección', 'Título 4', 'Título 5', 'Título 6'), 1
+                )
+            ],
+        ]},
+        'fontFamily': {
+            'options': ['default', 'Arial', 'Calibri', 'Times New Roman', 'Verdana', 'Georgia'],
+            'supportAllValues': True,
+        },
+        'fontSize': {
+            'options': ['default', *[f'{n}pt' for n in (8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32)]],
+            'supportAllValues': True,
+        },
+    }
+
+
 class PreinformeForm(forms.ModelForm):
     """Formulario para crear/editar preinformes"""
     
@@ -127,6 +162,8 @@ class PreinformeForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         
         # Configurar el campo revisor para mostrar nombre completo
+        # El destino se puede cambiar en el formulario sin recargar el editor.
+        configurar_editor_informe(self.fields['informe_html'].widget)
         self.fields['revisor'].label_from_instance = lambda obj: obj.get_full_name() or obj.username
         
         # Hacer que el DNI no sea obligatorio para residentes
@@ -215,7 +252,8 @@ class PreinformeForm(forms.ModelForm):
         )
         return prepare_editor_html_content(
             contenido,
-            preserve_blank_paragraphs=sistema_destino == 'netterm',
+            preserve_blank_paragraphs=sistema_destino in ('eges', 'netterm'),
+            review_eges=sistema_destino == 'eges',
         )
 
     def save(self, commit=True):
@@ -380,38 +418,7 @@ class RevisionPreinformeForm(forms.ModelForm):
         if sistema_destino == 'eges':
             widget = self.fields['informe_final_html'].widget
             widget.attrs['spellcheck'] = 'true'
-            # Configuración propia de esta instancia, sin modificar NetTerm ni otros formularios.
-            widget.config = {
-                **widget.config,
-                'toolbar': {
-                    'items': [
-                        'undo', 'redo', '|',
-                        'bold', 'italic', 'underline', 'strikethrough',
-                        '|', 'fontColor', 'fontBackgroundColor', 'removeFormat', '|',
-                        'alignment',
-                        'bulletedList', 'numberedList', 'outdent', 'indent',
-                        '|', 'subscript', 'superscript', 'heading', 'sourceEditing',
-                    ],
-                    'shouldNotGroupWhenFull': True,
-                },
-                'heading': {'options': [
-                    {'model': 'paragraph', 'title': 'Párrafo'},
-                    *[
-                        {'model': f'heading{i}', 'view': f'h{i}', 'title': label}
-                        for i, label in enumerate(
-                            ('Título', 'Subtítulo', 'Sección', 'Título 4', 'Título 5', 'Título 6'), 1
-                        )
-                    ],
-                ]},
-                'fontFamily': {
-                    'options': ['default', 'Arial', 'Calibri', 'Times New Roman', 'Verdana', 'Georgia'],
-                    'supportAllValues': True,
-                },
-                'fontSize': {
-                    'options': ['default', *[f'{n}pt' for n in (8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32)]],
-                    'supportAllValues': True,
-                },
-            }
+            configurar_editor_informe(widget)
         else:
             self.fields['informe_final_html'].widget.attrs['spellcheck'] = 'false'
 
